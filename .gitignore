@@ -25,3 +25,23 @@
 /input.ini
 
 .DS_Store
+
+# Player-supplied or private material. Never commit any of it.
+*.ips
+*.bps
+*.ups
+*.pcm
+*.msu
+*.sav
+*.state
+*.spc
+*.pdf
+/research/
+/docs/research/
+/private/
+*tcrf*
+*TCRF*
+*Cutting Room Floor*
+/i18n/packs/
+/music/
+retroachievements.token
