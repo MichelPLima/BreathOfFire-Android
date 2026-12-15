@@ -5,7 +5,15 @@ Input-script segments for the headless route: new game, name entry, opening scen
 `--script` commands; `sheet.py` turns `dump` output into contact sheets with the player position.
 
 Known memory used by the macros (USA ROM): player X `$7E:0C94`, Y `$7E:0C96` (16-bit pixels, 16 per tile),
-map id `$7E:0C8E`, dialogue box open `$7E:0E28`.
+map id `$7E:0C8E` (16-bit), dialogue box open `$7E:0E28`, gold `$7E:5020` (16-bit).
+Story flags used as checks: `$7E:5420` bit 0 and `$7E:5480` bit 3 = intro 300 GP chest opened.
 
-Status: `seg_hall.txt` reaches the downstairs hall of the first house with all villagers talkable.
-The trigger for the next story scene is not found yet.
+Ordinary conversations advance with B (`talk`); scene dialogue advances with A only.
+
+Runs start from save states (`savestate N` at the end of a segment, `--load-state` for the next) so
+nothing replays from power-on. Checkpoint 1 = end of `seg_hall`.
+
+Order: `seg_name`, `seg_intro`, `seg_room`, `seg_fire`, `seg_fire2`, `seg_down`, `seg_down2`, `seg_hall`
+(checkpoint 1), `seg_sara`, `seg_scene`, `seg_chest`.
+
+Status: reaches the opened 300 GP chest in the chief's house after the stone scene.

@@ -1,0 +1,12 @@
+# From checkpoint 1 (bottom of the stairs, chief's house 1F, map 05).
+# The girl at the lower left of the group steps aside; talking to Sara starts the stone scene.
+go right 2
+tap down
+wait 10
+talk 14        # girl: "This building is safe from the flames..." then she walks away
+wait 240
+go down 1      # her old spot; Sara is now to the right
+tap right
+wait 10
+press a 3     # Sara: "Our faith is in SARA..." starts the scene; its boxes need A, so seg_scene takes over
+wait 60

@@ -1,0 +1,10 @@
+# The chief's 300 GP chest: it sits one tile above where it looks (sprite drawn high).
+go left 1
+go up 4
+go right 1
+tap up
+wait 10
+press a 3
+wait 90
+tap b 3 40
+wait 60

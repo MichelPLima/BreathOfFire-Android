@@ -1,0 +1,6 @@
+# Stone scene, Sara and Jade, the Tyr narration, back in the chief's house (map 1BE).
+# Scene boxes advance with A only (B does nothing in them). Ends on the chief's repeated line, closed with B.
+tap a 460 60   # ~29,000 frames; surplus presses only repeat the chief's line
+tap b 6 40
+until 0E28 == 00 600
+wait 30
