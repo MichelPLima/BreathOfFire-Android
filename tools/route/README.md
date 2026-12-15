@@ -20,3 +20,25 @@ Checkpoint dumps and expected values: `cp_hall` map 05; `cp_chest` map 1BE, gold
 The old segments chain (`seg_hall` includes `seg_down2` ... `seg_name`); the newer ones do not.
 These are fixed-frame scripts: the encounter in `seg_battle` depends on exact timing and must be
 recalibrated whenever timing changes. A memory-driven Lua version is the replacement (see `lua/`).
+
+## Memory-driven route (Lua bridge) — preferred
+
+`lua/` drives the same route through the toolkit's Lua bridge (`snesrecomp/docs/LUA_TCP.md`). Every wait
+is on game memory with a frame cap, every segment ends with a PASS/FAIL check, so later timing changes
+(lag fixes, Native Pace) do not break it. Needs a separate test build:
+
+    cmake -S . -B build-lua -G Ninja -DCMAKE_BUILD_TYPE=Release -DSNESRECOMP_ENABLE_LUA=ON <toolchain flags>
+    python tools/route/lua/luaroute.py --exe build-lua/BreathOfFireSNESRecomp.exe --rom <rom> --data <dir> \
+        --state <checkpoint.sav> --checkpoints <dir> tools/route/lua/1_sara.lua ... 8_menu.lua
+
+`bof.lua` holds the helpers; segments `1_sara` (from checkpoint 1, foot of the stairs) through `8_menu`:
+stone scene, chest, town, shrine save, console reset + load Save1, world map, a won battle (losses
+return to the shrine and it retries), field menu. About 45,000 frames, ~110 s. `--checkpoints` saves a
+state after each passing segment; the run ends with a clean exit so SRAM is written.
+The opening (power-on to checkpoint 1) is still the plain `seg_*` scripts.
+
+Memory used (USA ROM): `$1001` 4 during story scenes, 0 while a room fades in, 2 otherwise;
+`$0C89` in battle; `$0C8A` field menu open; `$0F01` battle input state (8 command bar, 2 end of turn,
+waits for A); `$0F04` command cursor (0 Fight, 2 RUN; remembered between battles); `$0F60` enemy count;
+`$011F` 4 on the file menu, 1 in the save list; title screen is map 68. The map id changes about 30
+frames before the room loads. Ryu arrives on the world map standing on Drogen's tile.
