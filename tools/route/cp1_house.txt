@@ -1,0 +1,5 @@
+inc seg_hall.txt
+savestate 1
+wait 5
+dump cp1
+quit
