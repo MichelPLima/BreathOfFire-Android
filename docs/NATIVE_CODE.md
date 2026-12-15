@@ -1,0 +1,108 @@
+# Native-code report
+
+How much of Breath of Fire runs as native code, and why the rest does not. Measured with
+the toolkit's gap bracket (`snesrecomp/docs/GAP_BRACKET.md`) and execution counters
+(`snesrecomp/docs/EXECUTION_COUNTERS.md`). The numbers below are the **baseline**, measured
+before any compile-list seeding (milestone 4). Milestone 5 works them down and adds a row
+to the history table each time.
+
+## Baseline (2026-12-15)
+
+One session: the full milestone-3 route from power-on (`tools/route/lua`, 0a_newgame to
+8_menu, ~34,600 frames: name entry, prologue, Sara's scene, chest, town, shrine save,
+console reset and reload, world map, a battle, field menu), with Coverage Capture on.
+
+```
+floor (compiled):                    18 instruction locations
+known gap (code, not native):    26,998   (all executed, never decoded)
+native share of known code:       0.07%   (upper bound)
+native share of time:             0.03%   (S-CPU cycles)
+interpreted cycles:   99.31%  never decoded (missing code)
+                       0.58%  wait loop (idle-loop table)
+                       0.11%  compiled at this width, not re-entered
+                       0.00%  decoded, LLE-only
+decode conflicts:         0
+RAM routines executed:    0
+```
+
+The game is effectively fully interpreted. That is expected at this stage: the scaffold's
+compile list (`recomp/bank00.cfg`) holds only the reset and interrupt entry points, so the
+analyzer compiles 4 roots (8 variants) and nothing else. It plays correctly that way (the
+route passes with 0 dispatch misses), but every routine runs through the interpreter.
+
+## Where the interpreted time goes
+
+**67% is waiting, not work.** The single hottest region is the main-loop task scheduler at
+`$80:80AF`–`$80:80D3`. It scans four 16-byte task slots at `$0040` for one that is ready and
+rescans until the NMI sets `$0098`. Nothing changes while it spins, so it is a wait loop in
+all but name. It is not in the toolkit's idle-loop table, so the bracket counts it as missing
+code rather than as a wait. Once compiled it becomes native (and so "native share of time"
+will jump), but it still burns host time. It is a candidate for an idle-poll declaration
+(`snesrecomp/docs/IDLE_POLL.md`), to be measured in milestone 6.
+
+**The remaining 33% is game work, and it is concentrated:**
+
+| Share of work | Where | What it is (from the code's shape) |
+|---:|---|---|
+| 50.0% | bank `$84` (126 regions) | Sprite/OAM building for field objects: camera-relative positions (`$0CC6`/`$0CC9`), the sprite table at `$0A80`. Top regions `$84:F45C`, `$84:F0B3`, `$84:F252`, `$84:F1A6`, `$84:F5BC`, `$84:EFBA` |
+| 25.7% | bank `$80` (235 regions) | Per-frame field logic (`$80:A945`, checks map `$0C8E` and battle `$0C89`), an animation/sequence reader over a table in bank `$8C` (`$80:C684`), and more |
+| 12.0% | bank `$82` (116 regions) | |
+| 6.3% | bank `$8B` (111 regions) | Actor update loop with an indirect call per actor, `JSR ($0001,X)` at `$8B:D93F` |
+| 6.0% | 9 other banks | |
+
+The top 10 regions are 62% of the work, the top 50 are 90%, the top 100 are 97%. So
+compiling a modest set of routines removes nearly all interpreter time on this route.
+
+## Why the rest is not native, and the lever for each
+
+| Cause | Share of interpreted cycles | Lever (milestone 5/6) |
+|---|---:|---|
+| Never decoded: no compile-list root reaches the code | 99.31% (32% work + 67% scheduler) | Seed the compile list: `static_seed.py`, then `dyn_seed.py` from captures, then `stack_idioms.py --apply` |
+| Scheduler idle scan (counted inside "never decoded") | 67% | Compiling it, then an idle-poll declaration (milestone 6) |
+| Known wait loop | 0.58% | Idle fast-forward |
+| Compiled, not re-entered | 0.11% | Compiled resume; negligible now |
+
+What the seeders are expected to reach:
+
+- **Static seed (ROM only):** a dry run decodes 75,838 instructions, 512 jump tables and
+  5,383 entry points. Of the 1,455 routine entries the route actually executed, 1,164 (80%)
+  are among them.
+- **The other 291 entries** are reached only at run time (indirect calls such as the actor
+  dispatcher, computed jumps). `dyn_seed.py` adds them from Coverage Capture files; more
+  routes (battles with magic, shops, inns, other towns) will find more.
+- **Widths are simple.** Of 2,753 entry observations, 94% run with an 8-bit accumulator and
+  16-bit index registers (`M1X0`); only 4 entries ran at two widths. No code runs in
+  emulation mode or from RAM. There are no decode conflicts.
+
+## Risks to watch in milestone 5
+
+- **Indirect calls and tables.** The actor dispatcher (`$8B:D93F`) and the 512 jump tables
+  are where wrong or missing targets show up. Every change is checked with the oracle and a
+  WRAM comparison against the interpreter (`docs/ORACLE.md`, `tools/wram_diff.py`).
+- **Coverage is one route.** The known gap only grows with evidence: battles with magic and
+  items, shops, inns, the later towns and dungeons will add code. The "native share of known
+  code" is an upper bound until more captures stop adding new locations.
+- **Frame number on the exit line** counts from the last console reset (the route resets in
+  5_reload), so it reads 4,887 although the run was ~34,600 frames. Cycle counters are not
+  affected (`EXECUTION_COUNTERS.md`, "Physical work and restored clocks").
+
+## How to reproduce
+
+```sh
+bash tools/regen.sh --rom <rom> --native-coverage build/native_coverage.json   # generated code unchanged
+SNESRECOMP_TIER2_CAPTURE=1 SNESRECOMP_TIER2_MANIFEST=<capture.json> \
+  python tools/route/lua/luaroute.py --exe build-lua/BreathOfFireSNESRecomp.exe --rom <rom> --data <dir> \
+  tools/route/lua/0a_newgame.lua tools/route/lua/0b_house.lua tools/route/lua/1_sara.lua ... tools/route/lua/8_menu.lua
+python snesrecomp/tools/gap_bracket.py --rom <rom> --coverage build/native_coverage.json \
+  --manifest src/gen/program_manifest.json --capture <capture.json> --execution-log <dir>/game.log
+python snesrecomp/tools/compile_list/static_seed.py --dry-run . <rom>
+```
+
+The run takes about 85 seconds. Capture files and bracket JSON contain ROM addresses only,
+but stay out of the repo with the rest of the run output.
+
+## History
+
+| Date | Change | Floor | Known gap | Native share of code | Native share of time |
+|---|---|---:|---:|---:|---:|
+| 2026-12-15 | Baseline (scaffold compile list) | 18 | 26,998 | 0.07% | 0.03% |
