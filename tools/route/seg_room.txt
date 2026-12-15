@@ -1,0 +1,5 @@
+inc seg_intro.txt
+hold right 40      # out of bed, around the right side
+wait 10
+hold up 100        # through the gap to the upper hall
+wait 10

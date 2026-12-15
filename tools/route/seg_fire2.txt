@@ -1,0 +1,2 @@
+inc seg_fire.txt
+tap a 42 20        # fire scene dialogue; control returns

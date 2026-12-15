@@ -1,0 +1,22 @@
+wait 1500
+tap start 1 120
+tap start 1 120
+tap a 1 120
+tap a 1 120
+tap right 7
+tap down 3
+tap a 1 20
+tap left 3
+tap down 1
+tap a 1 20
+tap left 4
+tap a 1 20
+tap down 3
+tap left 1
+tap a 1 60
+wait 60
+tap left 1 20      # message speed Fast
+tap b 1 90         # leave config; back at the file menu, cursor on Game Start
+tap a 1 60         # Game Start
+tap a 1 90         # Save1
+wait 400

@@ -1,0 +1,7 @@
+inc seg_fire2.txt
+hold left 200      # to the left corridor
+wait 10
+hold down 62       # level with the stairs
+wait 10
+hold left 30       # onto the stairs: downstairs room
+wait 120

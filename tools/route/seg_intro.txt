@@ -1,0 +1,2 @@
+inc seg_name.txt
+tap a 70 20        # opening dialogue; control begins in the bedroom around frame 4860

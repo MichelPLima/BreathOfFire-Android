@@ -1,0 +1,3 @@
+inc seg_down.txt
+hold down 40       # off the stairs
+wait 10

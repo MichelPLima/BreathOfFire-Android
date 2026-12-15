@@ -1,0 +1,3 @@
+inc seg_room.txt
+hold left 240      # follow the woman along the hall; a fire scene starts
+wait 10
