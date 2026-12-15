@@ -106,3 +106,18 @@ but stay out of the repo with the rest of the run output.
 | Date | Change | Floor | Known gap | Native share of code | Native share of time |
 |---|---|---:|---:|---:|---:|
 | 2026-12-15 | Baseline (scaffold compile list) | 18 | 26,998 | 0.07% | 0.03% |
+| 2026-12-15 | Static seed (5,381 routines), map-table length fix, region-paced timing + compiled resume | 66,277 | 14,397 | 82.15% | 23.82% |
+
+After the static seed, 96.4% of interpreted cycles are "compiled at this width, not re-entered", 88% of
+them the main-loop scheduler at `$80:8065` (entered once from reset, so it never bounces back to
+compiled code). Never-decoded code is 2.1%, LLE-only 0.7% (8,035 locations blocked on
+`unproven_callee_exit`). Three decode conflicts to check: `$80:814A` in `$00:8148`, `$8B:EB52` in
+`$0B:EB50`, `$8B:EC9B` in `$0B:EC99`.
+
+**Equivalence (fixed-input plain route, 47,445 frames, baseline interpreter build vs seeded build):**
+WRAM identical at all six checkpoints; across all frames the only differences are `$0081` (the
+scheduler's slot counter) and `$1FF3`-`$1FFD` (the NMI's return address on the stack), both inside
+the scheduler wait loop. Per-call oracle over the full Lua route: 2,365 calls, 0 failed, 96 unjudged
+(interrupt waits). Without region pacing, compiled code charged different cycles than the interpreter
+and the timeline shifted 1-2 frames during boot, so fixed inputs landed differently and the RNG
+(`$00D1`-`$00D4`, stepped once per game-logic frame by `$80:C9D8`) diverged.
