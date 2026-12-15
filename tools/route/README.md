@@ -29,16 +29,24 @@ is on game memory with a frame cap, every segment ends with a PASS/FAIL check, s
 
     cmake -S . -B build-lua -G Ninja -DCMAKE_BUILD_TYPE=Release -DSNESRECOMP_ENABLE_LUA=ON <toolchain flags>
     python tools/route/lua/luaroute.py --exe build-lua/BreathOfFireSNESRecomp.exe --rom <rom> --data <dir> \
-        --state <checkpoint.sav> --checkpoints <dir> tools/route/lua/1_sara.lua ... 8_menu.lua
+        --checkpoints <dir> tools/route/lua/0a_newgame.lua 0b_house.lua 1_sara.lua ... 8_menu.lua
 
-`bof.lua` holds the helpers; segments `1_sara` (from checkpoint 1, foot of the stairs) through `8_menu`:
-stone scene, chest, town, shrine save, console reset + load Save1, world map, a won battle (losses
-return to the shrine and it retries), field menu. About 45,000 frames, ~110 s. `--checkpoints` saves a
-state after each passing segment; the run ends with a clean exit so SRAM is written.
-The opening (power-on to checkpoint 1) is still the plain `seg_*` scripts.
+`bof.lua` holds the helpers. From power-on: `0a_newgame` (title, name "Ryu", message speed Fast, Save1),
+`0b_house` (prologue, wake-up, fire scene, down to the chief's house), `1_sara` (stone scene), chest,
+town, shrine save, console reset + load Save1, world map, a won battle (losses return to the shrine and
+it retries), field menu. About 34,600 frames, ~95 s. Start mid-route with `--state` and any segment's
+checkpoint. `--checkpoints` saves a state after each passing segment; the run ends with a clean quit
+(exit code 0), so the battery save is written.
+
+The plain `seg_*` scripts above are the older fixed-timing route. They leave message speed on Norm:
+on the options screen Left only moves the cursor, and A selects.
 
 Memory used (USA ROM): `$1001` 4 during story scenes, 0 while a room fades in, 2 otherwise;
 `$0C89` in battle; `$0C8A` field menu open; `$0F01` battle input state (8 command bar, 2 end of turn,
 waits for A); `$0F04` command cursor (0 Fight, 2 RUN; remembered between battles); `$0F60` enemy count;
-`$011F` 4 on the file menu, 1 in the save list; title screen is map 68. The map id changes about 30
+`$011F` 1 on the new-game/save list, 3 name entry, 0 the options screen after it, 4 file menu; title
+screen is map 68; `$0E40` 1 once the letter grid is open (A on the portrait); `$500A` message speed
+(1 Norm, 2 Fast); `$1040` hero name (210 153 149 = "Ryu"). Movement is free, not tile-locked, and NPCs
+can stand in the way: `walk_until` only fails after 300 frames without moving. The fire scene's second
+box opens ~300 frames after the first closes, with Ryu looking free in between. The map id changes about 30
 frames before the room loads. Ryu arrives on the world map standing on Drogen's tile.

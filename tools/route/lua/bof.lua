@@ -21,7 +21,8 @@ function map() return rd16(A_MAP) end
 function pos() return rd16(A_X), rd16(A_Y) end
 function gold() return rd16(A_GOLD) end
 function in_battle() return rd8(A_BATTLE) == 1 end
-function has_control() return rd8(A_MODE) == 2 and rd8(A_BOX) == 0 and rd8(A_BATTLE) == 0 end
+-- $0C8A is 1 with the field menu open and 2 while a scene holds Ryu between its boxes.
+function has_control() return rd8(A_MODE) == 2 and rd8(A_BOX) == 0 and rd8(A_BATTLE) == 0 and rd8(A_MENU) == 0 end
 
 local function fail(msg) error("FAIL " .. msg, 0) end
 
@@ -80,6 +81,22 @@ function go(dir, n, patience)
     if still > (patience or 40) then fail(string.format("go %s %d blocked at %d,%d (target %d,%d)", dir, n, nx, ny, tx, ty)) end
   end
   fail(string.format("go %s %d capped", dir, n))
+end
+
+-- Hold `dir` until `reached(x, y)`. Movement here is free (not tile-locked) and NPCs can stand in the
+-- way for a while, so only fail after `patience` frames without moving.
+function walk_until(dir, reached, what, patience, cap)
+  local still, lx, ly = 0, pos()
+  for _ = 1, cap or 3000 do
+    local x, y = pos()
+    if reached(x, y) then return end
+    joypad.set({ [dir] = true }, 1); emu.frameadvance()
+    local nx, ny = pos()
+    if nx == lx and ny == ly then still = still + 1 else still = 0 end
+    lx, ly = nx, ny
+    if still > (patience or 300) then fail(string.format("%s: blocked at %d,%d", what, nx, ny)) end
+  end
+  fail(what .. ": capped")
 end
 
 -- Turn to face a direction without stepping (only when that side is blocked).

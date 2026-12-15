@@ -55,7 +55,9 @@ def main():
             for seg in a.segments:
                 name = Path(seg).stem
                 start = c.command("status")["frame"]
-                c.run(Path(seg).read_text(encoding="utf-8"))
+                r = c.run(Path(seg).read_text(encoding="utf-8"))
+                if r.get("output"):   # output printed before this reply is drained into it
+                    sys.stdout.write("".join(f"  {name}: {l}\n" for l in r["output"].splitlines()))
                 deadline = time.monotonic() + a.timeout
                 while True:
                     st = c.command("status")
@@ -85,13 +87,13 @@ def main():
                     time.sleep(0.05)
                 if not ok:
                     break
-        if ok:   # clean quit: the host writes the battery save
-            try:
-                with LuaClient(port=a.port) as c:
-                    c.run("client.exit()")
-                proc.wait(timeout=30)
-            except Exception:
-                pass
+            if ok:   # clean quit: the host writes the battery save
+                c.run("client.exit(); emu.frameadvance()")
+                try:
+                    proc.wait(timeout=30)
+                    print(f"exit: host quit with code {proc.returncode}")
+                except subprocess.TimeoutExpired:
+                    print("FAIL exit: host did not quit"); ok = False
     finally:
         if proc.poll() is None:
             proc.kill()
