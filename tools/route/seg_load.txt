@@ -1,0 +1,7 @@
+# Reset, then load Save1 from the file menu: Game Start > Save1.
+reset
+wait 1500
+tap start 1 120
+tap start 1 120
+tap a 1 120     # Game Start
+tap a 1 240     # Save1

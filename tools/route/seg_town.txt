@@ -1,0 +1,12 @@
+# Out of the chief's house (map 1BE) into ruined Drogen (map 01), then into the Dragon Shrine (map 19),
+# the domed building in the lower left. The house door is flanked by walls; the shrine door is entered from below.
+go left 1
+hold down 150
+until16 0C8E == 0001 600
+wait 60
+go down 3
+go left 3
+go down 1
+go left 2
+go up 2
+wait 90

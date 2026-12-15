@@ -14,6 +14,8 @@ Runs start from save states (`savestate N` at the end of a segment, `--load-stat
 nothing replays from power-on. Checkpoint 1 = end of `seg_hall`.
 
 Order: `seg_name`, `seg_intro`, `seg_room`, `seg_fire`, `seg_fire2`, `seg_down`, `seg_down2`, `seg_hall`
-(checkpoint 1), `seg_sara`, `seg_scene`, `seg_chest`.
+(checkpoint 1), `seg_sara`, `seg_scene`, `seg_chest`, `seg_town`, `seg_save`, `seg_load`.
 
-Status: reaches the opened 300 GP chest in the chief's house after the stone scene.
+Status: reaches the opened 300 GP chest, walks through ruined Drogen to the Dragon Shrine (map 19),
+saves at the Dragon Lord (66 SRAM bytes change), resets and loads Save1 back into the shrine with gold
+and flags intact. Save-state slots run 1-9 (a higher slot number writes the quick-save file instead).

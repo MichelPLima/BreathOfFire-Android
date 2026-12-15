@@ -1,0 +1,8 @@
+# Dragon Lord statue: the first visit talks, asks to record the journey (Yes is the default) and saves.
+go up 7
+press a 3
+wait 90
+tap a 2 60
+tap a 1 90
+tap a 8 100    # ... "Your journey has been recorded. Good luck!"
+tap b 1 60     # close it (A would start the conversation again)
