@@ -13,9 +13,10 @@ Ordinary conversations advance with B (`talk`); scene dialogue advances with A o
 Runs start from save states (`savestate N` at the end of a segment, `--load-state` for the next) so
 nothing replays from power-on. Checkpoint 1 = end of `seg_hall`.
 
-Order: `seg_name`, `seg_intro`, `seg_room`, `seg_fire`, `seg_fire2`, `seg_down`, `seg_down2`, `seg_hall`
-(checkpoint 1), `seg_sara`, `seg_scene`, `seg_chest`, `seg_town`, `seg_save`, `seg_load`.
+Full route: `route_m3.txt` (power-on to the field menu, 47,445 frames, about 2.5 minutes unpaced).
+Checkpoint dumps and expected values: `cp_hall` map 05; `cp_chest` map 1BE, gold 300, $5420 = 01;
+`cp_saved` and `cp_loaded` map 19, gold 300; `cp_battle` and `cp_menu` map 00, gold 310. 0 dispatch misses.
 
-Status: reaches the opened 300 GP chest, walks through ruined Drogen to the Dragon Shrine (map 19),
-saves at the Dragon Lord (66 SRAM bytes change), resets and loads Save1 back into the shrine with gold
-and flags intact. Save-state slots run 1-9 (a higher slot number writes the quick-save file instead).
+The old segments chain (`seg_hall` includes `seg_down2` ... `seg_name`); the newer ones do not.
+These are fixed-frame scripts: the encounter in `seg_battle` depends on exact timing and must be
+recalibrated whenever timing changes. A memory-driven Lua version is the replacement (see `lua/`).

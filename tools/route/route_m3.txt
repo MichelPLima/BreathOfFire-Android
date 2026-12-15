@@ -1,0 +1,19 @@
+# Milestone 3 route, power-on to the field menu: new game, opening, Drogen, a battle, menus, save, reset, load.
+# Each dump is a checkpoint (see README for the expected values).
+inc seg_hall.txt   # chains back through seg_down2 ... seg_name
+dump cp_hall
+inc seg_sara.txt
+inc seg_scene.txt
+inc seg_chest.txt
+dump cp_chest
+inc seg_town.txt
+inc seg_save.txt
+dump cp_saved
+inc seg_load.txt
+dump cp_loaded
+inc seg_world.txt
+inc seg_battle.txt
+dump cp_battle
+inc seg_menu.txt
+dump cp_menu
+quit

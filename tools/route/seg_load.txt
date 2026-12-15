@@ -5,3 +5,5 @@ tap start 1 120
 tap start 1 120
 tap a 1 120     # Game Start
 tap a 1 240     # Save1
+tap a 3 100     # Dragon Lord greets after a load: "Have you fully recovered?" ... "I'll keep a close eye on you."
+wait 60

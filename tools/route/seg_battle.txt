@@ -1,0 +1,16 @@
+# Pace west of Drogen until an encounter (the dirt outside the gate has none). $7E:0C89 = 1 in battle.
+# Encounters come from a frame-driven random counter, so the step count depends on this route's exact
+# timing. In route_m3, after the reset + load, a 40-frame pause gives two Fleas on the third leftward
+# leg (level-1 Ryu loses to three, and a loss returns him to the shrine). Recalibrate when timing changes (lag
+# fixes, Native Pace); the two checks below fail the run if it drifts.
+wait 40
+go left 5
+go right 5
+go left 5
+go right 5
+go left 5
+until 0C89 == 01 300
+wait 120
+tap a 40 60     # Fight = A (command), A (attack), A (target), repeated
+until 0C89 == 00 1200
+wait 60

@@ -1,0 +1,14 @@
+# Field menu: Select opens the status screen, A the command bar (items, ?, equip?, ST, order x2, OP, END).
+# Opens the item list, the third entry and OP (options), backing out with B each time, then closes the menu.
+tap select 1 120
+tap a 1 90
+tap a 1 90      # item list
+tap b 1 90
+tap right 2 40
+tap a 1 90      # third entry: picks a character
+tap b 1 90
+tap right 4 40
+tap a 1 90      # OP: message speed, sound, key configuration
+tap b 1 90
+tap b 1 90
+tap b 1 90

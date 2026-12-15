@@ -1,0 +1,9 @@
+# Leave the Dragon Shrine, cross Drogen to the house column and take the south exit to the world map (map 00).
+hold down 200
+until16 0C8E == 0001 600
+wait 60
+go down 1
+go right 5
+hold down 300
+until16 0C8E == 0000 600
+wait 90
