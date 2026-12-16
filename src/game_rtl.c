@@ -36,6 +36,7 @@
 
 #include "beam_frame_driver.h"
 #include "common_rtl.h"
+#include "snes/interp_bridge.h"
 
 void GameRunOneFrame(void)
 {
@@ -55,6 +56,12 @@ void GameDrawPpuFrame(void)
 static void GameInitialize(void)
 {
     RtlApuUseMasterClock(true, 0);
+    /* Wait loops the recompiler found in the ROM (g_idle_loops) are charged whole iterations up to the next event
+     * instead of being interpreted (docs/IDLE_POLL.md). The big one is the main loop's task-slot scan at
+     * $80:80B2-$80:80D3, which waits for the NMI to set $0098 and was 89% of interpreted cycles: on the fixed-input
+     * route it raised the native share of time from 22% to 68% with WRAM identical every frame.
+     * SNESRECOMP_IDLE_FF=0 turns it off. */
+    interp_bridge_set_idle_ff(true);
 }
 
 void GameSessionReset(void)

@@ -108,6 +108,7 @@ but stay out of the repo with the rest of the run output.
 | 2026-12-15 | Baseline (scaffold compile list) | 18 | 26,998 | 0.07% | 0.03% |
 | 2026-12-15 | Static seed (5,381 routines), map-table length fix, region-paced timing + compiled resume | 66,277 | 14,397 | 82.15% | 23.82% |
 | 2026-12-15 | Run-based seed (290 call targets from 3 captures: both routes + the first capture) | 73,957 | 11,383 | 86.66% | 24.38% |
+| 2026-12-15 | Idle fast-forward on (snesrecomp `2c892318`: scan loops), main-loop task scan skipped | 73,957 | 11,383 | 86.66% | 68.91% |
 
 After the static seed, 96.4% of interpreted cycles are "compiled at this width, not re-entered", 88% of
 them the main-loop scheduler at `$80:8065` (entered once from reset, so it never bounces back to
@@ -131,3 +132,14 @@ time). Executed-but-never-decoded code fell from 2.07% to 0.56% of interpreted c
 power-on passes; per-call oracle 2,677 calls, 0 failed, 639 unjudged (all "did not return within four frames":
 the new task bodies yield, which the oracle cannot compare); fixed-input route WRAM identical to the
 interpreter-only build at all six checkpoints, with the same two idle-loop bytes differing as before.
+
+### Idle fast-forward (2026-12-15)
+
+The main loop's task-slot scan (`$80:80B2`-`$80:80D3`) waits for the NMI to set `$0098`; it was 89% of
+interpreted cycles. snesrecomp `2c892318` added scan loops to the idle-loop table (loops whose whole pass ends
+in the state it began, here writing only `$0081`), and `GameInitialize` turns the fast-forward on. Native share
+of time on the Lua route: 24.4% -> 68.9% (70.1% without interpreted waits); the fixed-input route runs in 63 s
+instead of about 100 s. WRAM still matches the interpreter-only build every frame (only the idle-loop counter
+and the NMI return address differ, as before) and at all six checkpoints. With it on vs off, all 72 checkpoint
+dumps matched except the horizontal beam timestamp on a few APU port reads. The top remaining work gap is
+the scheduler itself (19%), then `$84:F0B3` (8%), `$80:8381`, `$8B:D92C`, `$82:9B14`, `$84:F45C` (about 5% each).
