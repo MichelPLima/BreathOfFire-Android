@@ -107,6 +107,7 @@ but stay out of the repo with the rest of the run output.
 |---|---|---:|---:|---:|---:|
 | 2026-12-15 | Baseline (scaffold compile list) | 18 | 26,998 | 0.07% | 0.03% |
 | 2026-12-15 | Static seed (5,381 routines), map-table length fix, region-paced timing + compiled resume | 66,277 | 14,397 | 82.15% | 23.82% |
+| 2026-12-15 | Run-based seed (290 call targets from 3 captures: both routes + the first capture) | 73,957 | 11,383 | 86.66% | 24.38% |
 
 After the static seed, 96.4% of interpreted cycles are "compiled at this width, not re-entered", 88% of
 them the main-loop scheduler at `$80:8065` (entered once from reset, so it never bounces back to
@@ -121,3 +122,12 @@ the scheduler wait loop. Per-call oracle over the full Lua route: 2,365 calls, 0
 (interrupt waits). Without region pacing, compiled code charged different cycles than the interpreter
 and the timeline shifted 1-2 frames during boot, so fixed inputs landed differently and the RNG
 (`$00D1`-`$00D4`, stepped once per game-logic frame by `$80:C9D8`) diverged.
+
+### Run-based seed (2026-12-15)
+
+`dyn_seed.py` added 290 routines that the interpreter called but the static descent never reached (task bodies
+the scheduler starts through `JMP ($81FF,X)` or resumes with `RTL` on their own stacks, pointers built at run
+time). Executed-but-never-decoded code fell from 2.07% to 0.56% of interpreted cycles. Checks: Lua route from
+power-on passes; per-call oracle 2,677 calls, 0 failed, 639 unjudged (all "did not return within four frames":
+the new task bodies yield, which the oracle cannot compare); fixed-input route WRAM identical to the
+interpreter-only build at all six checkpoints, with the same two idle-loop bytes differing as before.
