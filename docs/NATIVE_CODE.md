@@ -110,6 +110,7 @@ but stay out of the repo with the rest of the run output.
 | 2026-12-15 | Run-based seed (290 call targets from 3 captures: both routes + the first capture) | 73,957 | 11,383 | 86.66% | 24.38% |
 | 2026-12-15 | Idle fast-forward on (snesrecomp `2c892318`: scan loops), main-loop task scan skipped | 73,957 | 11,383 | 86.66% | 68.91% |
 | 2026-12-15 | Stack-safety pass: 46 routines with stack-dependent control flow kept interpreted | 73,416 | 11,469 | 86.49% | 67.75% |
+| 2026-12-15 | snesrecomp `d3affc55`: compiled resume keeps suspended chains compiled (validated here first) | 73,416 | 11,469 | 86.49% | 81.96% |
 
 After the static seed, 96.4% of interpreted cycles are "compiled at this width, not re-entered", 88% of
 them the main-loop scheduler at `$80:8065` (entered once from reset, so it never bounces back to
