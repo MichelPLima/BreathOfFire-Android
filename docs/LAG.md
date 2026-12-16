@@ -35,4 +35,11 @@ The rest of each gap is the game's own pacing (fades step every 2 fields), not l
 
 Busy fields outside the scan loop (LAGSTAT PCs, top 4 per 60 fields) come from `$8A:DD5x-DD7x`,
 `$82:8D1x-8D8x`, `$82:971x-980x` and `$80:90xx-92xx`; with the wait declared none of them led to a cap hit.
-Heavier battles and scenes are not on this route yet; measure them when the route grows.
+
+## Battles (segment `9_battles.lua`, 2026-12-15)
+
+Ten won battles on the world map west of Drogen (1-3 enemies each, Ryu levelling from about 2; losses
+retried), from the `8_menu` checkpoint, Native Pace on: 21,552 fields, 20 held, 0 cap hits, 122.6 lines not
+counted. Seven holds were real late frames, 4 to 45 lines past the field end; the other 13 ended at
+once in waits the driver recognised by itself. Early battles do not lag. Later areas (bigger enemy groups,
+spell effects, party battles) are not reachable by the route yet.
