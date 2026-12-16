@@ -43,3 +43,21 @@ retried), from the `8_menu` checkpoint, Native Pace on: 21,552 fields, 20 held, 
 counted. Seven holds were real late frames, 4 to 45 lines past the field end; the other 13 ended at
 once in waits the driver recognised by itself. Early battles do not lag. Later areas (bigger enemy groups,
 spell effects, party battles) are not reachable by the route yet.
+
+## Playtest replay (52,256 fields, 2026-12-16)
+
+The first stretch of a recorded playtest, replayed from power-on with Native Pace off and `SNESRECOMP_LAGSTAT`
+on: boot, the prologue, Drogen and the first world map, until the player loaded a save state at field 52,256.
+WRAM hashes match the recording once a second up to there.
+
+- 622 fields ended busy, 129 of them with the NMI on.
+- After the logos (field 1,000 on), 28 fields ended busy with the NMI on, at `$8A:DD6x`, `$82:8Dxx`,
+  `$80:91xx`-`92xx` and `$82:89Cx` (the bedroom load at field 6,120). That's about two late frames a minute.
+
+## Default: off
+
+Native Pace stays off by default. The game barely lags in the areas measured so far (above, and 7 late frames in
+ten early battles), so it would gain a few hundredths of a second per load. It also changes timing against the
+console, which can move RNG and anything the game counts in frames. Revisit if later areas (large battles,
+spell effects, late towns) show real slowdown. A player-facing switch would then have to come from snesrecomp,
+which has none yet; for testing, `SNESRECOMP_NATIVE_PACE=1` turns it on.
