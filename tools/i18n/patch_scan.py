@@ -75,14 +75,16 @@ def runs(a, b):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rom", required=True)
-    ap.add_argument("--ips", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--ips")
+    src.add_argument("--image", help="an already patched image (for formats other than IPS, e.g. UPS)")
     ap.add_argument("--headered", action="store_true")
     ap.add_argument("--coverage", required=True)
     ap.add_argument("--json")
     ap.add_argument("--gap", type=int, default=16, help="merge runs closer than this")
     a = ap.parse_args()
     rom = open(a.rom, "rb").read()
-    out = apply_ips(rom, open(a.ips, "rb").read(), a.headered)
+    out = open(a.image, "rb").read() if a.image else apply_ips(rom, open(a.ips, "rb").read(), a.headered)
     code = code_bytes(a.coverage)
 
     merged = []
