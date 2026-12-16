@@ -82,6 +82,6 @@ sends `BreathOfFireCompanion` instead. A build made with
   launcher (`BlockedReason`), and nothing else does.
 - With a music pack, the full test route passes its checkpoints and the song numbers
   in memory are the real ones.
-- Not yet done: a live session with a signed-in account. That needs a real account,
-  so it is left to the player: sign in, play a few minutes on default settings, and
-  look for the start-up message.
+- A live session on default settings (English, no music pack, no `config.ini`):
+  signed in through the launcher, the game loaded the 59-achievement set for the USA
+  ROM and showed the player's progress at start-up.
