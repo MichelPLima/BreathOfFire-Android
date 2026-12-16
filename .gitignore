@@ -45,3 +45,6 @@
 /i18n/packs/
 /music/
 retroachievements.token
+
+# playtest logs (save states, screenshots)
+diagnostics/

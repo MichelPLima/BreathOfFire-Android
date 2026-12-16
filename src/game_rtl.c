@@ -38,15 +38,20 @@
 #include "common_rtl.h"
 #include "snes/interp_bridge.h"
 #include "bof_lang.h"
+#include "bof_playtest.h"
 
 void GameRunOneFrame(void)
 {
+    /* Run-ahead's speculative frames are rewound afterwards, but C state is not: the playtest recorder logs real
+     * frames only. */
+    if (!RtlSpeculativeFrame()) BofPlaytestBeforeFrame();
     snes_beam_frame_driver_run_frame();
 }
 
 void GameDrawPpuFrame(void)
 {
     snes_beam_frame_driver_draw_ppu_frame();
+    BofPlaytestAfterDraw();
 }
 
 /* The master-clock timeline (docs/FRAME_MODEL_HOSTS.md, "Hardware timing rules"): the SPC on the CPU's master
@@ -70,6 +75,7 @@ static void GameInitialize(void)
     snes_beam_frame_driver_set_native_pace_wait_pc(0x8080AFu, 0x8080D3u);
     /* The player's language (src/bof_lang.c), installed before the reset so no guest code sees English first. */
     BofLangApply();
+    BofPlaytestInitialize();
 }
 
 void GameSessionReset(void)
