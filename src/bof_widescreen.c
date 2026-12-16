@@ -301,7 +301,8 @@ static void Islands(int layer, int cam_x, int cam_y)
 
 static int s_world;   /* this frame: the world map */
 static int s_fill;    /* this frame: BG2's fill chunk, or -1 */
-static int s_cam_x, s_cam_y, s_side;   /* this frame's BG1 camera, for the test sidecar */
+static int s_cam_x, s_cam_y, s_side, s_bright;   /* this frame's BG1 camera etc., for the test sidecar */
+static int s_tile_layers, s_tcam[2][2];          /* layers the provider widened, their cameras (tile sidecar) */
 
 /* BG2's camera rule per map ($82:8275: JMP ($827F,X), X = map*2). Most maps
  * lock BG2 to BG1 ($86B7: x + $1000). The $865F-$86A0 family instead writes
@@ -309,14 +310,51 @@ static int s_cam_x, s_cam_y, s_side;   /* this frame's BG1 camera, for the test 
  * 14-15) and parks BG2's camera there ($86A3: $0E08, $2E04): BG2 is then one
  * chunk repeated (a floor), and whatever lies next to those four cells on
  * the sheet belongs to other rooms. Widened, BG2 tiles its fill chunk. The
- * three threshold rules ($86CE/$86DB/$86E8) and $86FC/$8714 keep the map. */
-static int FillChunk(void)
+ * three threshold rules ($86CE/$86DB/$86E8) and $86FC/$8714 keep the map.
+ *
+ * Decided from the picture, not from the map number: $0C8E names the next
+ * map a few full-bright frames before a door's fade starts, while BG2 still
+ * shows the old room. What makes a fill room is BG2's camera, synced to this
+ * picture's scroll, inside the four fill chunks (it is parked at $0E08,$2E04
+ * and then drifts with the room, e.g. $0E18,$2E1F) with the four alike. A
+ * locked BG2 (BG1 x + $1000) or a pinned one ($19F8/$1A58/$1DF8) cannot be. */
+static void Camera(const Ppu *ppu, int layer, int *x, int *y);
+static int FillChunk(const Ppu *ppu)
 {
-    const unsigned map = W(0x0C8E);
-    if (map >= 496) return -1;
-    const uint16_t rule = Rd16(0x82827F + map * 2);
-    if (Rd(0x820000 | rule) != 0xA9 || Rd(0x820000 | (uint16_t)(rule + 3)) != 0x80) return -1;
-    return Rd(0x820000 | (uint16_t)(rule + 1));
+    static int off = -1;   /* BOF_WS_FILL=0: the old behaviour, to prove the walk check catches it */
+    if (off < 0) off = getenv("BOF_WS_FILL") && getenv("BOF_WS_FILL")[0] == '0';
+    if (off || s_world) return -1;
+    int x, y;
+    Camera(ppu, 1, &x, &y);
+    const uint8_t c = g_ram[0x85CE];
+    const int inside = x >= 0x0E00 && x + 256 <= 0x1000 && y >= 0x2E00 && y + 224 <= 0x3000;
+    return inside && g_ram[0x85CF] == c && g_ram[0x85EE] == c && g_ram[0x85EF] == c ? c : -1;
+}
+
+/* Tile patches: four slots at $1500 (0x20 bytes each, byte 0 = live), made by
+ * $8B:F357 from descriptors in bank $A9 and redrawn into VRAM by the updater
+ * ($8B:F438) only while they are on the 256-px screen. They overlay the map
+ * data: the world-map castle that changes with flag $2B, doors, bridges.
+ * Slot: +$03 frame index*2, +$05/+$08 world x/y (px), +$07 bit 7 = column-major,
+ * +$0A bit 7 = BG2, +$10 frame list (bank $A9), +$14/+$16 width/height
+ * (column-major: columns, bytes per column; row-major: bytes per row, rows).
+ * The draw paths are $F5BF (column-major) and $F6B2 (row-major). */
+static int Patch(int layer, int x, int y, uint16_t *entry)
+{
+    const unsigned wrap = s_world ? 0x1FFF : 0xFFFF;
+    for (uint32_t s = 0x1500; s < 0x1580; s += 0x20) {
+        if (!g_ram[s] || ((g_ram[s + 0x0A] >> 7) != (unsigned)layer)) continue;
+        const unsigned col = (((unsigned)x - W(s + 5)) & wrap) >> 3;
+        const unsigned row = (((unsigned)y - W(s + 8)) & wrap) >> 3;
+        const int cm = g_ram[s + 7] & 0x80;
+        const unsigned w = cm ? g_ram[s + 0x14] : g_ram[s + 0x14] >> 1u;
+        const unsigned h = cm ? g_ram[s + 0x16] >> 1u : g_ram[s + 0x16];
+        if (col >= w || row >= h) continue;
+        const uint16_t data = Rd16(0xA90000 | (uint16_t)(W(s + 0x10) + g_ram[s + 3]));
+        *entry = Rd16(0xA90000 | (uint16_t)(data + 2 * (cm ? col * h + row : row * w + col)));
+        return 1;
+    }
+    return 0;
 }
 
 static WsShadowSource Provide(void *context, uint32_t tx, uint32_t ty, uint16_t *entry)
@@ -328,6 +366,7 @@ static WsShadowSource Provide(void *context, uint32_t tx, uint32_t ty, uint16_t 
         *entry = EntryAs(D, (unsigned)x & 0xFF, (unsigned)y & 0xFF, (unsigned)s_fill);
         return kWsShadowMarginOverride;
     }
+    if (Patch(layer, x, y, entry)) return kWsShadowExact;
     if (s_world) {
         *entry = Entry(D, (unsigned)x & 0x1FFF, (unsigned)y & 0x1FFF);
         return kWsShadowExact;
@@ -364,7 +403,8 @@ static Proof Prove(const Ppu *ppu, int layer, int cam_x, int cam_y)
     for (int i = 0; i < kProofCells; i++) {
         const int r = i >> 3, x = kX[i & 7] + (r & 1) * 16, row = kRow[r];
         const uint16_t native = Native(ppu, layer, x, row);
-        const uint16_t mine = Entry(D, (unsigned)(cam_x + x), (unsigned)(cam_y + row));
+        uint16_t mine;
+        if (!Patch(layer, cam_x + x, cam_y + row, &mine)) mine = Entry(D, (unsigned)(cam_x + x), (unsigned)(cam_y + row));
         if (native != mine) p.misses++;
         if (i == 0) first = native;
         else if (native != first) p.distinct = 1;
@@ -419,7 +459,7 @@ static void FieldPolicy(const Ppu *ppu)
     int cam[2][2] = {{0, 0}, {0, 0}};
     Proof p0 = {kProofCells, 0}, p1 = {kProofCells, 0};
     s_world = WorldMap();
-    s_fill = s_world ? -1 : FillChunk();
+    s_fill = FillChunk(ppu);
     if (picture) {
         Camera(ppu, 0, &cam[0][0], &cam[0][1]);
         p0 = Prove(ppu, 0, cam[0][0], cam[0][1]);
@@ -437,7 +477,9 @@ static void FieldPolicy(const Ppu *ppu)
     s_streak = field ? s_streak + 1 : 0;
     const int active = s_streak >= 2;
     s_active = active;
-    s_cam_x = cam[0][0]; s_cam_y = cam[0][1];
+    { static int L = -1; if (L < 0) L = getenv("BOF_WS_SHOT_LAYER") && getenv("BOF_WS_SHOT_LAYER")[0] == '2';   /* sidecar: BG2's camera */
+      s_cam_x = cam[L][0]; s_cam_y = cam[L][1]; }
+    s_bright = (ppu->inidisp & 0x80) ? 0 : (ppu->inidisp & 0x0F);
     int side = 0;
     if (active) {
         side = g_ppu->extraLeftRight;
@@ -457,6 +499,8 @@ static void FieldPolicy(const Ppu *ppu)
         PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold ? 0 : 0x02)));
         SpriteSides();
     }
+    s_tile_layers = active ? 1 + second : 0;
+    memcpy(s_tcam, cam, sizeof cam);
     if (s_log > 0) {
         static int last = -1;
         static unsigned n;
@@ -522,10 +566,40 @@ static void ShotMaybe(void)
     snprintf(path, sizeof path, "%s%sws-%d.txt", dir ? dir : "", dir ? "/" : "", snes_frame_counter - base);
     f = fopen(path, "w");
     if (f) {
-        fprintf(f, "%d %d %d %d %X\n", s_active ? s_cam_x : 0, s_active ? s_cam_y : 0, s_active ? s_side : 0,
-                s_active, W(0x0C8E));
+        fprintf(f, "%d %d %d %d %X %d\n", s_active ? s_cam_x : 0, s_active ? s_cam_y : 0, s_active ? s_side : 0,
+                s_active, W(0x0C8E), s_bright);
         fclose(f);
     }
+    /* BOF_WS_SHOT_TILES=1: ws-N.tiles, the tile check's input. Per widened layer,
+     * every native cell as VRAM holds it and every side cell as the provider
+     * gives it, keyed by world tile: palette cycling and tile animation cannot
+     * blur a tile-level comparison. Record: int16 tx, int16 ty, uint16 entry,
+     * uint8 layer | native << 1. */
+    static int tiles = -1;
+    if (tiles < 0) tiles = getenv("BOF_WS_SHOT_TILES") != NULL;
+    if (!tiles || !s_active || s_bright != 15) return;
+    snprintf(path, sizeof path, "%s%sws-%d.tiles", dir ? dir : "", dir ? "/" : "", snes_frame_counter - base);
+    f = fopen(path, "wb");
+    if (!f) return;
+    const int wrap = s_world ? 0x3FF : 0xFFFF;
+    for (int layer = 0; layer < s_tile_layers; layer++) {
+        const int cx = s_tcam[layer][0], cy = s_tcam[layer][1], side = s_side;
+        for (int ty = (cy >> 3); ty * 8 < cy + 224; ty++) {
+            for (int tx = ((cx - side) >> 3); tx * 8 < cx + 256 + side; tx++) {
+                const int sx = tx * 8 - cx, sy = ty * 8 - cy;
+                const int native = sx >= 0 && sx <= 248 && sy >= 0 && sy <= 216;
+                const int margin = (sx + 8 <= 0 && sx >= -side) || (sx >= 256 && sx + 8 <= 256 + side);
+                if (!native && !margin) continue;
+                uint16_t e;
+                if (native) e = Native(g_ppu, layer, sx, sy);
+                else Provide((void *)(intptr_t)layer, (uint32_t)(tx * 8 + kBias) >> 3, (uint32_t)(ty * 8 + kBias) >> 3, &e);
+                const int16_t rec2[2] = {(int16_t)(tx & wrap), (int16_t)(ty & wrap)};
+                const uint8_t fl = (uint8_t)(layer | native << 1);
+                fwrite(rec2, 2, 2, f); fwrite(&e, 2, 1, f); fwrite(&fl, 1, 1, f);
+            }
+        }
+    }
+    fclose(f);
 }
 
 void BofWideDrawPpuFrame(void)
