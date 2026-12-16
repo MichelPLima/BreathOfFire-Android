@@ -154,3 +154,25 @@ its own stack). These run correctly on the interpreter but cannot run faithfully
 of time 68.9% -> 67.8%. The main loop's cost now shows as `structural_poison` (18% of interpreted work) instead
 of "not re-entered"; it is the same code. Checks: Lua route passes; per-call oracle 2,658 calls, 0 failed,
 607 unjudged (all yielding task bodies); fixed-input WRAM identical to the interpreter-only build.
+
+## Sound driver (SPC700 recompiler, milestone 6, 2026-12-15)
+
+The game's sound driver can be compiled too (snesrecomp `docs/SPC_RECOMP.md`). A capture of the fixed-input
+route recorded 1,121 executed driver instructions; `tools/spcrecomp/spcrecomp.py` turned them into C. With the
+same exe, compiled driver on vs `SNESRECOMP_SPC_RECOMP=0`: WRAM identical every frame and all 72 checkpoint
+dumps byte-identical (audio port logs included); 207M SPC instructions ran compiled (1.96M probe fallbacks);
+the route took 55 s instead of 59 s.
+
+The generated driver is built from the game's own audio RAM, so it is never committed. To build it locally:
+
+```
+cmake -S . -B build-spc -G Ninja -DCMAKE_BUILD_TYPE=Release -DSNESRECOMP_SPC_RECOMP=ON   (plus the usual toolchain flags)
+cmake --build build-spc
+SNESRECOMP_SPC_CAPTURE=<dir> build-spc/BreathOfFireSNESRecomp.exe ...   (play or run a route that covers the music)
+python snesrecomp/tools/spcrecomp/spcrecomp.py <dir>/spccap-*.bin -o build-spc/spcdrv/spc_driver.c
+cmake -S . -B build-spc -DSNESRECOMP_SPC_RECOMP_SOURCE=<abs path>/build-spc/spcdrv/spc_driver.c
+cmake --build build-spc
+```
+
+Code the capture did not reach runs on the interpreter, unchanged. How players get the driver (built by the
+launcher from their own ROM) is decided with the launcher, milestone 8.
