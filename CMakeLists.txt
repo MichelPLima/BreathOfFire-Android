@@ -45,6 +45,13 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_lang.c
     src/bof_music.c
 )
+
+# Exe icon (Explorer, taskbar and the SDL window): original art, see
+# assets/icons/README.md.
+if(WIN32)
+    enable_language(RC)
+    target_sources(BreathOfFireSNESRecomp PRIVATE assets/icons/bof-game.rc)
+endif()
 # The guarded IPS applier, for languages from the player's own patch (src/bof_lang.c).
 snesrecomp_target_content_packs(BreathOfFireSNESRecomp)
 

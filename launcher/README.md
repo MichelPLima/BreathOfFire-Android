@@ -1,6 +1,6 @@
 # Breath of Fire Companion
 
-The game's launcher, built on the shared Companion Launcher packages (0.8.1). It changes the
+The game's launcher, built on the shared Companion Launcher packages (0.8.2). It changes the
 game's own files beside the executable and nothing else.
 
 | Page | What it does | Game file |
