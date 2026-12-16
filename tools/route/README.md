@@ -50,3 +50,5 @@ screen is map 68; `$0E40` 1 once the letter grid is open (A on the portrait); `$
 can stand in the way: `walk_until` only fails after 300 frames without moving. The fire scene's second
 box opens ~300 frames after the first closes, with Ryu looking free in between. The map id changes about 30
 frames before the room loads. Ryu arrives on the world map standing on Drogen's tile.
+
+`9_battles.lua` (optional, after `8_menu`): fights encounters west of Drogen until ten are won, retrying after a loss. About 20,000 frames; used for lag measurement (`docs/LAG.md`).
