@@ -28,6 +28,7 @@
 #include "host_main.h"
 #include "game_rtl.h"
 #include "bof_lang.h"
+#include "bof_music.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
 #ifndef __ANDROID__
@@ -44,6 +45,13 @@
 #endif
 
 /* Languages (src/bof_lang.c): keep the stock ROM as read; GameInitialize installs the picked language. */
+/* After the machine exists: the language (saves, achievements, GAME rows), then the music pack. */
+static void BofOnMachineReady(void)
+{
+    BofLangOnMachineReady();
+    BofMusicOnMachineReady();
+}
+
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Breath of Fire",
     .window_title        = "Breath of Fire",
@@ -59,7 +67,7 @@ static const SnesDesktopHostGame kGameHost = {
      * title without one. The path is exe-relative. */
     .sram_path           = "saves/save.srm",
     .on_rom_loaded       = BofLangOnRomLoaded,
-    .on_machine_ready    = BofLangOnMachineReady,
+    .on_machine_ready    = BofOnMachineReady,
     .settings_menu       = 1,
 };
 

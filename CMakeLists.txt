@@ -43,6 +43,7 @@ add_executable(BreathOfFireSNESRecomp
     src/game_rtl.c
     src/gen_stubs.c
     src/bof_lang.c
+    src/bof_music.c
 )
 # The guarded IPS applier, for languages from the player's own patch (src/bof_lang.c).
 snesrecomp_target_content_packs(BreathOfFireSNESRecomp)
