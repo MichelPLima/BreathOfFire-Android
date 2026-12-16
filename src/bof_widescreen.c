@@ -300,12 +300,34 @@ static void Islands(int layer, int cam_x, int cam_y)
 /* ---- the provider ----------------------------------------------------------- */
 
 static int s_world;   /* this frame: the world map */
+static int s_fill;    /* this frame: BG2's fill chunk, or -1 */
+static int s_cam_x, s_cam_y, s_side;   /* this frame's BG1 camera, for the test sidecar */
+
+/* BG2's camera rule per map ($82:8275: JMP ($827F,X), X = map*2). Most maps
+ * lock BG2 to BG1 ($86B7: x + $1000). The $865F-$86A0 family instead writes
+ * a fill word into the sheet at $7E:85CE/$85EE (chunk rows 46-47, columns
+ * 14-15) and parks BG2's camera there ($86A3: $0E08, $2E04): BG2 is then one
+ * chunk repeated (a floor), and whatever lies next to those four cells on
+ * the sheet belongs to other rooms. Widened, BG2 tiles its fill chunk. The
+ * three threshold rules ($86CE/$86DB/$86E8) and $86FC/$8714 keep the map. */
+static int FillChunk(void)
+{
+    const unsigned map = W(0x0C8E);
+    if (map >= 496) return -1;
+    const uint16_t rule = Rd16(0x82827F + map * 2);
+    if (Rd(0x820000 | rule) != 0xA9 || Rd(0x820000 | (uint16_t)(rule + 3)) != 0x80) return -1;
+    return Rd(0x820000 | (uint16_t)(rule + 1));
+}
 
 static WsShadowSource Provide(void *context, uint32_t tx, uint32_t ty, uint16_t *entry)
 {
     const int layer = (int)(intptr_t)context;
     const uint32_t D = layer ? 0x0D20 : 0x0CC0;
     const int x = (int)(tx * 8) - kBias, y = (int)(ty * 8) - kBias;
+    if (layer == 1 && s_fill >= 0) {
+        *entry = EntryAs(D, (unsigned)x & 0xFF, (unsigned)y & 0xFF, (unsigned)s_fill);
+        return kWsShadowMarginOverride;
+    }
     if (s_world) {
         *entry = Entry(D, (unsigned)x & 0x1FFF, (unsigned)y & 0x1FFF);
         return kWsShadowExact;
@@ -397,6 +419,7 @@ static void FieldPolicy(const Ppu *ppu)
     int cam[2][2] = {{0, 0}, {0, 0}};
     Proof p0 = {kProofCells, 0}, p1 = {kProofCells, 0};
     s_world = WorldMap();
+    s_fill = s_world ? -1 : FillChunk();
     if (picture) {
         Camera(ppu, 0, &cam[0][0], &cam[0][1]);
         p0 = Prove(ppu, 0, cam[0][0], cam[0][1]);
@@ -414,11 +437,12 @@ static void FieldPolicy(const Ppu *ppu)
     s_streak = field ? s_streak + 1 : 0;
     const int active = s_streak >= 2;
     s_active = active;
+    s_cam_x = cam[0][0]; s_cam_y = cam[0][1];
     int side = 0;
     if (active) {
         side = g_ppu->extraLeftRight;
         for (int layer = 0; layer < 1 + second; layer++) {
-            if (!s_world) Islands(layer, cam[layer][0], cam[layer][1]);
+            if (!s_world && !(layer == 1 && s_fill >= 0)) Islands(layer, cam[layer][0], cam[layer][1]);
             WsShadowSetWorld(layer, (uint32_t)(cam[layer][0] + kBias), (uint32_t)(cam[layer][1] + kBias));
             WsShadowSetScroll(layer, ppu->hScroll[layer], ppu->vScroll[layer]);
             WsShadowSetWorldProvider(layer, Provide, (void *)(intptr_t)layer, false);
@@ -427,6 +451,7 @@ static void FieldPolicy(const Ppu *ppu)
         if (fold) WsShadowSetPeriodicFold(1);
         WsShadowFrame(g_ppu);
         PpuSetExtraSideSpace(g_ppu, side, side, 0);
+        s_side = side;
         /* BG3 (text boxes) stays inside 256, and BG2 unless it is proven map
          * or the world map's sea. */
         PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold ? 0 : 0x02)));
@@ -468,8 +493,8 @@ static void ShotMaybe(void)
     if (!init) { init = 1; list = getenv("BOF_WS_SHOT"); }
     if (!list || !g_ppu || !g_ppu->renderBuffer) return;
     if (base < 0) base = snes_frame_counter;
-    int hit = 0;
-    for (const char *p = list; *p; ) {
+    int hit = !strcmp(list, "all");
+    for (const char *p = list; *p && !hit; ) {
         const int rel = *p == '+';
         const int n = atoi(p + rel);
         if ((rel ? snes_frame_counter - base : snes_frame_counter) == n) { hit = 1; break; }
@@ -493,6 +518,14 @@ static void ShotMaybe(void)
         }
     }
     fclose(f);
+    /* Sidecar for the walk check: the picture's BG1 camera and side width. */
+    snprintf(path, sizeof path, "%s%sws-%d.txt", dir ? dir : "", dir ? "/" : "", snes_frame_counter - base);
+    f = fopen(path, "w");
+    if (f) {
+        fprintf(f, "%d %d %d %d %X\n", s_active ? s_cam_x : 0, s_active ? s_cam_y : 0, s_active ? s_side : 0,
+                s_active, W(0x0C8E));
+        fclose(f);
+    }
 }
 
 void BofWideDrawPpuFrame(void)
@@ -522,6 +555,7 @@ void BofWideDrawPpuFrame(void)
     }
     WsShadowReset();
     PpuSetExtraSideSpace(g_ppu, 0, 0, 0);
+    s_active = 0; s_side = 0;
     PpuWsSetOamRightHints(g_ppu, NULL);
     PpuWsSetOamLeftHints(g_ppu, NULL);
     g_ppu->wsOamMotionGraceOn = 1;
