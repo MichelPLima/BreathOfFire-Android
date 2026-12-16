@@ -19,10 +19,20 @@ for _ = 1, 20 do                                   -- A on the portrait opens th
 end
 check("letter grid", rd8(0x0E40) == 1)
 frames(30)
+-- The Spanish translation's grid adds a row of accented letters and an n-tilde in the third row, which moves
+-- y, u and End (Fin). It is told apart by the first dialogue byte in the loaded ROM ($8C:8000 = 196).
+memory.usememorydomain("CARTROM")
+local spanish_grid = memory.read_u8(0x60000) == 196
 tap("Right", 7); tap("Down", 3); tap("A")          -- R
-tap("Left", 3); tap("Down"); tap("A")              -- y
-tap("Left", 4); tap("A")                           -- u
-tap("Down", 3); tap("Left"); tap("A")              -- End
+if spanish_grid then
+  tap("Left", 7); tap("Down", 2); tap("A")         -- y (row 6, first column)
+  tap("Up"); tap("Right"); tap("A")                -- u
+  tap("Down", 3); tap("Left", 2); tap("A")         -- Fin (u is one column right of English, so two Lefts wrap)
+else
+  tap("Left", 3); tap("Down"); tap("A")            -- y
+  tap("Left", 4); tap("A")                         -- u
+  tap("Down", 3); tap("Left"); tap("A")            -- End
+end
 wait_until(function() return rd8(0x011F) == 0 end, 300, "options after the name")
 frames(60)
 tap("Left"); tap("A"); frames(20)                  -- Message Speed: Fast (A selects it)

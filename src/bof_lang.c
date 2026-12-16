@@ -48,11 +48,19 @@ typedef struct BofLanguage {
 #define BOF_SKIP_HEADER { 0x7FC0, 0x8000, "internal header" }
 
 static const BofRange kSkipBr[] = { BOF_SKIP_HEADER };
+/* Spanish retargets two calls of the graphics loader, `JSL $80:8EAE` at $80:9B07 and $80:9C30, to its own
+ * routine at $AF:9800, which loads redrawn Yes/No, Run and End buttons. Those are code: left out, so the buttons
+ * stay English. Its routine and tiles in free space at $AF are copied but never reached. */
+static const BofRange kSkipEs[] = { BOF_SKIP_HEADER,
+    { 0x1B08, 0x1B0B, "JSL operand at $80:9B07" }, { 0x1C31, 0x1C34, "JSL operand at $80:9C30" } };
 
 static const BofLanguage kLanguages[] = {
     { "pt-BR", "Portugues (Brasil)", "Hexagon Traducoes, v1.1", 0,
       "c5aca4ca1266e450201cfb84531af2a151364156ed4e6fafc3d06dd14c2ed508",
       kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]) },
+    { "es", "Espanol", "Vegetal Translations, v1.3", 1,
+      "2e2fa9741e5e3bf1ef83817a01967962afb3a88fa935d08f0b30e6b824d103c4",
+      kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]) },
 };
 enum { kLanguageCount = (int)(sizeof kLanguages / sizeof kLanguages[0]) };
 
