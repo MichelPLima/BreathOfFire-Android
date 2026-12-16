@@ -113,8 +113,8 @@ a pack is in use:
 - Every song starts through one routine, `$0A:DDDE`. At `$0A:DDEC` the song is
   stored and its upload to the sound chip is next. With a track for it, the
   track starts and the chip uploads silence instead. The game's own record of
-  the playing song stays the real one, so its logic, its saves and
-  RetroAchievements see exactly what they see without a pack.
+  the playing song stays the real one, so its logic and its saves see the
+  same song numbers as without a pack.
 - `$00:8494` hands the sound chip its next command. The track follows the
   driver's music commands, read from its command table: `$F0`/`$F2` stop,
   `$F3`/`$F4` pause and resume, `$F5`/`$F6` fade.
@@ -126,5 +126,14 @@ route passes, with track starts, stops, missing-track fallbacks and fades
 logged (`BOF_MUSIC_LOG=1`). Without a pack nothing is armed, and the game's
 memory matches the reference on every frame.
 
-**RetroAchievements stay on with a pack.** The game's memory, which
-achievements read, holds the same song numbers either way.
+With a pack the game is not frame-for-frame the same. Silence is a much
+shorter upload than a real song, so a scene where a track starts can finish
+loading a few frames sooner; in the test route the memory first differs the
+frame after the first track starts, in the upload routine's own pointers. MSU-1
+patches on real hardware skip the upload the same way. Nothing the player keeps
+changes: story, items and saves follow the same rules. An input script timed by
+frame number, recorded without a pack, can drift with one.
+
+**RetroAchievements stay on with a pack.** Achievements check the game's story,
+item and party memory, which follows the same rules with or without a pack,
+and the song numbers in memory stay the real ones.

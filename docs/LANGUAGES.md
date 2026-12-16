@@ -5,10 +5,12 @@ already has: nothing translated ships with this project.
 
 ## For players
 
-1. Put the translation's `.ips` file in the `languages` folder beside the executable. Don't rename it, and
+1. In Breath of Fire Companion's **Language** page, press **Add translation patch…** and pick the `.ips`
+   you downloaded. The launcher checks it against your ROM, says which translation it is, and copies it into
+   the `languages` folder beside the executable (putting it there by hand works too). Don't rename it, and
    don't patch your ROM: the game applies it in memory each time it starts, and your ROM file is never changed.
-2. Pick the language in the in-game settings (Escape, or Select+L on a pad): GAME, then LANGUAGE. It takes
-   effect the next time the game starts. The choice is kept in `language.txt` in the data folder; the
+2. Pick the language on the same page, or in the in-game settings (Escape, or Select+L on a pad): GAME, then
+   LANGUAGE. It takes effect the next time the game starts. The choice is kept in `language.txt` in the data folder; the
    `BOF_LANG=<code>` environment variable overrides it for one run.
 3. Each language keeps its own battery save and save states: English in `saves/`, the others in
    `saves/<code>/`. A translation stores names in its own letter codes, so saves are never shared.
@@ -87,7 +89,3 @@ supported.
 
 The working version is in the history (commit 9f15c26, reverted in b6c5312) if this is ever revisited.
 `tools/i18n/patch_scan.py --image` stays: it scans an already-patched image in any format.
-
-## Not done yet
-
-- A language choice in the launcher (milestone 8, with the launcher itself).

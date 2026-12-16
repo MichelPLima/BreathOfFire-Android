@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Breath of Fire Companion</AssemblyName>
+    <RootNamespace>BreathOfFire.Companion</RootNamespace>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Puts the win-x64 graph in packages.lock.json, so `dotnet publish -r win-x64` also restores in locked mode. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Companion.Launcher.Core" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Windows" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Input" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Music" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Languages" Version="[0.8.1]" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+  </ItemGroup>
+</Project>

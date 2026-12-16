@@ -1,0 +1,143 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Companion.Launcher.Core;
+using Companion.Launcher.Input;
+using Companion.Launcher.Languages;
+using Companion.Launcher.Music;
+
+// Adapter checks on a temporary game folder with synthetic files only. The ROM, the translation patches and the built
+// game are read from where they are (BOF_ROM, BOF_LANGUAGES, BOF_EXE) when given; checks that need them say so when skipped.
+var checks = 0;
+var skipped = new List<string>();
+void Check(bool condition, string name) { if (!condition) throw new Exception("FAIL: " + name); checks++; }
+
+var root = Path.Combine(Path.GetTempPath(), "bof-companion-tests-" + Guid.NewGuid().ToString("N"));
+var game = Path.Combine(root, "game");
+Directory.CreateDirectory(game);
+try
+{
+    var rom = Environment.GetEnvironmentVariable("BOF_ROM");
+    var patches = Environment.GetEnvironmentVariable("BOF_LANGUAGES");
+    var exe = Environment.GetEnvironmentVariable("BOF_EXE");
+    var haveRom = rom is not null && RomCheck.Check(rom).Kind == RomCheck.Kind.Usa;
+    if (!haveRom) skipped.Add("ROM checks (set BOF_ROM to the USA ROM)");
+
+    File.WriteAllBytes(Path.Combine(game, GameProcess.ExeName), Array.Empty<byte>());   // a stand-in: only its name is checked
+    File.WriteAllText(Path.Combine(game, "config.ini"),
+        "[General]\nAutosave = 0\n\n[Graphics]\n# Window scale\nWindowScale = 3\nFullscreen = 0\n\n[Sound]\nEnableAudio = 1\nVolume = 100\n\n[GamepadMap]\nControls =   DpadUp, DpadDown, DpadLeft, DpadRight, Back, Start, B, A, Y, X, Lb, Rb\n");
+    if (haveRom) File.WriteAllText(Path.Combine(game, "rom.cfg"), rom + "\n");
+
+    var adapter = new GameAdapter(Path.Combine(root, "data"), game);
+    var profile = GameAdapter.Original;
+
+    // ---- settings: defaults read from the game's files; only changed keys are written
+    var snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "en" && !snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "English and the pack by default");
+    Check(snapshot.Values[NativeConfig.RetroAchievementsId].GetBoolean(), "RetroAchievements on by default, as the game");
+    Check(snapshot.Values["video.scale"].GetInt32() == 3, "window size read from config.ini");
+    var values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["video.scale"] = OptionValue.From(4);
+    values[NativeConfig.LanguageId] = OptionValue.From("fr");
+    values[NativeConfig.OriginalMusicId] = OptionValue.From(true);
+    if (!haveRom) values[GameAdapter.RomId] = OptionValue.From(Path.Combine(root, "missing.sfc"));
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    var ini = File.ReadAllText(Path.Combine(game, "config.ini"));
+    Check(ini.Contains("WindowScale = 4") && ini.Contains("# Window scale") && ini.Contains("Controls =   DpadUp"), "config.ini: one key changed, comments and pad map kept");
+    Check(File.ReadAllText(Path.Combine(game, "language.txt")).Trim() == "fr", "language.txt written");
+    Check(File.ReadAllText(Path.Combine(game, "music.txt")).Trim() == "original", "music.txt written");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
+    File.WriteAllText(Path.Combine(game, "language.txt"), "de\n");
+    Check(adapter.ReadSettings(profile).Values[NativeConfig.LanguageId].GetString() == "en", "an unknown code shows English, as the game plays");
+
+    // ---- RetroAchievements: blocked by a translation only
+    Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("fr") })!.Contains("Français"), "translation blocks achievements, by name");
+    Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("en") }) is null, "English keeps achievements");
+    Check(adapter.CredentialStore(profile) is not null, "token store beside the game");
+    if (haveRom)
+    {
+        var reference = adapter.GameFor(profile, adapter.ReadSettings(profile).Values)!;
+        Check(reference.GameId == 449 && reference.Hash == RomCheck.Md5, "game 449 with the USA hash");
+        var plan = adapter.BuildLaunchPlan(profile, adapter.ReadSettings(profile).Values, false);
+        Check(plan.Arguments.SequenceEqual(new[] { "--no-launcher", "--rom", rom! }) && plan.WorkingDirectory == game, "launch: the game with --rom, in its folder");
+    }
+
+    // ---- languages
+    var junk = Path.Combine(root, "junk.ips");
+    File.WriteAllBytes(junk, Encoding.ASCII.GetBytes("PATCH").Concat(new byte[] { 0, 0, 0x10, 0, 1, 0xAA }).Concat(Encoding.ASCII.GetBytes("EOF")).ToArray());
+    Check(Translations.ApplyIps(new byte[16], File.ReadAllBytes(junk))[0x10] == 0xAA, "IPS record past the end grows the image");
+    Check(Translations.ApplyIps(new byte[4], Encoding.ASCII.GetBytes("PATCH").Concat(new byte[] { 0, 0, 1, 0, 0, 0, 2, 7 }).Concat(Encoding.ASCII.GetBytes("EOF")).ToArray()).SequenceEqual(new byte[] { 0, 7, 7, 0 }), "IPS RLE record");
+    try { Translations.ApplyIps(new byte[4], Encoding.ASCII.GetBytes("NOTAPATCH")); Check(false, "non-IPS refused"); }
+    catch (InvalidDataException) { checks++; }
+    var languages = adapter.Languages(profile);
+    Check(languages.Count == 6 && languages[0].Ready && languages.Skip(1).All(l => !l.Ready && !l.KeepsAchievements), "English ready; five translations need patches and turn achievements off");
+    if (haveRom)
+    {
+        try { LanguagePatches.Add(adapter, profile, junk); Check(false, "junk patch refused"); }
+        catch (InvalidDataException error) { Check(error.Message.Contains("does not make any translation"), "junk patch refused with the reason"); }
+        if (patches is not null && Directory.Exists(patches))
+        {
+            var codes = new List<string>();
+            foreach (var file in Directory.EnumerateFiles(patches, "*.ips").OrderBy(f => f))
+                codes.Add(LanguagePatches.Add(adapter, profile, file).Code);
+            Check(codes.OrderBy(c => c).SequenceEqual(new[] { "es", "fr", "it", "it-b", "pt-BR" }), "the five patches identified: " + string.Join(",", codes));
+            Check(adapter.Languages(profile).All(l => l.Ready), "all six ready once their patches are in");
+            Check(!adapter.CheckReady(profile, adapter.ReadSettings(profile).Values).Summary.Contains("needs its patch"), "no missing-patch note");
+        }
+        else skipped.Add("patch identification (set BOF_LANGUAGES to the folder holding the five .ips)");
+    }
+
+    // ---- music: import a pack of silent tracks under foreign names
+    var pack = Path.Combine(root, "pack");
+    Directory.CreateDirectory(pack);
+    byte[] Silent() { var t = new byte[8 + 44100 * 4]; "MSU1"u8.CopyTo(t); return t; }
+    File.WriteAllBytes(Path.Combine(pack, "16 - Starting the Journey.pcm"), Silent());
+    File.WriteAllBytes(Path.Combine(pack, "track19.pcm"), Silent());
+    File.WriteAllBytes(Path.Combine(pack, "bof_msu-38.pcm"), Silent());
+    File.WriteAllBytes(Path.Combine(pack, "bof_msu-99.pcm"), Silent());
+    File.WriteAllText(Path.Combine(pack, "readme.txt"), "made up");
+    var status = await MusicPackImporter.ImportAsync(adapter, profile, pack, null, CancellationToken.None);
+    var music = adapter.MusicDirectory(profile);
+    Check(status.Found.SequenceEqual(new[] { 16, 19, 38 }) && File.Exists(Path.Combine(music, "bof-16.pcm")) && File.Exists(Path.Combine(music, "bof-38.pcm")), "tracks found by number and named for the game: " + string.Join(",", status.Found) + " ignored " + string.Join("; ", status.Ignored));
+    Check(status.Missing.Count == 49 && status.Ignored.Count == 2, "49 missing; the unknown track and the readme ignored");
+    Check(status.Summary(adapter.Tracks.Count).Contains("3 of 52"), "summary counts the game's 52 tracks: " + status.Summary(adapter.Tracks.Count));
+
+    if (exe is not null && File.Exists(exe) && haveRom)
+    {
+        // The game, started on this folder as its data folder, finds exactly the tracks the launcher wrote.
+        File.WriteAllText(Path.Combine(game, "music.txt"), "pack\n");
+        File.WriteAllText(Path.Combine(game, "language.txt"), "en\n");
+        var start = new ProcessStartInfo(exe) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[] { "--no-launcher", "--rom", rom!, "--data-dir", game, "--unpaced", "--exit-at-frame", "120" }) start.ArgumentList.Add(a);
+        start.Environment["SDL_AUDIODRIVER"] = "dummy"; start.Environment["SDL_VIDEODRIVER"] = "dummy";
+        start.Environment.Remove("SNESRECOMP_MSU1");
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = await process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(120_000)) { process.Kill(true); throw new Exception("FAIL: the game did not finish 120 frames"); }
+        var line = (stderr + await stdout).Split('\n').FirstOrDefault(l => l.StartsWith("[music]"))?.Trim() ?? "(no [music] line)";
+        Check(line.StartsWith("[music] Music pack: 3 of 52 tracks"), "the game finds the imported tracks: " + line);
+    }
+    else skipped.Add("game round trip (set BOF_EXE to the built game and BOF_ROM)");
+
+    MusicPackImporter.Remove(adapter, profile);
+    Check(!Directory.Exists(music), "remove deletes the music folder");
+
+    // ---- controllers: written into config.ini [GamepadMap]
+    var configuration = adapter.ImportExisting(profile)!;
+    Check(configuration.DefaultProfile.BindingsFor("snes.a")[0].Control == PhysicalControl.East, "pad map read from config.ini (B is SNES A)");
+    adapter.ExportToRuntime(profile, configuration);
+    ini = File.ReadAllText(Path.Combine(game, "config.ini"));
+    Check(ini.Contains("[Controller]") && ini.Contains("DeadzoneP1") && ini.Contains("WindowScale = 4"), "controller export keeps the rest of config.ini");
+
+    // ---- saves
+    Check(adapter.SaveSources(profile).Single() == Path.Combine(game, "saves"), "saves\\ (with each translation's saves\\<code>\\)");
+
+    Console.WriteLine(JsonSerializer.Serialize(new { passed = true, checks, skipped }));
+    return 0;
+}
+finally
+{
+    try { Directory.Delete(root, true); } catch (IOException) { }
+}

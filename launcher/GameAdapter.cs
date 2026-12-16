@@ -1,0 +1,379 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Companion.Launcher.Core;
+using Companion.Launcher.Input;
+using Companion.Launcher.Languages;
+using Companion.Launcher.Music;
+using Companion.Launcher.RetroAchievements;
+
+/// <summary>
+/// Breath of Fire on the Companion launcher. The launcher's own choices (game folder, ROM) are kept in its
+/// settings.json; everything else is the game's own files in the game folder, read fresh each time: config.ini,
+/// language.txt and music.txt (NativeConfig), the music folder (Music page), languages\*.ips (Language page),
+/// retroachievements.token and saves\.
+/// </summary>
+public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, IControllerAwareGame, IGameSaves, IMusicPackGame, ILanguageGame
+{
+    public const string GameId = "breath-of-fire";
+    public const string FolderId = "game.folder", RomId = "rom.path";
+    public const string TokenFile = "retroachievements.token", MusicFolder = "music", LanguagesFolder = "languages";
+    public static readonly ProfileDescriptor Original = new("original", "USA", "original");
+    private static readonly string[] LauncherKeys = { FolderId, RomId };
+
+    /// <summary>The game folder the launcher opened on.</summary>
+    public string StartupFolder { get; }
+
+    /// <param name="dataRoot">Where the launcher keeps its own files. Default: COMPANION_DATA_ROOT, else the shared Companion folder.</param>
+    /// <param name="gameFolder">The game folder to use instead of the saved one (the --game argument).</param>
+    public GameAdapter(string? dataRoot = null, string? gameFolder = null) : this(Prepare(dataRoot, gameFolder)) { }
+
+    private GameAdapter((string Root, string Folder) startup) : base(BuildDefinition(startup.Folder), new[] { Original }, startup.Root)
+    {
+        StartupFolder = startup.Folder;
+    }
+
+    private static (string, string) Prepare(string? dataRoot, string? gameFolder)
+    {
+        var root = Path.GetFullPath(dataRoot ?? Environment.GetEnvironmentVariable("COMPANION_DATA_ROOT") ?? CompanionDataPaths.DesktopRoot());
+        string? saved = null;
+        try { saved = Text(new JsonSettingsStore(Path.Combine(Identity.ProfileDirectory(root, GameId, Original), "settings.json")).Read().Values, FolderId); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { }
+        return (root, FindGameFolder(gameFolder, saved));
+    }
+
+    /// <summary>The --game folder if given; else the saved one if it still holds the game; else the folder this launcher
+    /// sits in, or one a few levels above it, that holds the game; else whatever was saved.</summary>
+    public static string FindGameFolder(string? requested, string? saved, string? launcherFolder = null)
+    {
+        if (!string.IsNullOrWhiteSpace(requested)) return Path.GetFullPath(requested);
+        if (HoldsGame(saved)) return Path.GetFullPath(saved!);
+        for (var directory = new DirectoryInfo(launcherFolder ?? AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (HoldsGame(directory.FullName)) return directory.FullName;
+        return saved is { Length: > 0 } && Path.IsPathFullyQualified(saved) ? saved : "";
+    }
+
+    public static bool HoldsGame(string? folder) =>
+        folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, GameProcess.ExeName));
+
+    private static bool Usable(string? folder) => folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
+
+    private static GameDefinition BuildDefinition(string folder)
+    {
+        var options = new List<OptionDefinition>
+        {
+            new(FolderId, "Game", "Game folder", OptionKind.Text, OptionValue.From(folder),
+                "The folder holding " + GameProcess.ExeName + " (the one with this Companion in it). Already set: you normally never change this. Its config.ini, music, languages and saves are the ones changed here."),
+            new(RomId, "Game", "Your ROM", OptionKind.Text, OptionValue.From(DefaultRom(folder)),
+                "The full path to your own Breath of Fire (USA) ROM. It is checked, never copied or changed. Translations are added on the Language page, not by patching this file."),
+        };
+        options.AddRange(NativeConfig.Options);
+        return new(GameId, "Breath of Fire", "SNES recomp port · USA", options);
+    }
+
+    /// <summary>The ROM to suggest: rom.cfg's path if it is the USA ROM, else the usual file name in the game folder.</summary>
+    public static string DefaultRom(string folder)
+    {
+        if (!Usable(folder)) return "";
+        var candidates = new List<string>();
+        try
+        {
+            var cached = Path.Combine(folder, "rom.cfg");
+            if (File.Exists(cached) && new FileInfo(cached).Length < 8192 &&
+                File.ReadAllLines(cached).Select(line => line.Trim().Trim('"')).FirstOrDefault(line => line.Length > 0) is { } line && Path.IsPathFullyQualified(line))
+                candidates.Add(line);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
+        candidates.Add(Path.Combine(folder, RomCheck.FileName));
+        return candidates.FirstOrDefault(path => RomCheck.Check(path).Kind == RomCheck.Kind.Usa)
+            ?? candidates.FirstOrDefault(File.Exists) ?? candidates[^1];
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    private string? readProblem;
+
+    public override SettingsSnapshot ReadSettings(ProfileDescriptor profile)
+    {
+        var stored = base.ReadSettings(profile);
+        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var folder = Text(stored.Values, FolderId) ?? StartupFolder;
+        values[FolderId] = OptionValue.From(folder);
+        // A saved ROM path that no longer exists gives way to this copy's own ROM, instead of blocking Play.
+        var savedRom = Text(stored.Values, RomId);
+        var ownRom = DefaultRom(folder);
+        values[RomId] = OptionValue.From(savedRom is null || (!File.Exists(savedRom) && File.Exists(ownRom)) ? ownRom : savedRom);
+        var nativeRevision = "none";
+        readProblem = null;
+        if (Usable(folder))
+        {
+            try
+            {
+                var (native, revision) = NativeConfig.Read(folder);
+                foreach (var pair in native) values[pair.Key] = pair.Value;
+                nativeRevision = revision;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+            {
+                readProblem = "Cannot read the game's settings: " + error.Message;
+                nativeRevision = "unreadable";
+            }
+        }
+        foreach (var option in Definition.Options) values.TryAdd(option.Id, option.DefaultValue.Clone());
+        return new(values, stored.Revision + "|" + folder + "|" + nativeRevision);
+    }
+
+    public override IReadOnlyList<string> ValidateCustom(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var errors = new List<string>();
+        if (!values.TryGetValue(FolderId, out var folder) || !Path.IsPathFullyQualified(folder.GetString() ?? ""))
+            errors.Add("Game folder: enter the full path of the folder holding " + GameProcess.ExeName + ".");
+        if (!values.TryGetValue(RomId, out var rom) || !Path.IsPathFullyQualified(rom.GetString() ?? ""))
+            errors.Add("Your ROM: enter the full path of your Breath of Fire (USA) ROM.");
+        return errors;
+    }
+
+    public override void ApplySettings(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values, string expectedRevision)
+    {
+        var errors = OptionValidation.Validate(Definition, values).Concat(ValidateCustom(profile, values)).ToArray();
+        if (errors.Length > 0) throw new SettingsValidationException(errors);
+        Directory.CreateDirectory(ProfileDirectory(profile));
+        using var gate = new FileStream(Path.Combine(ProfileDirectory(profile), "game-files.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var current = ReadSettings(profile);
+        if (current.Revision != expectedRevision) throw new SettingsConflictException();
+
+        // The launcher's own file: its two keys, plus anything else a newer launcher saved there.
+        var stored = base.ReadSettings(profile);
+        var json = stored.Values.Where(pair => !Definition.Options.Any(option => option.Id == pair.Key) || LauncherKeys.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
+        foreach (var key in LauncherKeys)
+            // A value never chosen stays unsaved, so it keeps following the game folder.
+            if (stored.Values.ContainsKey(key) || !Same(values[key], current.Values[key])) json[key] = values[key].Clone();
+        var jsonChanged = json.Count != stored.Values.Count || json.Any(pair => !stored.Values.TryGetValue(pair.Key, out var old) || !Same(old, pair.Value));
+        void WriteJson() { if (jsonChanged) Store(profile).Write(json, stored.Revision); }
+
+        var folder = values[FolderId].GetString()!;
+        // A different game folder: save the choice only. Its own settings are read from it next, not overwritten with these.
+        if (!SamePath(folder, current.Values[FolderId].GetString()))
+        {
+            WriteJson();
+            return;
+        }
+        var edits = NativeConfig.Plan(folder, current.Values, values);
+        if (edits.Count > 0)
+        {
+            if (!HoldsGame(folder)) throw new InvalidOperationException($"There is no {GameProcess.ExeName} in {folder}. Set the Game folder first.");
+            if (readProblem is not null) throw new InvalidOperationException(readProblem);
+            if (GameProcess.IsRunning(folder))
+                throw new InvalidOperationException("Close the game before changing its settings here. The game saves its own settings when it closes, which would undo these.");
+        }
+        Commit(edits, WriteJson);
+    }
+
+    /// <summary>Writes every file, then <paramref name="last"/>. If any step fails, the files already written are put back.</summary>
+    internal static void Commit(IReadOnlyList<FileEdit> edits, Action last)
+    {
+        var done = new List<(FileEdit Edit, string Revision)>();
+        try
+        {
+            foreach (var edit in edits)
+            {
+                new NativeFileStore(edit.Path).Write(edit.Updated, edit.Revision);
+                done.Add((edit, NativeFileStore.Revision(edit.Updated)));
+            }
+            last();
+        }
+        catch
+        {
+            foreach (var (edit, revision) in Enumerable.Reverse(done))
+                try
+                {
+                    if (edit.Original is not null) new NativeFileStore(edit.Path).Write(edit.Original, revision);
+                    else if (File.Exists(edit.Path) && NativeFileStore.Revision(File.ReadAllBytes(edit.Path)) == revision) File.Delete(edit.Path);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    public override Readiness CheckReady(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var folder = values.TryGetValue(FolderId, out var f) ? f.GetString() ?? "" : "";
+        if (!HoldsGame(folder)) return new(false, $"Set the Game folder on the Game page to the folder holding {GameProcess.ExeName}, then Apply.");
+        var rom = RomCheck.Check(values.TryGetValue(RomId, out var r) ? r.GetString() ?? "" : "");
+        if (rom.Kind != RomCheck.Kind.Usa) return new(false, rom.Message);
+        var summary = new StringBuilder(rom.Message);
+        var language = values.TryGetValue(NativeConfig.LanguageId, out var l) ? l.GetString() ?? Translations.English : Translations.English;
+        if (language != Translations.English && !Translations.Installed(Path.Combine(folder, LanguagesFolder), r.GetString()).ContainsKey(language))
+            summary.Append(' ').Append(Translations.NameOf(language)).Append(" needs its patch (Language page); the game plays in English until then.");
+        if (readProblem is not null) summary.Append(' ').Append(readProblem);
+        return new(true, summary.ToString());
+    }
+
+    public override LaunchPlan BuildLaunchPlan(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values, bool resume)
+    {
+        if (resume) throw new NotSupportedException("This game has no resume.");
+        var ready = CheckReady(profile, values);
+        if (!ready.Ready) throw new InvalidOperationException(ready.Summary);
+        var folder = values[FolderId].GetString()!;
+        return new(Path.Combine(folder, GameProcess.ExeName), folder, new[] { "--no-launcher", "--rom", values[RomId].GetString()! });
+    }
+
+    /// <summary>The game folder in the saved launcher settings (Apply has to happen before a new one is used).</summary>
+    public string CurrentFolder(ProfileDescriptor profile)
+    {
+        try { return Text(base.ReadSettings(profile).Values, FolderId) ?? StartupFolder; }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { return StartupFolder; }
+    }
+
+    private string? CurrentRom(ProfileDescriptor profile)
+    {
+        try { return Text(ReadSettings(profile).Values, RomId); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    private static string? Text(IReadOnlyDictionary<string, JsonElement> values, string key) =>
+        values.TryGetValue(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static bool Same(JsonElement a, JsonElement b) => a.GetRawText() == b.GetRawText();
+
+    public static bool SamePath(string? a, string? b)
+    {
+        if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return string.IsNullOrEmpty(a) && string.IsNullOrEmpty(b);
+        try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
+
+    // ---------------------------------------------------------------- music (src/bof_music.c, docs/MUSIC.md)
+
+    public IReadOnlyList<MusicTrack> Tracks => MusicTracks.All;
+    public string MusicDirectory(ProfileDescriptor profile) => Path.Combine(CurrentFolder(profile), MusicFolder);
+    public string TrackFileName(int number) => $"bof-{number}.pcm";
+
+    // ---------------------------------------------------------------- languages (src/bof_lang.c, docs/LANGUAGES.md)
+
+    public string LanguageOptionId => NativeConfig.LanguageId;
+
+    public IReadOnlyList<LanguageInfo> Languages(ProfileDescriptor profile)
+    {
+        var installed = Translations.Installed(Path.Combine(CurrentFolder(profile), LanguagesFolder), CurrentRom(profile));
+        return new[] { new LanguageInfo(Translations.English, "English", true, "The game's own language.") }
+            .Concat(Translations.All.Select(entry => installed.TryGetValue(entry.Code, out var file)
+                ? new LanguageInfo(entry.Code, entry.Name, true, $"Patch in place ({file}). Keeps its own saves.", entry.Credit, KeepsAchievements: false)
+                : new LanguageInfo(entry.Code, entry.Name, false, "Add the .ips you downloaded with Add translation patch below.", entry.Credit, KeepsAchievements: false)))
+            .ToList();
+    }
+
+    public string? PatchDirectory(ProfileDescriptor profile) => Path.Combine(CurrentFolder(profile), LanguagesFolder);
+
+    public LanguagePatchMatch IdentifyPatch(ProfileDescriptor profile, string path)
+    {
+        var romPath = CurrentRom(profile);
+        if (romPath is null || RomCheck.Check(romPath).Kind != RomCheck.Kind.Usa)
+            throw new InvalidDataException("Choose your Breath of Fire (USA) ROM on the Game page first: a patch is checked against it.");
+        var entry = Translations.Identify(RomCheck.ReadData(romPath), File.ReadAllBytes(path))
+            ?? throw new InvalidDataException("This patch does not make any translation the game knows from the USA ROM. The game takes the versions listed here; patches for the Japanese ROM or other versions do not work.");
+        return new(entry.Code, entry.Name);
+    }
+
+    // ---------------------------------------------------------------- RetroAchievements
+
+    public string RaClientName => "BreathOfFireCompanion";
+
+    /// <summary>retroachievements.token beside the game, where the game reads it.</summary>
+    public IRaCredentialStore CredentialStore(ProfileDescriptor profile)
+    {
+        var folder = CurrentFolder(profile);
+        return new TokenFileStore(Path.Combine(Usable(folder) ? folder : AppContext.BaseDirectory, TokenFile));
+    }
+
+    /// <summary>Game 449, for the verified USA ROM.</summary>
+    public RaGameReference? GameFor(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var rom = RomCheck.Check(values.TryGetValue(RomId, out var r) ? r.GetString() ?? "" : "");
+        return rom.Kind == RomCheck.Kind.Usa ? new("Breath of Fire", RomCheck.RetroAchievementsGameId, rom.Identity!.Md5) : null;
+    }
+
+    /// <summary>A translation turns achievements off (the game does the same, src/bof_lang.c); a music pack does not.</summary>
+    public string? BlockedReason(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var language = values.TryGetValue(NativeConfig.LanguageId, out var l) ? l.GetString() ?? Translations.English : Translations.English;
+        return language == Translations.English ? null
+            : $"Achievements need the English game; playing in {Translations.NameOf(language)} turns RetroAchievements off for the session. Choose English on the Language page to earn achievements.";
+    }
+
+    // ---------------------------------------------------------------- controllers
+
+    private static readonly IReadOnlyList<InputActionDefinition> Actions = SnesRecompGamepadMap.SnesActions();
+    public IReadOnlyList<InputActionDefinition> InputActions => Actions;
+    public string ControllerConfigurationPath(ProfileDescriptor profile) => Path.Combine(DataRoot, GameId, "controllers.json");
+    public IEnumerable<string> Sdl3SearchDirectories => Usable(StartupFolder) ? new[] { StartupFolder } : Array.Empty<string>();
+    /// <summary>The game reads one pad map and one stick deadzone for player 1; nothing per controller, no rumble.</summary>
+    public ControllerRuntimeFeatures RuntimeFeatures => new(Vibration: false, StickShaping: true, PerDeviceProfiles: false);
+
+    /// <summary>Starts from the game's own [GamepadMap] Controls and deadzone, so the first look matches what the game does now.</summary>
+    public ControllerConfiguration? ImportExisting(ProfileDescriptor profile)
+    {
+        var folder = CurrentFolder(profile);
+        if (!Usable(folder)) return null;
+        try
+        {
+            var (document, _) = new NativeFileStore(Path.Combine(folder, NativeConfig.ConfigFile)).ReadIni();
+            if (document is null) return null;
+            var configuration = ControllerConfiguration.CreateDefault(Actions);
+            if (document.Get("GamepadMap", "Controls") is { Length: > 0 } controls)
+                foreach (var (id, bindings) in SnesRecompGamepadMap.Read(StripComment(controls), SnesRecompGamepadMap.SnesActionIds()))
+                    configuration.DefaultProfile.Bindings[id] = bindings;
+            if (Deadzone(document) is { } deadzone)
+            {
+                var index = configuration.Profiles.IndexOf(configuration.DefaultProfile);
+                configuration.Profiles[index] = configuration.DefaultProfile with { LeftStick = configuration.DefaultProfile.LeftStick with { InnerDeadzone = deadzone } };
+            }
+            return configuration;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or DecoderFallbackException or InvalidDataException) { return null; }
+    }
+
+    /// <summary>The game's deadzone as a fraction: [Controller] DeadzoneP1 (a percent) wins over [GamepadMap] GamepadDeadzone (0–32767), as in config.c.</summary>
+    private static double? Deadzone(IniDocument document)
+    {
+        if (document.Get("Controller", "DeadzoneP1") is { } percentText && int.TryParse(StripComment(percentText), NumberStyles.None, CultureInfo.InvariantCulture, out var percent) && percent <= 100)
+            return Math.Min(percent / 100.0, 0.9);
+        if (document.Get("GamepadMap", "GamepadDeadzone") is { } rawText && int.TryParse(StripComment(rawText), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var raw))
+            return Math.Clamp(raw / 32767.0, 0, 0.9);
+        return null;
+    }
+
+    /// <summary>Writes [GamepadMap] Controls and the deadzone into config.ini. Nothing else in the file changes.</summary>
+    public void ExportToRuntime(ProfileDescriptor profile, ControllerConfiguration configuration)
+    {
+        var folder = CurrentFolder(profile);
+        if (!HoldsGame(folder)) throw new InvalidOperationException($"There is no {GameProcess.ExeName} in {folder}. Set the Game folder first.");
+        if (GameProcess.IsRunning(folder)) throw new InvalidOperationException("Close the game before changing controller buttons here. The game saves its own settings when it closes, which would undo these.");
+        var store = new NativeFileStore(Path.Combine(folder, NativeConfig.ConfigFile));
+        var (bytes, revision) = store.Read();
+        if (bytes is null) throw new InvalidOperationException("Start the game once so it creates config.ini, then change controller buttons here.");
+        var document = IniDocument.FromBytes(bytes);
+        var existing = document.Get("GamepadMap", "Controls") ?? "";
+        // Keep the shoulder spelling the file already uses (the game writes Lb and Rb).
+        var shoulderAsLb = existing.Length == 0 || existing.Contains("Lb", StringComparison.OrdinalIgnoreCase) || existing.Contains("Rb", StringComparison.OrdinalIgnoreCase);
+        var profileToWrite = configuration.DefaultProfile;
+        document.Set("GamepadMap", "Controls", SnesRecompGamepadMap.Write(profileToWrite, SnesRecompGamepadMap.SnesActionIds(), shoulderAsLb));
+        document.Set("GamepadMap", "GamepadDeadzone", SnesRecompGamepadMap.Deadzone(profileToWrite).ToString(CultureInfo.InvariantCulture));
+        // DeadzoneP1 overrides GamepadDeadzone, so it must say the same thing.
+        document.Set("Controller", "DeadzoneP1", ((int)Math.Round(Math.Clamp(profileToWrite.LeftStick.InnerDeadzone, 0, 0.9) * 100)).ToString(CultureInfo.InvariantCulture));
+        store.Write(document.ToBytes(), revision);
+    }
+
+    private static string StripComment(string value)
+    {
+        var cut = value.IndexOfAny(new[] { '#', ';' });
+        return (cut < 0 ? value : value[..cut]).Trim();
+    }
+
+    // ---------------------------------------------------------------- saves
+
+    /// <summary>saves\ beside the game; each translation keeps its own saves in saves\&lt;code&gt;\, which this covers.</summary>
+    public IReadOnlyList<string> SaveSources(ProfileDescriptor profile) => new[] { Path.Combine(CurrentFolder(profile), "saves") };
+    public string BackupDirectory(ProfileDescriptor profile) => Path.Combine(DataRoot, GameId, "save-backups");
+}

@@ -1,0 +1,170 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Companion.Launcher.Core;
+
+/// <summary>A planned write to one game file: its bytes as read, their revision, and the new bytes.</summary>
+public sealed record FileEdit(string Path, byte[]? Original, string Revision, byte[] Updated);
+
+/// <summary>
+/// The game's own settings that the launcher shows, in the files the game reads beside its executable:
+/// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c) and music.txt
+/// (src/bof_music.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
+/// </summary>
+public static class NativeConfig
+{
+    public const string ConfigFile = "config.ini", LanguageFile = "language.txt", MusicFile = "music.txt";
+    public const string RetroAchievementsId = "retroachievements.enabled", LanguageId = "language", OriginalMusicId = "music.original";
+
+    private sealed record Field(string Section, string Key, OptionDefinition Option);
+
+    private static Field Choice(string id, string page, string label, string section, string key, string fallback, string help, params (string Value, string Label)[] choices) =>
+        new(section, key, new(id, page, label, OptionKind.Choice, OptionValue.From(fallback), help, Choices: choices.Select(c => new ChoiceItem(c.Value, c.Label)).ToArray()));
+    private static Field Bool(string id, string page, string label, string section, string key, bool fallback, string help) =>
+        new(section, key, new(id, page, label, OptionKind.Boolean, OptionValue.From(fallback), help));
+    private static Field Int(string id, string page, string label, string section, string key, int fallback, int min, int max, string help) =>
+        new(section, key, new(id, page, label, OptionKind.Integer, OptionValue.From(fallback), help, min, max));
+
+    private static readonly Field[] Fields =
+    {
+        Choice("video.fullscreen", "Display", "Window or fullscreen", "Graphics", "Fullscreen", "0",
+            "Takes effect the next time the game starts. Alt+Enter switches while you play.",
+            ("0", "Window"), ("1", "Fullscreen"), ("2", "Fullscreen, changing the display mode")),
+        Int("video.scale", "Display", "Window size", "Graphics", "WindowScale", 3, 1, 8,
+            "How many times the SNES picture's size the window opens at. Ctrl+Up and Ctrl+Down change it while you play."),
+        Choice("video.aspect", "Display", "Pixel shape", "Graphics", "DisplayAspect", "4:3",
+            "4:3 stretches the picture the way a TV did. 8:7 keeps every pixel square.",
+            ("4:3", "4:3 (as on a TV)"), ("8:7", "8:7 (square pixels)"), ("1:1", "1:1 (square frame)")),
+        Bool("video.smooth", "Display", "Smooth the picture", "Graphics", "LinearFiltering", false,
+            "Blends pixel edges when the picture is enlarged. Off keeps every pixel sharp."),
+        Choice("video.vsync", "Display", "Vertical sync", "Graphics", "VSync", "1",
+            "Stops tearing. Adaptive lets a late frame tear rather than stutter, where the graphics driver supports it.",
+            ("1", "On"), ("0", "Off"), ("adaptive", "Adaptive")),
+        Int("video.runahead", "Display", "Run-ahead frames", "General", "RunAhead", 0, 0, 4,
+            "Cuts this many frames of input lag. 0 is off; 1 is enough for most screens. Each frame costs more processor time."),
+        Bool("audio.enabled", "Audio", "Sound", "Sound", "EnableAudio", true,
+            "Off plays the game silently."),
+        Int("audio.volume", "Audio", "Volume (%)", "Sound", "Volume", 100, 0, 100,
+            "The game's own volume. Keypad + and - change it in 5% steps while you play."),
+        Bool(RetroAchievementsId, "RetroAchievements", "Use RetroAchievements", "General", "RetroAchievements", true,
+            "The game signs in with the saved token and awards Casual (softcore) achievements while you play. On unless you turn it off; without a sign-in it does nothing. Music packs keep it on; a translation turns it off for that session."),
+    };
+
+    private static readonly OptionDefinition Language = new(LanguageId, "Language", "Language", OptionKind.Choice, OptionValue.From(Translations.English),
+        "The game's language. A translation needs its patch (see the list below) and keeps its own saves; RetroAchievements work in English only. Takes effect the next time the game starts.",
+        Choices: new[] { new ChoiceItem(Translations.English, "English") }.Concat(Translations.All.Select(entry => new ChoiceItem(entry.Code, entry.Name))).ToArray());
+
+    private static readonly OptionDefinition OriginalMusic = new(OriginalMusicId, "Music", "Use original music", OptionKind.Boolean, OptionValue.From(false),
+        "Play the SNES music even when a pack is imported. The pack stays in place. Takes effect the next time the game starts.");
+
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic);
+
+    public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
+    {
+        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var (document, configRevision) = new NativeFileStore(Path.Combine(gameFolder, ConfigFile)).ReadIni();
+        foreach (var field in Fields)
+        {
+            var text = document?.Get(field.Section, field.Key);
+            values[field.Option.Id] = text is null ? field.Option.DefaultValue.Clone() : Parse(field.Option, StripInlineComment(text)) ?? field.Option.DefaultValue.Clone();
+        }
+        var (language, languageRevision) = FirstWord(gameFolder, LanguageFile);
+        // The game falls back to English for a code it does not know, so that is what is shown.
+        values[LanguageId] = OptionValue.From(Language.Choices!.Any(choice => choice.Value == language) ? language! : Translations.English);
+        var (music, musicRevision) = FirstWord(gameFolder, MusicFile);
+        values[OriginalMusicId] = OptionValue.From(music is not null && music.StartsWith("original", StringComparison.Ordinal));
+        return (values, configRevision + "+" + languageRevision + "+" + musicRevision);
+    }
+
+    /// <summary>The file writes for the changed values. Throws when config.ini does not exist yet and one of its keys changed.</summary>
+    public static IReadOnlyList<FileEdit> Plan(string gameFolder, IReadOnlyDictionary<string, JsonElement> before, IReadOnlyDictionary<string, JsonElement> after)
+    {
+        bool Changed(string id) => after[id].GetRawText() != before[id].GetRawText();
+        var edits = new List<FileEdit>();
+        var changed = Fields.Where(field => Changed(field.Option.Id)).ToList();
+        if (changed.Count > 0)
+        {
+            var store = new NativeFileStore(Path.Combine(gameFolder, ConfigFile));
+            var (bytes, revision) = store.Read();
+            // The game writes a complete config.ini the first time it runs. A partial file written first would
+            // change which defaults it starts from, so wait for that.
+            if (bytes is null) throw new InvalidOperationException("Start the game once so it creates config.ini, then change Display, Audio or RetroAchievements here.");
+            var document = IniDocument.FromBytes(bytes);
+            foreach (var field in changed)
+            {
+                var value = after[field.Option.Id];
+                var raw = document.Get(field.Section, field.Key);
+                var old = raw is null ? null : StripInlineComment(raw);
+                var comment = raw is not null && raw.IndexOfAny(new[] { '#', ';' }) is var cut && cut >= 0 ? " " + raw[cut..] : "";
+                document.Set(field.Section, field.Key, field.Option.Kind switch
+                {
+                    OptionKind.Boolean => BoolText(value.GetBoolean(), old),
+                    OptionKind.Integer => value.GetInt32().ToString(CultureInfo.InvariantCulture),
+                    _ => value.GetString()!,
+                } + comment);
+            }
+            edits.Add(new(store.FilePath, bytes, revision, document.ToBytes()));
+        }
+        if (Changed(LanguageId)) edits.Add(TextEdit(gameFolder, LanguageFile, after[LanguageId].GetString()!));
+        if (Changed(OriginalMusicId)) edits.Add(TextEdit(gameFolder, MusicFile, after[OriginalMusicId].GetBoolean() ? "original" : "pack"));
+        return edits;
+    }
+
+    private static FileEdit TextEdit(string gameFolder, string file, string word)
+    {
+        var store = new NativeFileStore(Path.Combine(gameFolder, file));
+        var (bytes, revision) = store.Read();
+        return new(store.FilePath, bytes, revision, Encoding.ASCII.GetBytes(word + "\n"));
+    }
+
+    /// <summary>The first word of a one-word file the game reads, or null when there is none.</summary>
+    private static (string? Word, string Revision) FirstWord(string gameFolder, string file)
+    {
+        var (bytes, revision) = new NativeFileStore(Path.Combine(gameFolder, file)).Read();
+        if (bytes is null) return (null, revision);
+        var word = Encoding.UTF8.GetString(bytes).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return (word, revision);
+    }
+
+    private static JsonElement? Parse(OptionDefinition option, string text)
+    {
+        switch (option.Kind)
+        {
+            case OptionKind.Boolean:
+                return ParseBool(text) is { } flag ? OptionValue.From(flag) : null;
+            case OptionKind.Integer:
+                if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)) return null;
+                if (option.Id == "audio.volume") number = Math.Clamp(number, 0, 100);   // the game clamps it too
+                var value = OptionValue.From(number);
+                return OptionValidation.ValidateValue(option, value) is null ? value : null;
+            default:
+                var choice = option.Id switch
+                {
+                    "video.vsync" => text.Equals("adaptive", StringComparison.OrdinalIgnoreCase) || text == "2" ? "adaptive" : ParseBool(text) is { } on ? (on ? "1" : "0") : null,
+                    "video.aspect" => text.ToLowerInvariant() switch { "4:3" or "crt" or "0" => "4:3", "8:7" or "squarepixels" or "1" => "8:7", "1:1" or "squareframe" or "2" => "1:1", _ => null },
+                    _ => option.Choices!.FirstOrDefault(item => item.Value == text)?.Value,
+                };
+                return choice is null ? null : OptionValue.From(choice);
+        }
+    }
+
+    /// <summary>The runner's ParseBool: 0/1, true/false, yes/no, on/off, any case.</summary>
+    private static bool? ParseBool(string text) => text.ToLowerInvariant() switch
+    {
+        "1" or "true" or "yes" or "on" => true,
+        "0" or "false" or "no" or "off" => false,
+        _ => null,
+    };
+
+    /// <summary>Writes a Boolean the way the file already spells it (true/false or 1/0).</summary>
+    private static string BoolText(bool value, string? old) =>
+        old is not null && (old.Equals("true", StringComparison.OrdinalIgnoreCase) || old.Equals("false", StringComparison.OrdinalIgnoreCase))
+            ? (value ? "true" : "false") : (value ? "1" : "0");
+
+    private static string StripInlineComment(string value)
+    {
+        var cut = value.IndexOfAny(new[] { '#', ';' });
+        return (cut < 0 ? value : value[..cut]).Trim();
+    }
+}

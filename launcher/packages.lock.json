@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0-windows7.0": {
+      "Companion.Launcher.Core": {
+        "type": "Direct",
+        "requested": "[0.8.1, 0.8.1]",
+        "resolved": "0.8.1",
+        "contentHash": "/pDnA9AA1YUsl4FFlGADMBwtM0L0uPV6iSOeIDK4rgQ4hy6a92+fLiceJ4OUXA95kBQs8Rw7VaEa5sunbqgrZg=="
+      },
+      "Companion.Launcher.Input": {
+        "type": "Direct",
+        "requested": "[0.8.1, 0.8.1]",
+        "resolved": "0.8.1",
+        "contentHash": "2zwr3VmK3LR21VKKrHZtSOM4O4lQHUYh0Lnw3TttGCZvj+/gj6qn7qaS722kaN9R1fjMikKns+K/FPuj8sUYpw==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.8.1"
+        }
+      },
+      "Companion.Launcher.Languages": {
+        "type": "Direct",
+        "requested": "[0.8.1, 0.8.1]",
+        "resolved": "0.8.1",
+        "contentHash": "oWc+XHwY6k3BUAAmv9xle+LcA1wydCxIiY5HLv9DDKcnrv/3hsvFoL62VXyvp5BJaoz5PQiZbBWRCgNIywxPHg==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.8.1"
+        }
+      },
+      "Companion.Launcher.Music": {
+        "type": "Direct",
+        "requested": "[0.8.1, 0.8.1]",
+        "resolved": "0.8.1",
+        "contentHash": "HPEtScgqd880pejOsc6Wh2JuSbUZbWHMVyuyuANQDmy1bvg8NfmsPvio860Fk0BvL/E7uAp1Zuljsdnv6uR66Q==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.8.1"
+        }
+      },
+      "Companion.Launcher.RetroAchievements": {
+        "type": "Direct",
+        "requested": "[0.8.1, 0.8.1]",
+        "resolved": "0.8.1",
+        "contentHash": "Cw9dgWkTIkEfJJ8Bf50uRNQlhmT+3+nhpMI/WoOgnUw8vlP1FQ2n6nEt0QP+sUpBQgDd9AziagtWdnMcmSXZVQ==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.8.1"
+        }
+      },
+      "Companion.Launcher.Windows": {
+        "type": "Direct",
+        "requested": "[0.8.1, 0.8.1]",
+        "resolved": "0.8.1",
+        "contentHash": "bTkk/oOUdDaLnnO/MaeXzB4np+Wq26kHktRySrj6cYMZd9zyq7/2zDAAzdDYg0m9NV2DzwaJZPqG/x0GNfwTLA==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.8.1",
+          "Companion.Launcher.Input": "0.8.1",
+          "Companion.Launcher.Languages": "0.8.1",
+          "Companion.Launcher.Music": "0.8.1",
+          "Companion.Launcher.RetroAchievements": "0.8.1",
+          "Companion.Launcher.Updates": "0.8.1"
+        }
+      },
+      "Companion.Launcher.Updates": {
+        "type": "Transitive",
+        "resolved": "0.8.1",
+        "contentHash": "WlHo8ChfJ1IGRS5P34u0zB9uX2HvQ5OHUFf/raaCVKEg2BCMHf9cGhI7fjdY52UnWwirXTGVLqnO3Cs6f7OUHw=="
+      }
+    },
+    "net8.0-windows7.0/win-x64": {}
+  }
+}

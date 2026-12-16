@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks for the adapter, on a temporary game folder. Run from launcher/tests: dotnet run
+       Optional, for the ROM and translation checks (read in place, never copied into the repo):
+       BOF_ROM=<your USA ROM>  BOF_LANGUAGES=<folder with the five .ips>  BOF_EXE=<built game, for the music round trip> -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../*.cs" Exclude="../Program.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Companion.Launcher.Core" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Windows" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Input" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Music" Version="[0.8.1]" />
+    <PackageReference Include="Companion.Launcher.Languages" Version="[0.8.1]" />
+  </ItemGroup>
+</Project>

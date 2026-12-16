@@ -29,6 +29,7 @@
 #include "game_rtl.h"
 #include "bof_lang.h"
 #include "bof_music.h"
+#include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
 #ifndef __ANDROID__
@@ -48,6 +49,8 @@
 /* After the machine exists: the language (saves, achievements, GAME rows), then the music pack. */
 static void BofOnMachineReady(void)
 {
+    /* RetroAchievements' User-Agent product token (letters only; the window title has a space). */
+    SnesRa_SetClientName("BreathOfFireRecomp");
     BofLangOnMachineReady();
     BofMusicOnMachineReady();
 }
