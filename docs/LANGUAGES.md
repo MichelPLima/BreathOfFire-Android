@@ -7,8 +7,13 @@ already has: nothing translated ships with this project.
 
 1. Put the translation's `.ips` file in the `languages` folder beside the executable. Don't rename it, and
    don't patch your ROM: the game applies it in memory each time it starts, and your ROM file is never changed.
-2. Pick the language: set `BOF_LANG=<code>`, or write the code alone in `language.txt` in the data folder.
-   An in-game setting and the launcher come later.
+2. Pick the language in the in-game settings (Escape, or Select+L on a pad): GAME, then LANGUAGE. It takes
+   effect the next time the game starts. The choice is kept in `language.txt` in the data folder; the
+   `BOF_LANG=<code>` environment variable overrides it for one run.
+3. Each language keeps its own battery save and save states: English in `saves/`, the others in
+   `saves/<code>/`. A translation stores names in its own letter codes, so saves are never shared.
+4. RetroAchievements are for the English game. In another language they're off for that session, and the
+   settings menu says why.
 
 | Code | Language | Translation | Patch |
 |---|---|---|---|
@@ -59,10 +64,11 @@ The Lua route (new game to the field menu, with a battle, a save and a reload) p
 name-entry segment knows the Spanish letter grid and French's letter codes. Screens from the opening were
 checked by eye in each language: dialogue, accented letters and the file menu render correctly.
 
+Changing the language in the settings menu was checked headlessly (`SNESRECOMP_SETTINGS_SCRIPT`): the row
+shows the running language, marks a different choice NEXT LAUNCH, and writes `language.txt`. The route's save
+and reload went to `saves/fr/save.srm` in French and `saves/save.srm` in English.
+
 ## Not done yet
 
-- Picking the language in the in-game settings and in the launcher.
-- Saves tagged with their language, so stored text is never mixed.
-- RetroAchievements: English keeps them on; the other languages will turn them off for the session until each
-  set's memory checks are confirmed not to depend on text.
-- German: the patch is not here yet.
+- A language choice in the launcher (milestone 8, with the launcher itself).
+- German: the patch is not here yet, and it adds a variable-width font, which is code.

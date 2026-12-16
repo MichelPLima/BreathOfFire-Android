@@ -59,6 +59,8 @@ static const SnesDesktopHostGame kGameHost = {
      * title without one. The path is exe-relative. */
     .sram_path           = "saves/save.srm",
     .on_rom_loaded       = BofLangOnRomLoaded,
+    .on_machine_ready    = BofLangOnMachineReady,
+    .settings_menu       = 1,
 };
 
 #ifndef __ANDROID__

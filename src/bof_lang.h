@@ -11,6 +11,8 @@ extern "C" {
 void BofLangOnRomLoaded(const uint8_t *rom, size_t size);
 /* Pick and install the language once, before the first frame. */
 void BofLangApply(void);
+/* Per-language saves, the achievements block and the in-game LANGUAGE row (host hook on_machine_ready). */
+void BofLangOnMachineReady(void);
 /* "en", or the active language's code. */
 const char *BofLangCode(void);
 /* One line for the player: the language in use, or why the wanted one is not. */

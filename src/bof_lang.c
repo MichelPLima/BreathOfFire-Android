@@ -22,6 +22,9 @@
 #include "program_sources.h"
 #include "program_module.h"
 #include "mod_operand.h"
+#include "common_rtl.h"
+#include "snes_settings_menu.h"
+#include "achievements/snes_ra.h"
 #include "sha256.h"
 #include "snes/snes.h"
 
@@ -336,3 +339,73 @@ void BofLangApply(void)
 
 const char *BofLangCode(void) { return g_active ? g_active->code : "en"; }
 const char *BofLangStatus(void) { return g_status; }
+
+/* ---- After the machine exists (host hook on_machine_ready) ---------------------------------------------- */
+
+extern void MkDir(const char *path);   /* desktop host */
+
+/* Choices for the settings row: English, then every language this build knows, in kLanguages order. */
+static const char *g_choice_labels[1 + kLanguageCount];
+static char g_choice_text[1 + kLanguageCount][48];
+
+static int choice_of(const char *code)
+{
+    for (int i = 0; i < kLanguageCount; ++i)
+        if (!strcmp(code, kLanguages[i].code)) return 1 + i;
+    return 0;
+}
+static int lang_get(void *ud) { (void)ud; char buf[32]; return choice_of(wanted_code(buf, sizeof buf)); }
+static int lang_running(void *ud) { (void)ud; return choice_of(BofLangCode()); }
+static void lang_set(void *ud, int value)
+{
+    (void)ud;
+    char path[1024];
+    if (value < 0 || value > kLanguageCount || !snesrecomp_exe_dir_path("language.txt", path, sizeof path)) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "[lang] cannot write %s\n", path); return; }
+    fputs(value ? kLanguages[value - 1].code : "en", f);
+    fclose(f);
+}
+
+void BofLangOnMachineReady(void)
+{
+    /* Saves: a translation stores names and text in its own letter codes, so each language keeps its own
+     * battery save and save states (saves/<code>/). English stays in saves/ as before. */
+    if (g_active) {
+        char root[64];
+        snprintf(root, sizeof root, "saves/%s", g_active->code);
+        MkDir("saves");
+        MkDir(root);
+        if (!RtlSetSaveBaseRoot(root)) fprintf(stderr, "[lang] could not use %s for saves\n", root);
+        /* Achievements are defined against the English game; a translation changes the text in memory they
+         * may read. Off for this session, with the reason shown. */
+        static char reason[128];
+        snprintf(reason, sizeof reason, "Achievements need the English game (playing in %s)", g_active->name);
+        SnesRa_SetBlocked(reason);
+    }
+
+    for (int i = 0; i <= kLanguageCount; ++i) {
+        const char *name = i ? kLanguages[i - 1].name : "English";
+        size_t n = 0;
+        for (; name[n] && n + 1 < sizeof g_choice_text[i]; ++n)
+            g_choice_text[i][n] = (char)(name[n] >= 'a' && name[n] <= 'z' ? name[n] - 32 : name[n]);
+        g_choice_text[i][n] = 0;
+        g_choice_labels[i] = g_choice_text[i];
+    }
+    SnesSettingItem it;
+    memset(&it, 0, sizeof it);
+    it.kind = kSnesSetting_Header;
+    it.label = "GAME";
+    snes_settings_menu_add(&it);
+    memset(&it, 0, sizeof it);
+    it.kind = kSnesSetting_Choice;
+    it.label = "LANGUAGE";
+    it.choices = g_choice_labels;
+    it.count = 1 + kLanguageCount;
+    it.get = lang_get;
+    it.set = lang_set;
+    it.running = lang_running;
+    it.restart = 1;
+    it.help = "Needs its .ips in the languages folder. Own saves per language.";
+    snes_settings_menu_add(&it);
+}
