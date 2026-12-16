@@ -52,9 +52,6 @@ typedef struct BofLanguage {
     /* Rebuild tables the translation moved through long addresses (not switchable operands) back where the
      * stock code reads them; NULL when none. `rom` is the loaded image, `image` the patched one. */
     void (*relocate)(uint8_t *rom, size_t rom_size, const uint8_t *image, size_t image_size);
-    /* The translation replaces parts of the text engine with its own code: every changed byte is taken (header
-     * aside) and no operand is switched. The engine runs each touched routine on the interpreter. */
-    int takes_code;
 } BofLanguage;
 
 /* Immediate operands a translation may repoint, declared `mod_operand` in recomp/bank00/03/07.cfg so the
@@ -130,29 +127,22 @@ static void relocate_it(uint8_t *rom, size_t rom_size, const uint8_t *image, siz
     }
 }
 
-/* German replaces the text engine with a variable-width font: its code at $B0:8000 and up, reached through
- * jumps patched into the stock text routines. It needs a 3 MB cartridge (BofLangPrepareRom). */
-static const BofRange kSkipDe[] = { BOF_SKIP_HEADER };
-
 static const BofLanguage kLanguages[] = {
     { "pt-BR", "Portugues (Brasil)", "Hexagon Traducoes, v1.1", 0,
       "c5aca4ca1266e450201cfb84531af2a151364156ed4e6fafc3d06dd14c2ed508",
-      kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]), 0, NULL, 0 },
+      kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]), 0, NULL },
     { "fr", "Francais", "Terminus Traduction, pre-final", 0,
       "7447c91d804fddabb80f4bae4247d012d5aabe5b679e3914fa3516c264decad1",
-      kSkipFr, (int)(sizeof kSkipFr / sizeof kSkipFr[0]), 1, NULL, 0 },
+      kSkipFr, (int)(sizeof kSkipFr / sizeof kSkipFr[0]), 1, NULL },
     { "it", "Italiano", "Clomax, v1.0 A (everything translated)", 0,
       "9141f9ff1e3c4dabf5124dda63467fcaab872d83a5ad830a715ce6301002c1a2",
-      kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it, 0 },
+      kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it },
     { "it-b", "Italiano (nomi in inglese)", "Clomax, v1.0 B (item, spell and enemy names in English)", 0,
       "d8a8c8ad0a8806a4d7c724493b3474688afc1a1215af6b94ca9de0748e4793a0",
-      kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it, 0 },
+      kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it },
     { "es", "Espanol", "Vegetal Translations, v1.3", 1,
       "2e2fa9741e5e3bf1ef83817a01967962afb3a88fa935d08f0b30e6b824d103c4",
-      kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]), 0, NULL, 0 },
-    { "de", "Deutsch", "snes-projects.de, v1.10", 0,
-      "e7b1b9d2e70654e8c37de2ff43c23f48e5b11a3325e4d78a040770da8c375e91",
-      kSkipDe, (int)(sizeof kSkipDe / sizeof kSkipDe[0]), 1, NULL, 1 },
+      kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]), 0, NULL },
 };
 enum { kLanguageCount = (int)(sizeof kLanguages / sizeof kLanguages[0]) };
 
@@ -206,47 +196,6 @@ static uint8_t *read_file(const char *path, size_t *size)
     return data;
 }
 
-/* UPS (byuu's format; the engine reads IPS and BPS): sizes, then XOR runs after skips; CRC32s at the end. The
- * result is checked against the pinned SHA-256 by the caller, so the CRCs are not checked here. */
-static int ups_number(const uint8_t *p, size_t n, size_t *i, uint64_t *out)
-{
-    uint64_t v = 0, shift = 1;
-    while (*i < n) {
-        uint8_t b = p[(*i)++];
-        v += (b & 0x7F) * shift;
-        if (b & 0x80) { *out = v; return 1; }
-        shift <<= 7;
-        v += shift;
-        if (shift > ((uint64_t)1 << 42)) return 0;
-    }
-    return 0;
-}
-static uint8_t *ups_apply(const uint8_t *src, size_t src_size, const uint8_t *p, size_t n, size_t *out_size)
-{
-    size_t i = 4;
-    uint64_t in_size, size;
-    if (n < 16 || memcmp(p, "UPS1", 4) || !ups_number(p, n - 12, &i, &in_size) ||
-        !ups_number(p, n - 12, &i, &size) || in_size != src_size || size == 0 || size > (64u << 20)) return NULL;
-    uint8_t *out = (uint8_t *)calloc(1, (size_t)size);
-    if (!out) return NULL;
-    memcpy(out, src, src_size < size ? src_size : (size_t)size);
-    size_t at = 0;
-    while (i < n - 12) {
-        uint64_t skip;
-        if (!ups_number(p, n - 12, &i, &skip)) { free(out); return NULL; }
-        at += (size_t)skip;
-        for (;;) {
-            if (i >= n - 12) { free(out); return NULL; }
-            uint8_t b = p[i++];
-            if (at < size) out[at] ^= b;
-            ++at;
-            if (!b) break;
-        }
-    }
-    *out_size = (size_t)size;
-    return out;
-}
-
 /* Apply `patch` for `lang` to a copy of the stock image; NULL unless the result has the pinned hash. */
 static uint8_t *patched_image(const BofLanguage *lang, const uint8_t *patch, size_t patch_size, size_t *out_size)
 {
@@ -257,9 +206,7 @@ static uint8_t *patched_image(const BofLanguage *lang, const uint8_t *patch, siz
     uint8_t *out = NULL;
     size_t size = 0;
     char err[128];
-    int ok = patch_size >= 4 && !memcmp(patch, "UPS1", 4)
-        ? (out = ups_apply(src, src_size, patch, patch_size, &size)) != NULL
-        : cp_patch_apply(src, src_size, patch, patch_size, &out, &size, err, sizeof err);
+    int ok = cp_patch_apply(src, src_size, patch, patch_size, &out, &size, err, sizeof err);
     free(src);
     if (!ok) return NULL;
     if (lang->headered) {
@@ -282,7 +229,7 @@ static uint8_t *find_language_image(const BofLanguage *lang, size_t *out_size)
     uint8_t *found = NULL;
 #ifdef _WIN32
     char pattern[1100];
-    snprintf(pattern, sizeof pattern, "%s\\*.?ps", dir);   /* .ips and .ups */
+    snprintf(pattern, sizeof pattern, "%s\\*.ips", dir);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE) return NULL;
@@ -295,7 +242,7 @@ static uint8_t *find_language_image(const BofLanguage *lang, size_t *out_size)
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
         size_t n = strlen(ent->d_name);
-        if (n < 4 || (strcmp(ent->d_name + n - 4, ".ips") && strcmp(ent->d_name + n - 4, ".ups"))) continue;
+        if (n < 4 || strcmp(ent->d_name + n - 4, ".ips")) continue;
         char path[1400];
         snprintf(path, sizeof path, "%s/%s", dir, ent->d_name);
 #endif
@@ -320,7 +267,7 @@ static int skipped(const BofLanguage *lang, size_t off)
 {
     for (int i = 0; i < lang->skip_count; ++i)
         if (off >= lang->skip[i].off && off < lang->skip[i].end) return 1;
-    for (int i = 0; i < kOperandCount && !lang->takes_code; ++i) {
+    for (int i = 0; i < kOperandCount; ++i) {
         uint32_t at = lorom_offset(kOperands[i].pc24);
         if (off >= at && off <= at + kOperands[i].len) return 1;   /* opcode and operand */
     }
@@ -342,54 +289,23 @@ static int set_operands(const uint8_t *image, size_t size)
     return set;
 }
 
-static const BofLanguage *wanted_language(void)
-{
-    char buf[64];
-    const char *code = wanted_code(buf, sizeof buf);
-    if (!strcmp(code, "en")) return NULL;
-    for (int i = 0; i < kLanguageCount; ++i)
-        if (!strcmp(kLanguages[i].code, code)) return &kLanguages[i];
-    set_status("unknown language '%s'; playing in English", code, NULL);
-    return NULL;
-}
-
-static uint8_t *g_prepared;          /* the patched image found by BofLangPrepareRom, for BofLangApply */
-static size_t g_prepared_size;
-static const BofLanguage *g_prepared_lang;
-
-int BofLangPrepareRom(uint8_t **rom, size_t *size, const char *path)
-{
-    (void)path;
-    const BofLanguage *lang = wanted_language();
-    if (!lang || !g_stock) return 1;
-    g_prepared = find_language_image(lang, &g_prepared_size);
-    g_prepared_lang = g_prepared ? lang : NULL;
-    /* A translation larger than the 2 MB the 1.5 MB image is padded to (German: 3 MB) needs a larger cartridge:
-     * grow the image, zero-filled; BofLangApply copies the translation in. */
-    if (g_prepared && g_prepared_size > 0x200000 && g_prepared_size > *size) {
-        uint8_t *grown = (uint8_t *)realloc(*rom, g_prepared_size);
-        if (!grown) return 1;
-        memset(grown + *size, 0, g_prepared_size - *size);
-        *rom = grown;
-        *size = g_prepared_size;
-    }
-    return 1;
-}
-
 void BofLangApply(void)
 {
     if (g_applied) return;
     g_applied = 1;
-    const BofLanguage *lang = wanted_language();
-    if (!lang) return;
+    char buf[64];
+    const char *code = wanted_code(buf, sizeof buf);
+    if (!strcmp(code, "en")) return;
+    const BofLanguage *lang = NULL;
+    for (int i = 0; i < kLanguageCount; ++i)
+        if (!strcmp(kLanguages[i].code, code)) lang = &kLanguages[i];
+    if (!lang) { set_status("unknown language '%s'; playing in English", code, NULL); return; }
     if (!g_stock || !g_snes || !g_snes->cart || !g_snes->cart->rom) {
         set_status("%s: no ROM image yet; playing in English", lang->name, NULL);
         return;
     }
     size_t size = 0;
-    uint8_t *image = NULL;
-    if (g_prepared_lang == lang) { image = g_prepared; size = g_prepared_size; g_prepared = NULL; }
-    else image = find_language_image(lang, &size);
+    uint8_t *image = find_language_image(lang, &size);
     if (!image) {
         set_status("%s: no matching patch in languages/ (%s); playing in English", lang->name, lang->credit);
         return;
@@ -399,20 +315,18 @@ void BofLangApply(void)
      * so any body that depends on a changed byte runs on the interpreter instead (docs
      * NATIVE_SOURCE_DEPENDENCIES.md, "Applying a plan"). */
     Cart *cart = g_snes->cart;
-    size_t n = g_stock_size < size ? g_stock_size : size;
+    size_t n = cart->romImageSize < size ? cart->romImageSize : size;
     size_t taken = 0;
     for (size_t i = 0; i < n; ++i)
         if (cart->rom[i] != image[i] && !skipped(lang, i)) { cart->rom[i] = image[i]; ++taken; }
     /* The expansion: the loaded 1.5 MB image is already padded to 2 MB in memory (a mirror of $A0-$A7 that the
      * game never reads, since a real 2 MB cartridge has the translation there). */
-    if (lang->expanded && size > g_stock_size && cart->romSize >= size) {
-        memcpy(cart->rom + g_stock_size, image + g_stock_size, size - g_stock_size);
-        taken += size - g_stock_size;
-    } else if (lang->expanded && size > g_stock_size) {
-        fprintf(stderr, "[lang] the cartridge is too small for %s\n", lang->name);
+    if (lang->expanded && size > cart->romImageSize && cart->romSize >= size) {
+        memcpy(cart->rom + cart->romImageSize, image + cart->romImageSize, size - cart->romImageSize);
+        taken += size - cart->romImageSize;
     }
     if (lang->relocate) lang->relocate(cart->rom, cart->romImageSize, image, size);
-    int operands = lang->takes_code ? 0 : set_operands(image, size);
+    int operands = set_operands(image, size);
     fprintf(stderr, "[lang] operands set: %d\n", operands);
     free(image);
     snes_program_sources_apply(snes_program_module_active(), cart->rom, cart->romImageSize, "language");
