@@ -492,6 +492,6 @@ void BofLangOnMachineReady(void)
     it.set = lang_set;
     it.running = lang_running;
     it.restart = 1;
-    it.help = "Needs its .ips in the languages folder. Own saves per language.";
+    it.help = "Needs its patch in the languages folder. Own saves per language.";
     snes_settings_menu_add(&it);
 }
