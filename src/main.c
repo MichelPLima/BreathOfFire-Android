@@ -29,6 +29,7 @@
 #include "game_rtl.h"
 #include "bof_lang.h"
 #include "bof_music.h"
+#include "bof_widescreen.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -71,6 +72,11 @@ static const SnesDesktopHostGame kGameHost = {
     .sram_path           = "saves/save.srm",
     .on_rom_loaded       = BofLangOnRomLoaded,
     .on_machine_ready    = BofOnMachineReady,
+    /* Widescreen field and world map (src/bof_widescreen.c). */
+    .native_widescreen   = 1,
+    .widescreen_mod      = BofWideMod,
+    .prepare_frame       = BofWidePrepareFrame,
+    .after_config        = BofWideAfterConfig,
     .settings_menu       = 1,
 };
 

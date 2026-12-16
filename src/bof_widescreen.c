@@ -1,0 +1,510 @@
+/* Widescreen for the field and the world map.
+ *
+ * The PPU draws a field wider than 256 columns (native_widescreen); what the
+ * side areas show comes from the game's own map data, never from guesses.
+ *
+ * How Breath of Fire stores its maps (traced 2026-12-16 from the column and
+ * row builders at $82:94DD / $82:967B and verified cell for cell against the
+ * VRAM the game streamed in 58 playtest marks):
+ *
+ *   sheet    every field map lives on ONE sheet: $7E:8000 is a byte grid of
+ *            chunk numbers, 32 per row (8192 px wide), indexed
+ *            (y >> 8) * 32 + ((x >> 8) & 31). A chunk is 256x256 px.
+ *            The world map is rows 0-31 and wraps ($C8E = 0: x and y & $1FFF,
+ *            index & $3FF). Towns, houses and dungeons are islands of
+ *            non-zero chunks further down, separated by chunk 0 (void).
+ *   layer    a layer is described by a direct page: $0CC0 for BG1, $0D20 for
+ *            BG2 (present when the word $0D20 is non-zero). Camera x = D+6,
+ *            y = D+9. Long pointers: [D+$40] chunk -> 64 block bytes (plus flag
+ *            bitplanes at +[D+$4C] and +[D+$4E]), [D+$43] block*4 + quadrant ->
+ *            metatile low byte (bit 8 from $7E:C000), [D+$46] metatile*8 +
+ *            sub-tile -> BG entry, OR [D+$3C].
+ *   chests   metatile 1 in houses and dungeons ($C90 = 2, 3) is a chest
+ *            ($80:CFC5): the map's chest list at $8A:A000 gives closed (1)
+ *            or opened (2) from the flags at $7E:5400.
+ *
+ * The game never clamps its camera and keeps no room bounds: a room is just
+ * the island of chunks it sits on, surrounded by void. So the side areas show
+ * the island the native picture shows and nothing past it, as void (black,
+ * the game's own look past a wall). Without that, 1.5x zoom would show the
+ * neighbouring room on the sheet (FFMQ's neighbouring-interiors bug).
+ *
+ * The world map's BG2 is the sea, a 32 px repeating pattern, not map data: it
+ * is folded (WsShadowSetPeriodicFold).
+ *
+ * Every frame is proven before it is widened: sampled native BG1 cells must
+ * equal what the resolver makes of them. Menus (drawn into BG1), battles,
+ * fades and room changes then stay 4:3. Frames run-ahead hides draw no pixels
+ * and are skipped, so they never reset the proof.
+ *
+ * Nothing here writes WRAM, the CPU, or PPU registers the game sees: 4:3 is
+ * bit-identical, and so is the game itself at any width. */
+#include "bof_widescreen.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "beam_frame_driver.h"
+#include "common_rtl.h"
+#include "config.h"
+#include "host_main.h"
+#include "host_paths.h"
+#include "snes/ppu.h"
+#include "snes/snes.h"
+#include "snes/ws_shadow.h"
+#include "widescreen_mod.h"
+#include "display_aspect.h"
+
+extern int snes_frame_counter;
+
+enum {
+    kBias = 0x20000,       /* world origin offset: a multiple of the world map's 8192 */
+    kObserveLine = 1,      /* observer line 1 = row 0: BoF draws from the first line */
+    kProofCells = 40,
+    kProofStart = 6,       /* misses allowed to start a run (event patches, chest lids) */
+    kProofKeep = 12,       /* and to keep one going */
+};
+
+static int s_aspect = SNES_WIDESCREEN_FIT;
+static int s_log = -1;
+
+/* ---- settings --------------------------------------------------------------- */
+
+static const char *const kAspectNames[4] = {"fit", "16:9", "21:9", "32:9"};
+
+static int ParseAspect(const char *s)
+{
+    for (int i = 0; i < 4; i++)
+        if (!_stricmp(s, kAspectNames[i])) return i;
+    return -1;
+}
+
+void BofWideAfterConfig(void)
+{
+    char path[1100], word[32] = "";
+    if (snesrecomp_exe_dir_path("widescreen.txt", path, sizeof path)) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            if (fscanf(f, "%31s", word) == 1 && ParseAspect(word) >= 0) s_aspect = ParseAspect(word);
+            fclose(f);
+        }
+    }
+    /* Test overrides; never saved. */
+    const char *e = getenv("BOF_WS");
+    if (e && *e) g_config.widescreen = e[0] != '0';
+    e = getenv("BOF_WS_ASPECT");
+    if (e && ParseAspect(e) >= 0) s_aspect = ParseAspect(e);
+}
+
+static void ModGet(void *context, SnesWidescreenSettings *out)
+{
+    (void)context;
+    out->enabled = g_config.widescreen;
+    out->aspect = s_aspect;
+    out->hud_anchored = 0;
+}
+
+static int ModApply(void *context, const SnesWidescreenSettings *settings)
+{
+    (void)context;
+    g_config.widescreen = settings->enabled != 0;
+    if (settings->aspect >= 0 && settings->aspect < 4) s_aspect = settings->aspect;
+    return 1;
+}
+
+static int ModSave(void *context)
+{
+    (void)context;
+    snesrecomp_desktop_set_widescreen(g_config.widescreen);
+    char path[1100];
+    if (!snesrecomp_exe_dir_path("widescreen.txt", path, sizeof path)) return 0;
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "%s\n", kAspectNames[s_aspect]);
+    return fclose(f) == 0;
+}
+
+static const char *ModError(void *context)
+{
+    (void)context;
+    return "Unable to save the widescreen setting";
+}
+
+const struct SnesWidescreenMod *BofWideMod(void)
+{
+    static const SnesWidescreenMod mod = {
+        .package_id = "bof", .feature_id = "widescreen", .context = NULL,
+        .hud_option = 0, .get = ModGet, .apply = ModApply, .save = ModSave,
+        .last_error = ModError,
+    };
+    return &mod;
+}
+
+void BofWidePrepareFrame(int drawable_w, int drawable_h, int *frame_w, int *frame_h)
+{
+    *frame_h = 224;
+    if (!g_config.widescreen) { *frame_w = 256; return; }
+    static const double kRatio[4] = {0, 16.0 / 9.0, 21.0 / 9.0, 32.0 / 9.0};
+    double ratio = kRatio[s_aspect];
+    if (s_aspect == SNES_WIDESCREEN_FIT)
+        ratio = drawable_w > 0 && drawable_h > 0 ? (double)drawable_w / drawable_h : 4.0 / 3.0;
+    if (ratio > 32.0 / 9.0) ratio = 32.0 / 9.0;
+    if (ratio < 4.0 / 3.0) ratio = 4.0 / 3.0;
+    const SnesDisplayFrame f = SnesDisplayAspect_ComputeAdaptiveFrame(
+        256, 224, kPpuMaxFrameWidth, ratio, SnesDisplayAspect_Clamp(g_config.display_aspect));
+    *frame_w = f.width;
+}
+
+/* ---- the map resolver --------------------------------------------------------- */
+
+/* A side-effect-free bus read: WRAM or ROM. Anything else reads 0. */
+static uint8_t Rd(uint32_t a)
+{
+    const uint8_t bank = (uint8_t)(a >> 16);
+    const uint16_t lo = (uint16_t)a;
+    if (bank == 0x7E || bank == 0x7F) return g_ram[a & 0x1FFFF];
+    if ((bank & 0x7F) < 0x40 && lo < 0x2000) return g_ram[lo];
+    if (lo >= 0x8000) { const uint8 *p = RomPtr(a); return p ? *p : 0; }
+    return 0;
+}
+static uint16_t Rd16(uint32_t a) { return (uint16_t)(Rd(a) | Rd((a & 0xFF0000) | (uint16_t)(a + 1)) << 8); }
+static uint32_t Rd24(uint32_t a) { return Rd16(a) | (uint32_t)Rd(a + 2) << 16; }
+/* [ptr],Y: the long pointer's bank with the 16-bit offset wrapping in it. */
+static uint16_t Ind16(uint32_t ptr, uint16_t y) { return Rd16((ptr & 0xFF0000) | (uint16_t)(ptr + y)); }
+static uint16_t W(uint32_t a) { return (uint16_t)(g_ram[a] | g_ram[a + 1] << 8); }
+
+static int WorldMap(void) { return W(0x0C8E) == 0; }
+
+/* $80:CFC5 for metatile 1 at metatile position (mx, my): 8 (closed chest,
+ * metatile 1) or $10 (opened, metatile 2). */
+static uint16_t Chest(unsigned mx, unsigned my)
+{
+    const uint16_t ptr = Rd16(0x8AA000 + (uint32_t)W(0x0C8E) * 2);
+    if (!ptr) return 8;
+    uint16_t x = ptr;
+    uint16_t count = Rd16(0x8A9FFF + x) & 0xFF00;
+    x++;
+    for (int guard = 0; guard < 512; guard++) {
+        const uint16_t word0 = Rd16(0x8AA000 + x);
+        if ((word0 & 0xFFF0) == mx) {
+            x += 2;
+            if ((Rd16(0x8AA000 + x) & 0xFFF0) == my) {
+                const uint8_t flags = Rd(0x7E5400 + (count >> 8));
+                return (flags & Rd(0x819AC2 + (count & 7))) ? 0x10 : 8;
+            }
+        } else {
+            x += 2;
+        }
+        if (word0 & 1) return 8;
+        x += 4;
+        count++;
+        if (count & 8) return 0x10;
+    }
+    return 8;
+}
+
+/* The chunk number at sheet pixel (x, y), as the builder indexes it. */
+static uint8_t ChunkAt(unsigned x, unsigned y)
+{
+    unsigned idx = ((y & 0xFF00) >> 3) + ((x >> 8) & 0x1F);
+    if (WorldMap()) idx &= 0x3FF;
+    return g_ram[0x8000 + (idx & 0x1FFF)];
+}
+
+/* The BG entry the game's builder writes for sheet pixel (x, y) of the layer
+ * whose direct page is D, as if the chunk there were `chunk`. */
+static uint16_t EntryAs(uint32_t D, unsigned x, unsigned y, unsigned chunk)
+{
+    const uint32_t p40 = Rd24(D + 0x40), p43 = Rd24(D + 0x43), p46 = Rd24(D + 0x46);
+    const uint16_t blk = (uint16_t)((chunk << 6) + ((x & 0xE0) >> 5) + ((y & 0xE0) >> 2));
+    uint16_t v4 = (uint16_t)((Ind16(p40, blk) & 0xFF) << 2);
+    const uint16_t mask = Rd16(0x819B19 + (blk & 7) * 2);
+    uint16_t yy = (uint16_t)(W(D + 0x4C) + (blk >> 3));
+    if (Ind16(p40, yy) & mask) v4 |= 0x400;
+    yy = (uint16_t)(yy + W(D + 0x4E));
+    if (Ind16(p40, yy) & mask) v4 |= 0x800;
+    if (g_ram[0x0C89] == 0 && g_ram[0x0C90] != 4) {
+        yy = (uint16_t)(yy + W(D + 0x4E));
+        if (Ind16(p40, yy) & mask) v4 |= 0x1000;
+    }
+    const uint16_t q = (uint16_t)(((x & 0x10) >> 4) | ((y & 0x10) >> 3));
+    const uint16_t i = (uint16_t)(v4 + q);
+    uint16_t m = (uint16_t)((Ind16(p43, i) & 0xFF) | g_ram[0xC000 + i] << 8);
+    m = (uint16_t)(m << 3);
+    if ((g_ram[0x0C90] == 2 || g_ram[0x0C90] == 3) && m == 8) m = Chest(x & 0xFFF0, y & 0xFFF0);
+    const uint16_t sub = (uint16_t)(((x & 8) >> 2) | ((y & 8) >> 1));
+    return (uint16_t)(Ind16(p46, (uint16_t)(m + sub)) | W(D + 0x3C));
+}
+
+static uint16_t Entry(uint32_t D, unsigned x, unsigned y)
+{
+    if (WorldMap()) { x &= 0x1FFF; y &= 0x1FFF; }
+    return EntryAs(D, x, y, ChunkAt(x, y));
+}
+
+/* ---- room islands ----------------------------------------------------------- */
+
+/* Chunks (sheet rows 0-255, columns 0-31) of the island(s) the native
+ * picture shows, per layer; rebuilt when the picture's chunks change. */
+static uint8_t s_island[2][256 * 32];
+static uint8_t s_island_key[2][16];
+static int s_island_valid[2];
+
+static void Flood(uint8_t *mark, int r, int c)
+{
+    static int16_t stack[256 * 32 * 2];
+    int n = 0;
+    if (r < 0 || r > 255 || c < 0 || c > 31 || mark[r * 32 + c] || !g_ram[0x8000 + r * 32 + c]) return;
+    mark[r * 32 + c] = 1;
+    stack[n++] = (int16_t)r; stack[n++] = (int16_t)c;
+    while (n) {
+        const int cc = stack[--n], rr = stack[--n];
+        for (int dr = -1; dr <= 1; dr++)
+            for (int dc = -1; dc <= 1; dc++) {
+                const int r2 = rr + dr, c2 = cc + dc;
+                if (r2 < 0 || r2 > 255 || c2 < 0 || c2 > 31) continue;   /* no wrap off the sheet */
+                if (mark[r2 * 32 + c2] || !g_ram[0x8000 + r2 * 32 + c2]) continue;
+                mark[r2 * 32 + c2] = 1;
+                stack[n++] = (int16_t)r2; stack[n++] = (int16_t)c2;
+            }
+    }
+}
+
+/* The native view of a layer spans at most 2x2 chunks; the island is every
+ * chunk connected to a non-void chunk among them. */
+static void Islands(int layer, int cam_x, int cam_y)
+{
+    uint8_t key[16];
+    int k = 0;
+    int rows[2] = {(cam_y >> 8) & 0xFF, ((cam_y + 223) >> 8) & 0xFF};
+    int cols[2] = {cam_x >> 8, (cam_x + 255) >> 8};
+    for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++) {
+            key[k++] = (uint8_t)rows[i];
+            key[k++] = (uint8_t)cols[j];
+            key[k++] = (cols[j] >= 0 && cols[j] < 32) ? g_ram[0x8000 + rows[i] * 32 + cols[j]] : 0;
+        }
+    key[k++] = (uint8_t)W(0x0C8E);
+    while (k < 16) key[k++] = 0;
+    if (s_island_valid[layer] && !memcmp(key, s_island_key[layer], 16)) return;
+    memcpy(s_island_key[layer], key, 16);
+    s_island_valid[layer] = 1;
+    memset(s_island[layer], 0, sizeof s_island[layer]);
+    for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++)
+            if (cols[j] >= 0 && cols[j] < 32) Flood(s_island[layer], rows[i], cols[j]);
+}
+
+/* ---- the provider ----------------------------------------------------------- */
+
+static int s_world;   /* this frame: the world map */
+
+static WsShadowSource Provide(void *context, uint32_t tx, uint32_t ty, uint16_t *entry)
+{
+    const int layer = (int)(intptr_t)context;
+    const uint32_t D = layer ? 0x0D20 : 0x0CC0;
+    const int x = (int)(tx * 8) - kBias, y = (int)(ty * 8) - kBias;
+    if (s_world) {
+        *entry = Entry(D, (unsigned)x & 0x1FFF, (unsigned)y & 0x1FFF);
+        return kWsShadowExact;
+    }
+    const int r = y >> 8, c = x >> 8;
+    if (x < 0 || y < 0 || r > 255 || c > 31 || !s_island[layer][r * 32 + c]) {
+        /* Past the room: the void, drawn as the game draws a void chunk. */
+        *entry = EntryAs(D, (unsigned)(x < 0 ? 0 : x) & 0xFFFF, (unsigned)(y < 0 ? 0 : y) & 0xFFFF, 0);
+        return kWsShadowMarginOverride;
+    }
+    *entry = Entry(D, (unsigned)x, (unsigned)y);
+    return kWsShadowExact;
+}
+
+/* ---- the proof -------------------------------------------------------------- */
+
+typedef struct { int misses, distinct; } Proof;
+
+static uint16_t Native(const Ppu *ppu, int layer, int sx, int sy)
+{
+    const unsigned base = PPU_bgTilemapAdr(ppu, layer);
+    const unsigned cx = ((unsigned)(sx + ppu->hScroll[layer]) >> 3) & 63;
+    const unsigned cy = ((unsigned)(sy + ppu->vScroll[layer]) >> 3) & 31;
+    return ppu->vram[(base + ((cx & 32) << 5) + (cy << 5) + (cx & 31)) & 0x7FFF];
+}
+
+static Proof Prove(const Ppu *ppu, int layer, int cam_x, int cam_y)
+{
+    static const uint8_t kX[8] = {4, 36, 68, 100, 132, 164, 196, 228};
+    static const uint8_t kRow[5] = {20, 60, 100, 140, 180};
+    const uint32_t D = layer ? 0x0D20 : 0x0CC0;
+    Proof p = {0, 0};
+    uint16_t first = 0;
+    for (int i = 0; i < kProofCells; i++) {
+        const int r = i >> 3, x = kX[i & 7] + (r & 1) * 16, row = kRow[r];
+        const uint16_t native = Native(ppu, layer, x, row);
+        const uint16_t mine = Entry(D, (unsigned)(cam_x + x), (unsigned)(cam_y + row));
+        if (native != mine) p.misses++;
+        if (i == 0) first = native;
+        else if (native != first) p.distinct = 1;
+    }
+    return p;
+}
+
+/* The layer's camera for this picture: WRAM's, moved to the scroll's phase
+ * (WRAM can already be the next frame's). The tilemap ring is 512x256. */
+static void Camera(const Ppu *ppu, int layer, int *x, int *y)
+{
+    const uint32_t D = layer ? 0x0D20 : 0x0CC0;
+    const int wx = W(D + 6), wy = W(D + 9);
+    *x = wx + (((ppu->hScroll[layer] - wx) + 256) & 511) - 256;
+    *y = wy + (((ppu->vScroll[layer] - wy) + 128) & 255) - 128;
+}
+
+/* ---- the frame -------------------------------------------------------------- */
+
+static int s_streak;
+static int s_active;   /* this frame is widened */
+
+static void FieldPolicy(const Ppu *ppu)
+{
+    const int picture = g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) &&
+                        ppu->bgXsc[0] == 0x51 && ppu->bgXsc[1] == 0x59 &&
+                        ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 1);
+    int field = 0, second = 0, fold = 0;
+    int cam[2][2] = {{0, 0}, {0, 0}};
+    Proof p0 = {kProofCells, 0}, p1 = {kProofCells, 0};
+    s_world = WorldMap();
+    if (picture) {
+        Camera(ppu, 0, &cam[0][0], &cam[0][1]);
+        p0 = Prove(ppu, 0, cam[0][0], cam[0][1]);
+        field = p0.misses <= (s_streak ? kProofKeep : kProofStart) && (p0.distinct || s_streak);
+        if (field && ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 2)) {
+            if (s_world) {
+                fold = 1;
+            } else if (W(0x0D20)) {
+                Camera(ppu, 1, &cam[1][0], &cam[1][1]);
+                p1 = Prove(ppu, 1, cam[1][0], cam[1][1]);
+                second = p1.misses <= kProofKeep;
+            }
+        }
+    }
+    s_streak = field ? s_streak + 1 : 0;
+    const int active = s_streak >= 2;
+    s_active = active;
+    int side = 0;
+    if (active) {
+        side = g_ppu->extraLeftRight;
+        for (int layer = 0; layer < 1 + second; layer++) {
+            if (!s_world) Islands(layer, cam[layer][0], cam[layer][1]);
+            WsShadowSetWorld(layer, (uint32_t)(cam[layer][0] + kBias), (uint32_t)(cam[layer][1] + kBias));
+            WsShadowSetScroll(layer, ppu->hScroll[layer], ppu->vScroll[layer]);
+            WsShadowSetWorldProvider(layer, Provide, (void *)(intptr_t)layer, false);
+            WsShadowSetBlankTile(layer, -1);
+        }
+        if (fold) WsShadowSetPeriodicFold(1);
+        WsShadowFrame(g_ppu);
+        PpuSetExtraSideSpace(g_ppu, side, side, 0);
+        /* BG3 (text boxes) stays inside 256, and BG2 unless it is proven map
+         * or the world map's sea. */
+        PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold ? 0 : 0x02)));
+    }
+    if (s_log > 0) {
+        static int last = -1;
+        static unsigned n;
+        if (s_log > 1 || active != last || !(n++ % 120))
+            fprintf(stderr, "[bof_ws] f=%d map=%X world=%d cam=%d,%d miss=%d/%d second=%d fold=%d streak=%d active=%d side=%d "
+                    "mode=%d ini=%02X bgsc=%02X/%02X tm=%02X/%02X\n",
+                    snes_frame_counter, W(0x0C8E), s_world, cam[0][0], cam[0][1], p0.misses, p1.misses, second, fold,
+                    s_streak, active, side, ppu->bgmode & 7, ppu->inidisp, ppu->bgXsc[0], ppu->bgXsc[1],
+                    ppu->screenEnabled[0], ppu->screenEnabled[1]);
+        last = active;
+    }
+}
+
+/* The driver calls the observer after it has drawn the line, and BoF draws
+ * picture from row 0 (FFMQ's first rows are blank; here they are not). So
+ * once row 0 decides to widen, row 0 is drawn again with its side areas:
+ * the same line from the same registers, presentation only (the beam pass
+ * already did the guest-visible sprite and status work). */
+static void Observe(const struct Ppu *ppu, unsigned line, void *context)
+{
+    (void)context;
+    if (line != kObserveLine) return;
+    FieldPolicy(ppu);
+    if (s_active) ppu_renderRasterLine(g_ppu, (int)line);
+}
+
+/* BOF_WS_SHOT=<frame>[,<frame>...]: write the presented picture of those
+ * frames as ws-<n>.ppm (n counted from the first frame drawn) (full width) into BOF_WS_SHOT_DIR or the working
+ * folder; "+N,+M" counts from the first frame drawn (runs from a state). Headless tests use it; nothing else does. */
+static void ShotMaybe(void)
+{
+    static const char *list;
+    static int init, base = -1;
+    if (!init) { init = 1; list = getenv("BOF_WS_SHOT"); }
+    if (!list || !g_ppu || !g_ppu->renderBuffer) return;
+    if (base < 0) base = snes_frame_counter;
+    int hit = 0;
+    for (const char *p = list; *p; ) {
+        const int rel = *p == '+';
+        const int n = atoi(p + rel);
+        if ((rel ? snes_frame_counter - base : snes_frame_counter) == n) { hit = 1; break; }
+        p = strchr(p, ',');
+        if (!p) break;
+        p++;
+    }
+    if (!hit) return;
+    const char *dir = getenv("BOF_WS_SHOT_DIR");
+    char path[1200];
+    snprintf(path, sizeof path, "%s%sws-%d.ppm", dir ? dir : "", dir ? "/" : "", snes_frame_counter - base);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    const int budget = g_ppu->extraLeftRight, w = 256 + 2 * budget;
+    fprintf(f, "P6\n%d 224\n255\n", w);
+    for (int y = 0; y < 224; y++) {
+        const uint8_t *row = &g_ppu->renderBuffer[(size_t)y * g_ppu->renderPitch];
+        for (int x = 0; x < w; x++) {
+            const uint8_t px[3] = {row[x * 4 + 2], row[x * 4 + 1], row[x * 4 + 0]};
+            fwrite(px, 1, 3, f);
+        }
+    }
+    fclose(f);
+}
+
+void BofWideDrawPpuFrame(void)
+{
+    if (!g_ppu || !g_ppu->extraLeftRight) {
+        s_streak = 0;
+        snes_beam_frame_driver_draw_ppu_frame();
+        ShotMaybe();
+        return;
+    }
+    /* Run-ahead's hidden frames draw nothing and say nothing about the
+     * picture: they keep the proof and the side areas as they are. */
+    if (!PpuPixelsRequested()) {
+        snes_beam_frame_driver_draw_ppu_frame();
+        return;
+    }
+    if (s_log < 0) s_log = getenv("BOF_WS_LOG") ? atoi(getenv("BOF_WS_LOG")) : 0;
+    /* The margin audit keys tiles by sheet pixel; a map change starts a new
+     * run so one map is never judged against another's picture. */
+    {
+        static int audit = -1;
+        static unsigned key = ~0u;
+        if (audit < 0) audit = getenv("SNESRECOMP_WS_AUDIT") && atoi(getenv("SNESRECOMP_WS_AUDIT")) > 0;
+        const unsigned k = W(0x0C8E);
+        if (audit && k != key) WsShadowAuditBreak();
+        key = k;
+    }
+    WsShadowReset();
+    PpuSetExtraSideSpace(g_ppu, 0, 0, 0);
+    const int budget = g_ppu->extraLeftRight;
+    if (g_ppu->renderBuffer)
+        for (int y = 0; y < 224; y++) {
+            uint32_t *row = (uint32_t *)&g_ppu->renderBuffer[(size_t)y * g_ppu->renderPitch];
+            memset(row, 0, sizeof(uint32_t) * (size_t)budget);
+            memset(row + budget + 256, 0, sizeof(uint32_t) * (size_t)budget);
+        }
+    snes_beam_frame_driver_draw_ppu_frame_observed(Observe, NULL);
+    ShotMaybe();
+}

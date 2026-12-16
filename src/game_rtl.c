@@ -39,6 +39,7 @@
 #include "snes/interp_bridge.h"
 #include "bof_lang.h"
 #include "bof_playtest.h"
+#include "bof_widescreen.h"
 
 void GameRunOneFrame(void)
 {
@@ -50,7 +51,7 @@ void GameRunOneFrame(void)
 
 void GameDrawPpuFrame(void)
 {
-    snes_beam_frame_driver_draw_ppu_frame();
+    BofWideDrawPpuFrame();
     BofPlaytestAfterDraw();
 }
 
