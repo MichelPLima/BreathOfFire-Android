@@ -20,9 +20,12 @@ end
 check("letter grid", rd8(0x0E40) == 1)
 frames(30)
 -- The Spanish translation's grid adds a row of accented letters and an n-tilde in the third row, which moves
--- y, u and End (Fin). It is told apart by the first dialogue byte in the loaded ROM ($8C:8000 = 196).
+-- y, u and End (Fin). Translations are told apart by the first dialogue byte in the loaded ROM ($8C:8000).
 memory.usememorydomain("CARTROM")
-local spanish_grid = memory.read_u8(0x60000) == 196
+local first_text = memory.read_u8(0x60000)
+local spanish_grid = first_text == 196
+-- French re-encodes some letters for its font (u is 84, not 149); its grid layout is the English one.
+local u_code = first_text == 66 and 84 or 149
 tap("Right", 7); tap("Down", 3); tap("A")          -- R
 if spanish_grid then
   tap("Left", 7); tap("Down", 2); tap("A")         -- y (row 6, first column)
@@ -43,6 +46,6 @@ frames(30); press("A", 3)                          -- Game Start
 wait_until(function() return rd8(0x011F) == 1 end, 300, "save list")
 frames(30); press("A", 3)                          -- Save1
 wait_until(function() return map() == 0x66 end, 600, "prologue")
-check("hero named Ryu", rd8(0x1040) == 210 and rd8(0x1041) == 153 and rd8(0x1042) == 149 and rd8(0x1043) == 0,
+check("hero named Ryu", rd8(0x1040) == 210 and rd8(0x1041) == 153 and rd8(0x1042) == u_code and rd8(0x1043) == 0,
       string.format("%d %d %d %d", rd8(0x1040), rd8(0x1041), rd8(0x1042), rd8(0x1043)))
 check("Fast kept in game", rd8(0x500A) == 2)

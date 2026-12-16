@@ -5,8 +5,11 @@
  * the executable. At boot the patch is applied to a private copy of the USA ROM (the file on disk is never
  * written), the result is identified by its SHA-256 against the pinned table below, and only the patch's DATA
  * changes are copied into the in-memory cartridge: dialogue, its pointer table and dictionary, name tables,
- * the font. Its code changes are left out, so every compiled routine stays the one that was verified, and the
- * engine is asked to confirm that (snes_image_edit_is_data_only) before anything is committed.
+ * the font, and for French and Italian the 2 MB expansion. Its code changes are left out. Where a translation
+ * repoints the text engine, it does so through immediate operands declared `mod_operand`, set at run time to
+ * the values in the player's patched image, so those routines stay compiled. The install runs during the
+ * title's initialization; the engine then reselects native bodies against the loaded image, so a body that
+ * depends on a changed byte moves to the interpreter (snesrecomp docs/NATIVE_SOURCE_DEPENDENCIES.md).
  *
  * The language is picked by BOF_LANG, else by `language.txt` in the data folder (one code), else English.
  * An unknown, missing or refused language falls back to English with one line on stderr saying why.
@@ -18,6 +21,7 @@
 #include "host_paths.h"
 #include "program_sources.h"
 #include "program_module.h"
+#include "mod_operand.h"
 #include "sha256.h"
 #include "snes/snes.h"
 
@@ -41,7 +45,23 @@ typedef struct BofLanguage {
     const char *out_sha256;    /* SHA-256 of the correctly patched, headerless image */
     const BofRange *skip;      /* changed bytes that are not taken (code, header) */
     int skip_count;
+    int expanded;              /* the patch fills the 2 MB expansion ($B0-$BF); copied as it is */
 } BofLanguage;
+
+/* Immediate operands a translation may repoint, declared `mod_operand` in recomp/bank00/03/07.cfg so the
+ * routines stay compiled. The value comes from the player's patched image, never from this file; the
+ * instruction's bytes are never copied into the loaded image. `len` is the operand width in bytes. */
+typedef struct BofOperand { uint32_t pc24; uint8_t len; } BofOperand;
+static const BofOperand kOperands[] = {
+    { 0x80B4F3, 1 }, { 0x80B4F5, 2 }, { 0x80B4FA, 1 },   /* LDA #high bank, CPX #split, LDA #low bank */
+    { 0x80B5C0, 1 }, { 0x80B5C2, 2 }, { 0x80B5C7, 1 },   /* LDX, CMP, LDX */
+    { 0x80BBE1, 1 }, { 0x80BBE3, 2 }, { 0x80BBE8, 1 },
+    { 0x83D5A9, 1 },                                     /* LDA #bank */
+    { 0x87B4F7, 2 }, { 0x87B500, 2 }, { 0x87B509, 2 }, { 0x87B512, 2 }, { 0x87B527, 2 },  /* LDY #label */
+};
+enum { kOperandCount = (int)(sizeof kOperands / sizeof kOperands[0]) };
+
+static uint32_t lorom_offset(uint32_t pc24) { return ((pc24 >> 16) & 0x7F) * 0x8000u + (pc24 & 0x7FFF); }
 
 /* The internal header ($7FC0-$7FFF) is never taken: a translation's title or checksum is not data the game
  * reads, and the engine treats header edits as program changes. */
@@ -54,13 +74,21 @@ static const BofRange kSkipBr[] = { BOF_SKIP_HEADER };
 static const BofRange kSkipEs[] = { BOF_SKIP_HEADER,
     { 0x1B08, 0x1B0B, "JSL operand at $80:9B07" }, { 0x1C31, 0x1C34, "JSL operand at $80:9C30" } };
 
+/* French moves the dialogue to $B0-$B3 and repoints the text banks and split through the operands above. Its
+ * reset vector is patched to `JML $B4:8000` for an added intro screen: code, left out (the game starts as
+ * usual; the intro code in the expansion is copied but never reached). */
+static const BofRange kSkipFr[] = { BOF_SKIP_HEADER, { 0x0000, 0x0005, "reset hook JML $B4:8000" } };
+
 static const BofLanguage kLanguages[] = {
     { "pt-BR", "Portugues (Brasil)", "Hexagon Traducoes, v1.1", 0,
       "c5aca4ca1266e450201cfb84531af2a151364156ed4e6fafc3d06dd14c2ed508",
-      kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]) },
+      kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]), 0 },
+    { "fr", "Francais", "Terminus Traduction, pre-final", 0,
+      "7447c91d804fddabb80f4bae4247d012d5aabe5b679e3914fa3516c264decad1",
+      kSkipFr, (int)(sizeof kSkipFr / sizeof kSkipFr[0]), 1 },
     { "es", "Espanol", "Vegetal Translations, v1.3", 1,
       "2e2fa9741e5e3bf1ef83817a01967962afb3a88fa935d08f0b30e6b824d103c4",
-      kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]) },
+      kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]), 0 },
 };
 enum { kLanguageCount = (int)(sizeof kLanguages / sizeof kLanguages[0]) };
 
@@ -185,7 +213,26 @@ static int skipped(const BofLanguage *lang, size_t off)
 {
     for (int i = 0; i < lang->skip_count; ++i)
         if (off >= lang->skip[i].off && off < lang->skip[i].end) return 1;
+    for (int i = 0; i < kOperandCount; ++i) {
+        uint32_t at = lorom_offset(kOperands[i].pc24);
+        if (off >= at && off <= at + kOperands[i].len) return 1;   /* opcode and operand */
+    }
     return 0;
+}
+
+/* Set every declared operand the patched image changes; returns how many. */
+static int set_operands(const uint8_t *image, size_t size)
+{
+    int set = 0;
+    for (int i = 0; i < kOperandCount; ++i) {
+        uint32_t at = lorom_offset(kOperands[i].pc24) + 1;
+        if (at + kOperands[i].len > size || at + kOperands[i].len > g_stock_size) continue;
+        if (!memcmp(image + at, g_stock + at, kOperands[i].len)) continue;
+        uint16_t v = image[at] | (kOperands[i].len > 1 ? (uint16_t)(image[at + 1] << 8) : 0);
+        if (snes_mod_operand_set(kOperands[i].pc24, v)) ++set;
+        else fprintf(stderr, "[lang] operand at $%06X was refused\n", (unsigned)kOperands[i].pc24);
+    }
+    return set;
 }
 
 void BofLangApply(void)
@@ -218,6 +265,14 @@ void BofLangApply(void)
     size_t taken = 0;
     for (size_t i = 0; i < n; ++i)
         if (cart->rom[i] != image[i] && !skipped(lang, i)) { cart->rom[i] = image[i]; ++taken; }
+    /* The expansion: the loaded 1.5 MB image is already padded to 2 MB in memory (a mirror of $A0-$A7 that the
+     * game never reads, since a real 2 MB cartridge has the translation there). */
+    if (lang->expanded && size > cart->romImageSize && cart->romSize >= size) {
+        memcpy(cart->rom + cart->romImageSize, image + cart->romImageSize, size - cart->romImageSize);
+        taken += size - cart->romImageSize;
+    }
+    int operands = set_operands(image, size);
+    fprintf(stderr, "[lang] operands set: %d\n", operands);
     free(image);
     snes_program_sources_apply(snes_program_module_active(), cart->rom, cart->romImageSize, "language");
     fprintf(stderr, "[lang] native bodies invalidated by the language: %u\n", snes_program_sources_invalidated());
