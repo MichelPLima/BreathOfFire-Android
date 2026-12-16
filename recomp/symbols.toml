@@ -35,7 +35,7 @@ addr = "8012"
 bank = 0
 entry_m = 1
 entry_x = 1
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44,7 +44,7 @@ addr = "8030"
 bank = 0
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -53,7 +53,7 @@ addr = "80db"
 bank = 0
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -80,7 +80,7 @@ addr = "813c"
 bank = 0
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -2465,7 +2465,7 @@ addr = "bd80"
 bank = 0
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -41093,7 +41093,7 @@ addr = "aa0c"
 bank = 10
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44738,7 +44738,7 @@ addr = "ee9c"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44747,7 +44747,7 @@ addr = "eea8"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44756,7 +44756,7 @@ addr = "eeae"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44783,7 +44783,7 @@ addr = "ef61"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44792,7 +44792,7 @@ addr = "efaa"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44801,7 +44801,7 @@ addr = "efb0"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44855,7 +44855,7 @@ addr = "f055"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -44873,7 +44873,7 @@ addr = "f128"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -45251,7 +45251,7 @@ addr = "8000"
 bank = 14
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -47735,7 +47735,7 @@ addr = "9922"
 bank = 41
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "static_seed.py"
 
 [[func]]
@@ -50570,7 +50570,7 @@ addr = "ef6f"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50579,7 +50579,7 @@ addr = "ef76"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50588,7 +50588,7 @@ addr = "ef7d"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50597,7 +50597,7 @@ addr = "ef84"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50606,7 +50606,7 @@ addr = "ef8b"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50615,7 +50615,7 @@ addr = "ef92"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50624,7 +50624,7 @@ addr = "efb6"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50633,7 +50633,7 @@ addr = "efbc"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50660,7 +50660,7 @@ addr = "f00d"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50669,7 +50669,7 @@ addr = "f013"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50678,7 +50678,7 @@ addr = "f019"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50687,7 +50687,7 @@ addr = "f01f"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50696,7 +50696,7 @@ addr = "f02b"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50705,7 +50705,7 @@ addr = "f031"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50714,7 +50714,7 @@ addr = "f03d"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50723,7 +50723,7 @@ addr = "f043"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50732,7 +50732,7 @@ addr = "f049"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50741,7 +50741,7 @@ addr = "f04f"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50750,7 +50750,7 @@ addr = "f05b"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50759,7 +50759,7 @@ addr = "f061"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50768,7 +50768,7 @@ addr = "f067"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50777,7 +50777,7 @@ addr = "f06d"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -50786,7 +50786,7 @@ addr = "f073"
 bank = 11
 entry_m = 1
 entry_x = 0
-emit = true
+emit = false
 note = "dyn_seed.py"
 
 [[func]]
@@ -51058,3 +51058,66 @@ entry_m = 1
 entry_x = 0
 emit = true
 note = "dyn_seed.py"
+
+[[func]]
+name = "stack_0BEF53"
+addr = "ef53"
+bank = 11
+entry_m = 1
+entry_x = 0
+emit = false
+note = "stack_idioms.py: B stores to the stack above its own pushes (offset 4)"
+
+[[func]]
+name = "stack_808030"
+addr = "8030"
+bank = 128
+entry_m = 1
+entry_x = 0
+emit = false
+note = "stack_idioms.py: E pulls from a stack reloaded at $808038 (a task switch: the frame is another routine's)"
+
+[[func]]
+name = "stack_80BD80"
+addr = "bd80"
+bank = 128
+entry_m = 1
+entry_x = 0
+emit = false
+note = "stack_idioms.py: B stores to the stack above its own pushes (offset 4)"
+
+[[func]]
+name = "stack_8BEE9C"
+addr = "ee9c"
+bank = 139
+entry_m = 1
+entry_x = 0
+emit = false
+note = "stack_idioms.py: B stores to the stack above its own pushes (offset 4)"
+
+[[func]]
+name = "stack_8BEFAA"
+addr = "efaa"
+bank = 139
+entry_m = 1
+entry_x = 0
+emit = false
+note = "stack_idioms.py: B stores to the stack above its own pushes (offset 4)"
+
+[[func]]
+name = "stack_8BEFB0"
+addr = "efb0"
+bank = 139
+entry_m = 1
+entry_x = 0
+emit = false
+note = "stack_idioms.py: B stores to the stack above its own pushes (offset 4)"
+
+[[func]]
+name = "stack_8BF128"
+addr = "f128"
+bank = 139
+entry_m = 1
+entry_x = 0
+emit = false
+note = "stack_idioms.py: B stores to the stack above its own pushes (offset 4)"

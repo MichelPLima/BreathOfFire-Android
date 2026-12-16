@@ -109,6 +109,7 @@ but stay out of the repo with the rest of the run output.
 | 2026-12-15 | Static seed (5,381 routines), map-table length fix, region-paced timing + compiled resume | 66,277 | 14,397 | 82.15% | 23.82% |
 | 2026-12-15 | Run-based seed (290 call targets from 3 captures: both routes + the first capture) | 73,957 | 11,383 | 86.66% | 24.38% |
 | 2026-12-15 | Idle fast-forward on (snesrecomp `2c892318`: scan loops), main-loop task scan skipped | 73,957 | 11,383 | 86.66% | 68.91% |
+| 2026-12-15 | Stack-safety pass: 46 routines with stack-dependent control flow kept interpreted | 73,416 | 11,469 | 86.49% | 67.75% |
 
 After the static seed, 96.4% of interpreted cycles are "compiled at this width, not re-entered", 88% of
 them the main-loop scheduler at `$80:8065` (entered once from reset, so it never bounces back to
@@ -143,3 +144,13 @@ instead of about 100 s. WRAM still matches the interpreter-only build every fram
 and the NMI return address differ, as before) and at all six checkpoints. With it on vs off, all 72 checkpoint
 dumps matched except the horizontal beam timestamp on a few APU port reads. The top remaining work gap is
 the scheduler itself (19%), then `$84:F0B3` (8%), `$80:8381`, `$8B:D92C`, `$82:9B14`, `$84:F45C` (about 5% each).
+
+### Stack-safety pass (2026-12-15)
+
+`stack_idioms.py --apply` kept 46 routines interpreted, one round (the next found none): 43 under rule B
+(a stack-relative store above the routine's own pushes, i.e. it edits a caller's frame or return address) and
+9 under rule E (stack switch then pull: the main loop's task switch at `$80:80E9`, which resumes a task on
+its own stack). These run correctly on the interpreter but cannot run faithfully compiled. Cost: native share
+of time 68.9% -> 67.8%. The main loop's cost now shows as `structural_poison` (18% of interpreted work) instead
+of "not re-entered"; it is the same code. Checks: Lua route passes; per-call oracle 2,658 calls, 0 failed,
+607 unjudged (all yielding task bodies); fixed-input WRAM identical to the interpreter-only build.
