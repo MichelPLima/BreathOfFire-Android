@@ -365,6 +365,29 @@ static void Camera(const Ppu *ppu, int layer, int *x, int *y)
 static int s_streak;
 static int s_active;   /* this frame is widened */
 
+/* Field sprites in the side areas. $80:C6DA keeps an object only while its
+ * screen position is within [-64, 320) (x and y), and the emitter $84:F23E
+ * writes every piece of it without an x test, the ninth X bit from the sign.
+ * So the game itself already emits sprites 64 px past both edges, and the
+ * nine-bit X is never ambiguous here: [256, 320) is the right side, the rest
+ * of [256, 512) is left of the screen. The hints say exactly that, so at
+ * 21:9 and 32:9 (where the engine's right band reaches into 448..511) a
+ * sprite just left of the screen never shows on the right. Past those 64 px
+ * the game has culled the object: it appears there, as it does at 4:3 at
+ * the screen edge. */
+static void SpriteSides(void)
+{
+    uint8_t right[16] = {0}, left[16] = {0};
+    for (unsigned s = 0; s < 128; s++) {
+        const int x = (g_ppu->oam[2 * s] & 0xFF) | ((g_ppu->highOam[s >> 2] >> ((s & 3) * 2)) & 1) << 8;
+        if (x >= 256 && x < 320) right[s >> 3] |= (uint8_t)(1u << (s & 7));
+        else if (x >= 448) left[s >> 3] |= (uint8_t)(1u << (s & 7));
+    }
+    PpuWsSetOamRightHints(g_ppu, right);
+    PpuWsSetOamLeftHints(g_ppu, left);
+    g_ppu->wsOamMotionGraceOn = 0;
+}
+
 static void FieldPolicy(const Ppu *ppu)
 {
     const int picture = g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) &&
@@ -407,6 +430,7 @@ static void FieldPolicy(const Ppu *ppu)
         /* BG3 (text boxes) stays inside 256, and BG2 unless it is proven map
          * or the world map's sea. */
         PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold ? 0 : 0x02)));
+        SpriteSides();
     }
     if (s_log > 0) {
         static int last = -1;
@@ -498,6 +522,9 @@ void BofWideDrawPpuFrame(void)
     }
     WsShadowReset();
     PpuSetExtraSideSpace(g_ppu, 0, 0, 0);
+    PpuWsSetOamRightHints(g_ppu, NULL);
+    PpuWsSetOamLeftHints(g_ppu, NULL);
+    g_ppu->wsOamMotionGraceOn = 1;
     const int budget = g_ppu->extraLeftRight;
     if (g_ppu->renderBuffer)
         for (int y = 0; y < 224; y++) {
