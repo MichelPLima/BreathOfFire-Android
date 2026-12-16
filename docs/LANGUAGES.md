@@ -68,7 +68,26 @@ Changing the language in the settings menu was checked headlessly (`SNESRECOMP_S
 shows the running language, marks a different choice NEXT LAUNCH, and writes `language.txt`. The route's save
 and reload went to `saves/fr/save.srm` in French and `saves/save.srm` in English.
 
+## German: tried, then dropped (2026-12-15)
+
+The German translation (snes-projects.de v1.10) was made to work and then taken out on purpose. It is not
+supported.
+
+- **It doesn't fit the loader's approach.** The other five translations are data: text, tables, font. German
+  replaces the text engine with its own variable-width font code and grows the ROM to 3 MB. It worked by taking
+  that code as is, on a cartridge grown through the host's `prepare_rom` hook, with a UPS reader in the loader.
+- **The translators' code could only ever run interpreted.** Native share of time fell from 82% (English) to
+  67%, and half of the interpreted work was German's own text routine at `$B0:80AD`. Compiling it would mean
+  recompiling a patched ROM, which the toolkit deprecates, and putting the translators' code (C generated from
+  their assembly) in this open-source repository, when their licence lets the patch be shared only unapplied,
+  with its readme. The only clean way to make it native is an independent variable-width text renderer written
+  from scratch: a large job for one language that already ran at full speed.
+- **Not worth carrying.** Supporting it meant a second cartridge size, a second patch format and a language
+  whose code paths the recompiler cannot cover, for no gain a player would feel.
+
+The working version is in the history (commit 9f15c26, reverted by the next commit) if this is ever revisited.
+`tools/i18n/patch_scan.py --image` stays: it scans an already-patched image in any format.
+
 ## Not done yet
 
 - A language choice in the launcher (milestone 8, with the launcher itself).
-- German: the patch is not here yet, and it adds a variable-width font, which is code.
