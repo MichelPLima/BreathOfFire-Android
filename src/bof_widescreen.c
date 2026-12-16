@@ -55,6 +55,7 @@
 #include "snes/snes.h"
 #include "snes/ws_shadow.h"
 #include "widescreen_mod.h"
+#include "mod_hook.h"
 #include "display_aspect.h"
 
 extern int snes_frame_counter;
@@ -450,6 +451,40 @@ static void SpriteSides(void)
     g_ppu->wsOamMotionGraceOn = 0;
 }
 
+/* Field objects are active only within 64 px of the 256-px screen: $80:C6DA tests
+ * ((x - camera + $40) & $1FFF) < $180 on both axes ($80:C6EE; its twin at $C71E skips the y mask), then
+ * marks the object visible ($C712) or not ($C719). With side areas the x window widens by the side width on
+ * both edges (snesrecomp docs/WIDESCREEN_PATTERNS.md P7), so objects there are drawn instead of popping in.
+ * Vertical stays native. mod_hooks in recomp/bank80.cfg, armed only while side areas show. */
+static int s_cull_side;
+
+static uint32 Cull(CpuState *cpu, uint32 pc24, int mask_y)
+{
+    const int side = s_cull_side;
+    if (!side) return 0;
+    const unsigned d = cpu->D;
+    const unsigned x = (unsigned)(g_ram[d + 6] | g_ram[d + 7] << 8), y = (unsigned)(g_ram[d + 9] | g_ram[d + 10] << 8);
+    const unsigned vx = ((x - W(0x0CC6) + 0x40 + (unsigned)side) & 0x1FFF);
+    unsigned vy = (y - W(0x0CC9) + 0x40) & 0xFFFF;
+    if (mask_y) vy &= 0x1FFF;
+    const int on = vx < 0x180u + 2u * (unsigned)side && vy < 0x180u;
+    return (pc24 & 0xFF0000u) | (on ? 0xC712u : 0xC719u);
+}
+uint32 BofWsCull(CpuState *cpu, uint32 pc24) { return Cull(cpu, pc24, 1); }
+uint32 BofWsCull2(CpuState *cpu, uint32 pc24) { return Cull(cpu, pc24, 0); }
+
+static void CullWindow(int side)
+{
+    static int armed = -1, off = -1;
+    if (off < 0) off = getenv("BOF_WS_CULL_OFF") != NULL;   /* test: the native window */
+    if (off) side = 0;
+    s_cull_side = side;
+    if ((side != 0) == armed) return;
+    armed = side != 0;
+    snes_mod_hook_arm(0x80C6EEu, armed != 0);
+    snes_mod_hook_arm(0x80C71Eu, armed != 0);
+}
+
 static void FieldPolicy(const Ppu *ppu)
 {
     const int picture = g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) &&
@@ -494,6 +529,7 @@ static void FieldPolicy(const Ppu *ppu)
         WsShadowFrame(g_ppu);
         PpuSetExtraSideSpace(g_ppu, side, side, 0);
         s_side = side;
+        CullWindow(side);
         /* BG3 (text boxes) stays inside 256, and BG2 unless it is proven map
          * or the world map's sea. */
         PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold ? 0 : 0x02)));
@@ -630,6 +666,7 @@ void BofWideDrawPpuFrame(void)
     WsShadowReset();
     PpuSetExtraSideSpace(g_ppu, 0, 0, 0);
     s_active = 0; s_side = 0;
+    CullWindow(0);
     PpuWsSetOamRightHints(g_ppu, NULL);
     PpuWsSetOamLeftHints(g_ppu, NULL);
     g_ppu->wsOamMotionGraceOn = 1;
