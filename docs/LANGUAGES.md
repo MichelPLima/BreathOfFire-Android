@@ -23,6 +23,7 @@ already has: nothing translated ships with this project.
 | `fr` | French | Terminus Traduction, pre-final | `BofFr.ips` |
 | `it` | Italian, everything translated | Clomax, v1.0 A | `Breath of Fire (U) [!] - A.ips` |
 | `it-b` | Italian, item/spell/enemy names in English | Clomax, v1.0 B | `Breath of Fire (U) [!] - B.ips` |
+| `de` | German | snes-projects.de, v1.10 | `Breath of Fire (U) [T+Ger1.10_snes-projects.de].ups` (from the zip; the optional dash patch is not used) |
 
 A patch is recognised by what it produces, not by its file name. If the wanted language's patch is missing
 or is a different version, the game says so in its log and plays in English.
@@ -53,14 +54,23 @@ At start-up, during the title's initialization and before the console reset:
    (WRAM identical every frame, native share the same).
 5. Italian moves the pointer table and the dictionary through long addresses, which cannot be switched. Those
    instructions stay stock, and `relocate_it` rebuilds both tables where the stock code reads them.
-6. The engine then reselects native code against the loaded image. Any language moves the same 526 compiled
+6. German is different: it replaces the text engine with its own variable-width font code at `$B0:8000` and up,
+   reached through jumps patched into the stock text routines, and it needs a 3 MB cartridge. The host's
+   `prepare_rom` hook grows the image to 3 MB (zero-filled) before the cartridge is built, every changed byte is
+   taken (header aside), and the touched routines run on the interpreter. UPS is read by the loader itself; the
+   engine reads IPS and BPS.
+7. The engine then reselects native code against the loaded image. Any language moves the same 526 compiled
    bodies to the interpreter: they were generated with a whole-image dependency (25 because an exit fact
    could not be re-certified, the rest through them). On the Lua route native share of time goes from 81.96%
-   (English) to 81.10-81.12%.
+   (English) to 81.10-81.12%. German invalidates 990 bodies and its own text code is never compiled, so it runs
+   at 66.8% native; its text routine `$B0:80AD` is half of the interpreted work. That costs no speed in
+   practice (about 880 frames a second unpaced, like English), and compiling it would mean putting the
+   translators' code in this repository, which is theirs to distribute, not ours.
 
 ## Verification (2026-12-15)
 
-The Lua route (new game to the field menu, with a battle, a save and a reload) passes in every language. The
+The Lua route (new game to the field menu, with a battle, a save and a reload) passes in every language,
+German included. The
 name-entry segment knows the Spanish letter grid and French's letter codes. Screens from the opening were
 checked by eye in each language: dialogue, accented letters and the file menu render correctly.
 
@@ -71,4 +81,4 @@ and reload went to `saves/fr/save.srm` in French and `saves/save.srm` in English
 ## Not done yet
 
 - A language choice in the launcher (milestone 8, with the launcher itself).
-- German: the patch is not here yet, and it adds a variable-width font, which is code.
+- German's own text code runs on the interpreter (see above).
