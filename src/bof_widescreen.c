@@ -473,6 +473,15 @@ static uint32 Cull(CpuState *cpu, uint32 pc24, int mask_y)
 uint32 BofWsCull(CpuState *cpu, uint32 pc24) { return Cull(cpu, pc24, 1); }
 uint32 BofWsCull2(CpuState *cpu, uint32 pc24) { return Cull(cpu, pc24, 0); }
 
+/* $82:A2E8's own right-edge test: A = x - camera (>= 0 here); hidden at >= $140 (64 px past the right edge).
+ * Widened by the side width; the left side has no limit in the original. */
+uint32 BofWsCullRight(CpuState *cpu, uint32 pc24)
+{
+    if (!s_cull_side) return 0;
+    const unsigned a = cpu->A;
+    return (pc24 & 0xFF0000u) | (a >= 0x140u + (unsigned)s_cull_side ? 0xA3CDu : 0xA3B7u);
+}
+
 static void CullWindow(int side)
 {
     static int armed = -1, off = -1;
@@ -483,6 +492,7 @@ static void CullWindow(int side)
     armed = side != 0;
     snes_mod_hook_arm(0x80C6EEu, armed != 0);
     snes_mod_hook_arm(0x80C71Eu, armed != 0);
+    snes_mod_hook_arm(0x82A3B2u, armed != 0);
 }
 
 static void FieldPolicy(const Ppu *ppu)
