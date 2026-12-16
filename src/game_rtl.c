@@ -62,6 +62,11 @@ static void GameInitialize(void)
      * route it raised the native share of time from 22% to 68% with WRAM identical every frame.
      * SNESRECOMP_IDLE_FF=0 turns it off. */
     interp_bridge_set_idle_ff(true);
+    /* The main loop's wait, for Native Pace (snesrecomp docs/NATIVE_PACE.md): the task-slot scan at
+     * $80:80AF-$80:80D3 spins until the NMI sets $0098 or a task becomes runnable. It writes its slot counter
+     * $0081 every pass, so the driver's quiescent-poll test cannot see it as a wait; declare the range. The
+     * paths that resume or start a task ($80:80D6, $80:80F3) are outside it and stay counted as work. */
+    snes_beam_frame_driver_set_native_pace_wait_pc(0x8080AFu, 0x8080D3u);
 }
 
 void GameSessionReset(void)
