@@ -85,7 +85,7 @@ supported.
 - **Not worth carrying.** Supporting it meant a second cartridge size, a second patch format and a language
   whose code paths the recompiler cannot cover, for no gain a player would feel.
 
-The working version is in the history (commit 9f15c26, reverted by the next commit) if this is ever revisited.
+The working version is in the history (commit 9f15c26, reverted in b6c5312) if this is ever revisited.
 `tools/i18n/patch_scan.py --image` stays: it scans an already-patched image in any format.
 
 ## Not done yet
