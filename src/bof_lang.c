@@ -46,6 +46,9 @@ typedef struct BofLanguage {
     const BofRange *skip;      /* changed bytes that are not taken (code, header) */
     int skip_count;
     int expanded;              /* the patch fills the 2 MB expansion ($B0-$BF); copied as it is */
+    /* Rebuild tables the translation moved through long addresses (not switchable operands) back where the
+     * stock code reads them; NULL when none. `rom` is the loaded image, `image` the patched one. */
+    void (*relocate)(uint8_t *rom, size_t rom_size, const uint8_t *image, size_t image_size);
 } BofLanguage;
 
 /* Immediate operands a translation may repoint, declared `mod_operand` in recomp/bank00/03/07.cfg so the
@@ -79,16 +82,64 @@ static const BofRange kSkipEs[] = { BOF_SKIP_HEADER,
  * usual; the intro code in the expansion is copied but never reached). */
 static const BofRange kSkipFr[] = { BOF_SKIP_HEADER, { 0x0000, 0x0005, "reset hook JML $B4:8000" } };
 
+/* Italian (A and B share all code and layout) moves the dialogue to $B2/$B4 (banks through the operands above),
+ * the pointer table from $8E:F000 to $B1:8000 and the dictionary from $8C:B400 to $B0:8000, both through the
+ * long address of an `LDA long,X`, plus the dictionary's `ADC #base` and `LDA #bank`. Those instructions are
+ * left stock (skipped below) and relocate_it rebuilds both tables where the stock code reads them. Its three
+ * retargeted calls of the graphics loader (translated title graphics) are code, left out. */
+static const BofRange kSkipIt[] = { BOF_SKIP_HEADER,
+    { 0x34F0, 0x3520, "text lookup 1 ($80:B4F0)" }, { 0x35BE, 0x35E0, "text lookup 2 ($80:B5BE)" },
+    { 0x3970, 0x39A0, "dictionary lookup ($80:B970)" }, { 0x3BE0, 0x3C00, "text lookup 3 ($80:BBE0)" },
+    { 0x1D5A9, 0x1D5C0, "text lookup 4 ($83:D5A9)" }, { 0x3D027, 0x3D02A, "JSL operand at $87:D026" },
+    { 0x75AB, 0x75AE, "JSL operand at $80:F5AA" }, { 0xA6F92, 0xA6F95, "JSL operand at $94:EF91" } };
+
+enum { kTableAt = 0x77000, kTableBytes = 0xE00,      /* $8E:F000, 0x700 16-bit message pointers */
+       kDictAt = 0x63400, kDictTable = 0x200,        /* $8C:B400, 256 16-bit word offsets */
+       kWordsAt = 0x60000, kWordsEnd = 0x63400 };    /* $8C:8000: block A, emptied by Italian */
+
+static void relocate_it(uint8_t *rom, size_t rom_size, const uint8_t *image, size_t image_size)
+{
+    const size_t table = 0x188000, dict = 0x180000;   /* $B1:8000, $B0:8000 in the patched image */
+    if (image_size < table + kTableBytes || rom_size < kTableAt + kTableBytes) return;
+    memcpy(rom + kTableAt, image + table, kTableBytes);
+    /* Dictionary: offsets are relative to the table's own start; the words follow it. Words go to $8C:8000,
+     * and each offset becomes new address - $B400 (the stock ADC #$B400, 16-bit, carry clear). */
+    size_t words_end = dict + kDictTable;
+    for (int i = 0; i < 256; ++i) {
+        size_t w = dict + (image[dict + 2 * i] | (image[dict + 2 * i + 1] << 8));
+        if (w >= words_end && w < dict + 0x8000) {
+            size_t len = (size_t)image[w] + 1;          /* length-prefixed */
+            if (w + len > words_end) words_end = w + len;
+        }
+    }
+    size_t words = words_end - (dict + kDictTable);
+    if (words > kWordsEnd - kWordsAt) { fprintf(stderr, "[lang] dictionary too large to relocate\n"); return; }
+    memcpy(rom + kWordsAt, image + dict + kDictTable, words);
+    for (int i = 0; i < 256; ++i) {
+        uint16_t off = image[dict + 2 * i] | (image[dict + 2 * i + 1] << 8);
+        uint16_t addr = (uint16_t)(0x8000 + (off - kDictTable));
+        uint16_t v = (uint16_t)(addr - 0xB400);
+        rom[kDictAt + 2 * i] = (uint8_t)v;
+        rom[kDictAt + 2 * i + 1] = (uint8_t)(v >> 8);
+    }
+}
+
 static const BofLanguage kLanguages[] = {
     { "pt-BR", "Portugues (Brasil)", "Hexagon Traducoes, v1.1", 0,
       "c5aca4ca1266e450201cfb84531af2a151364156ed4e6fafc3d06dd14c2ed508",
-      kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]), 0 },
+      kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]), 0, NULL },
     { "fr", "Francais", "Terminus Traduction, pre-final", 0,
       "7447c91d804fddabb80f4bae4247d012d5aabe5b679e3914fa3516c264decad1",
-      kSkipFr, (int)(sizeof kSkipFr / sizeof kSkipFr[0]), 1 },
+      kSkipFr, (int)(sizeof kSkipFr / sizeof kSkipFr[0]), 1, NULL },
+    { "it", "Italiano", "Clomax, v1.0 A (everything translated)", 0,
+      "9141f9ff1e3c4dabf5124dda63467fcaab872d83a5ad830a715ce6301002c1a2",
+      kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it },
+    { "it-b", "Italiano (nomi in inglese)", "Clomax, v1.0 B (item, spell and enemy names in English)", 0,
+      "d8a8c8ad0a8806a4d7c724493b3474688afc1a1215af6b94ca9de0748e4793a0",
+      kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it },
     { "es", "Espanol", "Vegetal Translations, v1.3", 1,
       "2e2fa9741e5e3bf1ef83817a01967962afb3a88fa935d08f0b30e6b824d103c4",
-      kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]), 0 },
+      kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]), 0, NULL },
 };
 enum { kLanguageCount = (int)(sizeof kLanguages / sizeof kLanguages[0]) };
 
@@ -271,6 +322,7 @@ void BofLangApply(void)
         memcpy(cart->rom + cart->romImageSize, image + cart->romImageSize, size - cart->romImageSize);
         taken += size - cart->romImageSize;
     }
+    if (lang->relocate) lang->relocate(cart->rom, cart->romImageSize, image, size);
     int operands = set_operands(image, size);
     fprintf(stderr, "[lang] operands set: %d\n", operands);
     free(image);
