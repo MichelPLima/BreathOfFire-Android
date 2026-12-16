@@ -37,6 +37,7 @@
 #include "beam_frame_driver.h"
 #include "common_rtl.h"
 #include "snes/interp_bridge.h"
+#include "bof_lang.h"
 
 void GameRunOneFrame(void)
 {
@@ -67,6 +68,8 @@ static void GameInitialize(void)
      * $0081 every pass, so the driver's quiescent-poll test cannot see it as a wait; declare the range. The
      * paths that resume or start a task ($80:80D6, $80:80F3) are outside it and stay counted as work. */
     snes_beam_frame_driver_set_native_pace_wait_pc(0x8080AFu, 0x8080D3u);
+    /* The player's language (src/bof_lang.c), installed before the reset so no guest code sees English first. */
+    BofLangApply();
 }
 
 void GameSessionReset(void)

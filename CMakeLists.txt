@@ -42,7 +42,10 @@ add_executable(BreathOfFireSNESRecomp
     src/host_contract.c
     src/game_rtl.c
     src/gen_stubs.c
+    src/bof_lang.c
 )
+# The guarded IPS applier, for languages from the player's own patch (src/bof_lang.c).
+snesrecomp_target_content_packs(BreathOfFireSNESRecomp)
 
 # ROM identity. rom_identity.txt is the one place the digests live: the build
 # turns it into snesrecomp_rom_identity.h (SNESRECOMP_ROM_EXPECTED_SHA256 and
