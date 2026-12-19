@@ -675,6 +675,16 @@ static void BattleSides(void)
     /* One unbroken band of ground lines that ends before the bottom (the menu
      * strip turns BG1 off): a field picture never looks like that. */
     s_battle = n >= 64 && last - first + 1 == n && last < 208;
+    /* Some spells drop the ground layer for a few frames (the last bosses'
+     * full-screen red flash). While the game is still in battle ($0088 and
+     * $0028 bit 7 both set; $0028 alone stays set for a moment after the field
+     * is back), the band stays where the ground last was and the sides blur
+     * whatever the picture shows there. */
+    static int band_first = -1, band_n;
+    const int in_battle = (g_ram[0x0088] & 0x80) && (g_ram[0x0028] & 0x80);
+    if (s_battle) { band_first = first; band_n = n; }
+    else if (!in_battle) band_first = -1;
+    else if (band_first >= 0 && !s_active && !(g_ppu->inidisp & 0x80)) { s_battle = 1; first = band_first; n = band_n; }
     if (!on || !s_battle || s_active || !budget || !g_ppu->renderBuffer) return;
     const int h = n, w = 256 + 2 * budget, stride = (int)(g_ppu->renderPitch / 4);
     uint32_t *top = (uint32_t *)&g_ppu->renderBuffer[(size_t)first * g_ppu->renderPitch];
