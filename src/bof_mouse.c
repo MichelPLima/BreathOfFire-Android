@@ -60,10 +60,12 @@ static int item_list(void)
     return !in_battle() && g_ram[0x0F0C] == 0xD2 && (m == 0x08 || m == 0x0E || m == 0x1C);
 }
 static int shop_bar(void) { return !in_battle() && g_ram[0x0F0C] == 0xC4 && g_ram[0x0F02] == 0x10 && g_ram[0x0F03] == 0x02; }
-static int shop_list(void)   /* $12 Buy, $18 the "?" (look at an item) list */
+static int shop_list(void)   /* $12 Buy, $14 the second icon's list, $18 the "?" (look at an item) list */
 {
-    return !in_battle() && g_ram[0x0F0C] == 0xC4 && (g_ram[0x0F02] == 0x12 || g_ram[0x0F02] == 0x18);
+    const uint8_t m = g_ram[0x0F02];
+    return !in_battle() && g_ram[0x0F0C] == 0xC4 && (m == 0x12 || m == 0x14 || m == 0x18);
 }
+static int sell_list(void) { return !in_battle() && g_ram[0x0F0C] == 0xC4 && g_ram[0x0F02] == 0x16; }   /* the bag, 3 columns */
 /* Party screens. $0F0C is not their layout (it keeps what the last member's sub-screen left), so they go by $0F02 and
  * $0F03: $0F03 = 2 is the first pick, with $0F02 $16 Swap, $18 ST, $20 equip, $22 magic; $0F03 = 4 the next screen. */
 static int party_pick(void)
@@ -93,6 +95,7 @@ static const BofMouseScreen kScreens[] = {
     { "item list",    item_list,    0x0F0F, 0x0F10, 0x0F12, 3,   9,   1,  1,    0,     16, 72, 72, 16, 72, 16 },
     { "shop bar",     shop_bar,     0x0F04, 0,      0,      5,   1,   1,  1,    0,     20, 17, 24,  0, 24, 28 },
     { "shop list",    shop_list,    0,      0x0F10, 0,      1,   8,   1,  0,    0,     16, 72,  0, 16, 112, 16 },
+    { "sell list",    sell_list,    0x0F0F, 0x0F10, 0x0F12, 3,   8,   1,  1,    0,     16, 72, 72, 16, 72, 16 },
     { "party pick",   party_pick,   0,      0x0F23, 0,      1,   4,   1,  0,    1,      0, 64,  0, 40, 128, 40 },
     { "swap pick",    swap_pick,    0x0F22, 0x0F23, 0,      2,   4,   1,  0,    0,      0, 64, 128, 40, 128, 40 },
     { "order",        order_pick,   0x0F04, 0,      0,      4,   1,   1,  0,    0,     24, 150, 48,  0, 48, 40 },
