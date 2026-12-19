@@ -59,6 +59,12 @@ public static class NativeConfig
             ("auto", "Automatic"), ("lock", "Locked (60 Hz screens)"), ("vrr", "Variable refresh (G-Sync, FreeSync)")),
         Bool("video.sprites", "Display", "Remove sprite flicker", "Graphics", "NoSpriteLimits", true,
             "The SNES could only show so many sprites on a line and made the rest flicker or vanish. On removes that limit."),
+        Choice("video.color_filter", "Accessibility", "Colour filter", "Graphics", "ColorFilter", "none",
+            "Shifts the game's colours so the ones a colour-blind player mixes up stand apart: Protanopia and Deuteranopia for red and green, Tritanopia for blue and yellow. The Simulate choices show what a player with that colour blindness sees, for checking. Menus and the on-screen messages keep their colours. Also in the in-game settings; applies at once.",
+            ("none", "Off"), ("protanopia", "Protanopia (red-green)"), ("deuteranopia", "Deuteranopia (red-green)"), ("tritanopia", "Tritanopia (blue-yellow)"),
+            ("protanopia-sim", "Simulate protanopia"), ("deuteranopia-sim", "Simulate deuteranopia"), ("tritanopia-sim", "Simulate tritanopia")),
+        Int("video.color_filter_strength", "Accessibility", "Colour filter strength (%)", "Graphics", "ColorFilterStrength", 70, 0, 100,
+            "How far the colour filter moves colours. 0 leaves them as they are. Also in the in-game settings."),
         Bool("game.rewind", "Game", "Rewind", "Rewind", "Enabled", true,
             "Hold Backspace to step back a few seconds. Uses some memory while you play."),
         Int("video.runahead", "Display", "Run-ahead frames", "General", "RunAhead", 0, 0, 4,
@@ -367,7 +373,7 @@ public static class NativeConfig
                 return ParseBool(text) is { } flag ? OptionValue.From(flag) : null;
             case OptionKind.Integer:
                 if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)) return null;
-                if (option.Id == "audio.volume") number = Math.Clamp(number, 0, 100);   // the game clamps it too
+                if (option.Id is "audio.volume" or "video.color_filter_strength") number = Math.Clamp(number, 0, 100);   // the game clamps it too
                 var value = OptionValue.From(number);
                 return OptionValidation.ValidateValue(option, value) is null ? value : null;
             case OptionKind.Key:
@@ -376,6 +382,14 @@ public static class NativeConfig
                 var choice = option.Id switch
                 {
                     "video.vsync" => text.Equals("adaptive", StringComparison.OrdinalIgnoreCase) || text == "2" ? "adaptive" : ParseBool(text) is { } on ? (on ? "1" : "0") : null,
+                    "video.color_filter" => text.ToLowerInvariant() switch
+                    {
+                        "" or "none" or "off" => "none",
+                        "protan" or "protanopia" => "protanopia", "deutan" or "deuteranopia" => "deuteranopia", "tritan" or "tritanopia" => "tritanopia",
+                        "protan-sim" or "protanopia-sim" => "protanopia-sim", "deutan-sim" or "deuteranopia-sim" => "deuteranopia-sim",
+                        "tritan-sim" or "tritanopia-sim" => "tritanopia-sim",
+                        _ => null,
+                    },
                     "video.aspect" => text.ToLowerInvariant() switch { "4:3" or "crt" or "0" => "4:3", "8:7" or "squarepixels" or "1" => "8:7", "1:1" or "squareframe" or "2" => "1:1", _ => null },
                     _ => option.Choices!.FirstOrDefault(item => item.Value == text)?.Value,
                 };

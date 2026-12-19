@@ -114,6 +114,8 @@ static const SnesDesktopHostGame kGameHost = {
     .prepare_frame       = BofWidePrepareFrame,
     .after_config        = BofWideAfterConfig,
     .settings_menu       = 1,
+    /* Colour-blind filters: the host's COLOUR FILTER and FILTER STRENGTH rows, config.ini [Graphics]. */
+    .color_filter_supported = 1,
 };
 
 #ifndef __ANDROID__
