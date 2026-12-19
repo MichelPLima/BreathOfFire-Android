@@ -48,3 +48,7 @@ retroachievements.token
 
 # playtest logs (save states, screenshots)
 diagnostics/
+
+# Fetched by tools/shaders/fetch_slang.sh (third-party, not committed)
+third_party/librashader/
+third_party/slang-shaders/

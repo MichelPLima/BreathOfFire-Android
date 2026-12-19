@@ -94,6 +94,26 @@ snesrecomp_target_mod_catalog(BreathOfFireSNESRecomp ${CMAKE_SOURCE_DIR}/mods/pr
 # The toolkit's GLSL presets (CRT, LCD, sharp pixels, xBRZ, HQx) beside the exe
 # in assets/shaders, with their licenses. Picked in the settings menu.
 snesrecomp_target_shader_presets(BreathOfFireSNESRecomp)
+# Optional RetroArch slang presets (CRT-Royale, crt-guest-advanced, crt-geom, crt-easymode,
+# ScaleFX, Blargg NTSC) through librashader: only with -DSNESRECOMP_LIBRASHADER=ON and after
+# tools/shaders/fetch_slang.sh has filled third_party/ (third-party files, not committed).
+set(BOF_SLANG_DIR ${CMAKE_SOURCE_DIR}/third_party/slang-shaders)
+set(BOF_LIBRASHADER_DIR ${CMAKE_SOURCE_DIR}/third_party/librashader)
+if(SNESRECOMP_LIBRASHADER AND EXISTS ${BOF_SLANG_DIR}/crt AND EXISTS ${BOF_LIBRASHADER_DIR}/librashader.dll)
+    file(GLOB BOF_SLANG_WRAPPERS ${CMAKE_SOURCE_DIR}/assets/shaders-slang/*.slangp)
+    add_custom_command(TARGET BreathOfFireSNESRecomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/slang-shaders
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOF_SLANG_DIR}/crt $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/slang-shaders/crt
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOF_SLANG_DIR}/blurs $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/slang-shaders/blurs
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOF_SLANG_DIR}/edge-smoothing $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/slang-shaders/edge-smoothing
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOF_SLANG_DIR}/ntsc $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/slang-shaders/ntsc
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${BOF_SLANG_DIR}/include $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/slang-shaders/include
+        COMMAND ${CMAKE_COMMAND} -E copy ${BOF_SLANG_DIR}/stock.slang ${BOF_SLANG_DIR}/README.md $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/slang-shaders/
+        COMMAND ${CMAKE_COMMAND} -E copy ${BOF_SLANG_WRAPPERS} $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/
+        COMMAND ${CMAKE_COMMAND} -E copy ${BOF_LIBRASHADER_DIR}/librashader.dll $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/
+        COMMAND ${CMAKE_COMMAND} -E copy ${BOF_LIBRASHADER_DIR}/LICENSE.md $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>/assets/shaders/_licenses/librashader-MPL-2.0.md
+        VERBATIM)
+endif()
 # Any other directory the game reads exe-relative (a translations/ table, ...)
 # is staged with snesrecomp_target_stage_dir, never with a separate ALL target.
 
