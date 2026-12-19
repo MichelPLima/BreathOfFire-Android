@@ -120,6 +120,8 @@ static uint16 scaled(uint16 x, int mul_index)
     return (uint16)(v > 9999 ? 9999 : v);
 }
 
+int BofAssistRewardsMultiplied(void) { return s_opt[kExp].value != 0 || s_opt[kGold].value != 0; }
+
 uint32 BofGoldReward(CpuState *cpu, uint32 pc24) { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kGold].value); return 0; }
 uint32 BofExpReward(CpuState *cpu, uint32 pc24)  { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kExp].value); return 0; }
 

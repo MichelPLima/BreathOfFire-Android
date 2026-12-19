@@ -52,6 +52,9 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_rando_gen.c
     src/bof_playtest.c
     src/bof_widescreen.c
+    src/bof_stats.c
+    src/bof_timer.c
+    src/bof_tts.c
 )
 
 # Exe icon (Explorer, taskbar and the SDL window): original art, see
@@ -128,6 +131,10 @@ target_include_directories(BreathOfFireSNESRecomp PRIVATE
     ${CMAKE_SOURCE_DIR}/recomp
 )
 target_link_libraries(BreathOfFireSNESRecomp PRIVATE ${SNESRECOMP_RUNNER_LIBRARIES})
+# Text-to-speech (src/bof_tts.c) speaks through SAPI 5.
+if(WIN32)
+    target_link_libraries(BreathOfFireSNESRecomp PRIVATE sapi ole32 advapi32)
+endif()
 target_compile_definitions(BreathOfFireSNESRecomp PRIVATE
     SNES_GAME_VERSION="${SNESRECOMP_BUILD_VERSION}"
     SNES_GAME_TITLE="Breath of Fire"

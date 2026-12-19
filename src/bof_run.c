@@ -17,6 +17,7 @@
 #include "common_rtl.h"
 #include "host_paths.h"
 #include "snes_settings_menu.h"
+#include "bof_stats.h"
 
 enum { kOff, kHoldB, kModes };
 enum { kPadStepHook = 0x879E1Bu, kSpeedHook = 0x879FE4u };
@@ -58,6 +59,7 @@ uint32 BofRunPadStep(CpuState *cpu, uint32 pc24)
 {
     (void)cpu; (void)pc24;
     s_pad_step = 1;
+    BofStatsOnPadStep();   /* lifetime stats: this PC is a D-pad step start */
     return 0;
 }
 

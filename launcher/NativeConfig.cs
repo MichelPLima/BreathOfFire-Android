@@ -128,6 +128,27 @@ public static class NativeConfig
         new(new("battle.gold", "Battles", "Gold multiplier", OptionKind.Choice, OptionValue.From("1"),
             "Multiplies the gold from every battle. The game still caps one battle at 9999. Also in the in-game settings; applies at once.",
             Choices: Multipliers("1", "2", "4", "8", "16")), "gold.txt"),
+        new(new("stats.enabled", "Game", "Lifetime stats", OptionKind.Choice, OptionValue.From("on"),
+            "Counts battles won, fled and lost, enemies defeated, the biggest hit, fish caught, steps, gold won and play time, for each save and in total. Kept in saves\\save.stats; the game's own saves are not touched. Shown in the in-game settings (Esc).",
+            Choices: new[] { new ChoiceItem("on", "On"), new ChoiceItem("off", "Off") }), "stats.txt"),
+        new(new("speedrun.timer", "Speedrun", "Speedrun timer", OptionKind.Choice, OptionValue.From("off"),
+            "Times a run in real time and game time (the game's own frames, 60.0988 a second, lag included, the Esc menu excluded), with splits, best segments and a personal best kept in the speedrun folder. The time shows in the in-game settings until the on-screen timer arrives. A save state or rewind during a run makes it a practice run, which never sets a record; a console reset does not.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("rta", "Real time"), new ChoiceItem("igt", "Game time"), new ChoiceItem("both", "Both") }), "timer.txt"),
+        new(new("speedrun.start", "Speedrun", "Timer starts on", OptionKind.Choice, OptionValue.From("newgame"),
+            "New game: when a new game begins. Load a save: when a saved game is loaded.",
+            Choices: new[] { new ChoiceItem("newgame", "New game"), new ChoiceItem("load", "Load a save") }), "timer_start.txt"),
+        new(new("speedrun.splits", "Speedrun", "Splits", OptionKind.Choice, OptionValue.From("bosses"),
+            "All bosses: a split for every boss, in any order, ending on the last Goddess phase. Your own list: speedrun\\splits.json (copy speedrun\\splits.example.json and edit it; events are boss:XX by battle script and map:XXX by map).",
+            Choices: new[] { new ChoiceItem("bosses", "All bosses"), new ChoiceItem("file", "Your own list (splits.json)") }), "splits.txt"),
+        new(new("access.tts", "Accessibility", "Read dialogue aloud", OptionKind.Choice, OptionValue.From("off"),
+            "Reads each page of dialogue aloud with a Windows voice once the page is complete. The game never waits for the voice. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "tts.txt"),
+        new(new("access.tts_rate", "Accessibility", "Speech rate", OptionKind.Choice, OptionValue.From("normal"),
+            "How fast the voice reads. Also in the in-game settings.",
+            Choices: new[] { new ChoiceItem("slow", "Slow"), new ChoiceItem("normal", "Normal"), new ChoiceItem("fast", "Fast"), new ChoiceItem("fastest", "Fastest") }), "tts_rate.txt"),
+        new(new("access.tts_voice", "Accessibility", "Voice", OptionKind.Choice, OptionValue.From("default"),
+            "The Windows voices installed on this computer. Default: the voice chosen in Windows' speech settings. Also in the in-game settings.",
+            Choices: Voices.Choices()), "tts_voice.txt"),
     };
 
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
@@ -379,5 +400,27 @@ public static class NativeConfig
     {
         var cut = value.IndexOfAny(new[] { '#', ';' });
         return (cut < 0 ? value : value[..cut]).Trim();
+    }
+}
+
+/// <summary>The SAPI voices installed on this computer (the game lists the same registry key), plus Default.</summary>
+public static class Voices
+{
+    public static ChoiceItem[] Choices()
+    {
+        var list = new List<ChoiceItem> { new("default", "Default") };
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Speech\Voices\Tokens");
+            foreach (var name in key?.GetSubKeyNames() ?? Array.Empty<string>())
+            {
+                using var token = key!.OpenSubKey(name);
+                var label = token?.GetValue("") as string ?? name;
+                var cut = label.IndexOf(" - ", StringComparison.Ordinal);
+                list.Add(new(name, cut > 0 ? label[..cut] : label));
+            }
+        }
+        catch (Exception) { /* no registry access: Default only */ }
+        return list.ToArray();
     }
 }

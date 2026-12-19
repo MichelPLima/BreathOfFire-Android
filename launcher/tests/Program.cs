@@ -37,8 +37,12 @@ try
     Check(snapshot.Values[NativeConfig.RetroAchievementsId].GetBoolean(), "RetroAchievements on by default, as the game");
     Check(snapshot.Values["video.scale"].GetInt32() == 3, "window size read from config.ini");
     var values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    Check(snapshot.Values["stats.enabled"].GetString() == "on" && snapshot.Values["speedrun.timer"].GetString() == "off" && snapshot.Values["access.tts"].GetString() == "off"
+        && snapshot.Values["access.tts_rate"].GetString() == "normal" && snapshot.Values["access.tts_voice"].GetString() == "default", "stats on, timer and speech off by default");
     values["video.scale"] = OptionValue.From(4);
     values[NativeConfig.LanguageId] = OptionValue.From("fr");
+    values["access.tts"] = OptionValue.From("on");
+    values["speedrun.timer"] = OptionValue.From("both");
     values[NativeConfig.OriginalMusicId] = OptionValue.From(true);
     if (!haveRom) values[GameAdapter.RomId] = OptionValue.From(Path.Combine(root, "missing.sfc"));
     adapter.ApplySettings(profile, values, snapshot.Revision);
@@ -46,6 +50,7 @@ try
     Check(ini.Contains("WindowScale = 4") && ini.Contains("# Window scale") && ini.Contains("Controls =   DpadUp"), "config.ini: one key changed, comments and pad map kept");
     Check(File.ReadAllText(Path.Combine(game, "language.txt")).Trim() == "fr", "language.txt written");
     Check(File.ReadAllText(Path.Combine(game, "music.txt")).Trim() == "original", "music.txt written");
+    Check(File.ReadAllText(Path.Combine(game, "tts.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "timer.txt")).Trim() == "both", "tts.txt and timer.txt written");
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
     File.WriteAllText(Path.Combine(game, "language.txt"), "de\n");
