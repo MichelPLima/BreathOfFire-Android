@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Version>$([System.IO.File]::ReadAllText($(MSBuildProjectDirectory)/../VERSION).Trim())</Version>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
@@ -20,6 +21,7 @@
     <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.8.2]" />
     <PackageReference Include="Companion.Launcher.Music" Version="[0.8.2]" />
     <PackageReference Include="Companion.Launcher.Languages" Version="[0.8.2]" />
+    <PackageReference Include="Companion.Launcher.Updates" Version="[0.8.2]" />
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="tests/**" />

@@ -6,6 +6,7 @@ using Companion.Launcher.Input;
 using Companion.Launcher.Languages;
 using Companion.Launcher.Music;
 using Companion.Launcher.RetroAchievements;
+using Companion.Launcher.Updates;
 
 /// <summary>
 /// Breath of Fire on the Companion launcher. The launcher's own choices (game folder, ROM) are kept in its
@@ -13,7 +14,7 @@ using Companion.Launcher.RetroAchievements;
 /// language.txt and music.txt (NativeConfig), the music folder (Music page), languages\*.ips (Language page),
 /// retroachievements.token and saves\.
 /// </summary>
-public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, IControllerAwareGame, IGameSaves, IMusicPackGame, ILanguageGame
+public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, IControllerAwareGame, IGameSaves, IMusicPackGame, ILanguageGame, IUpdatableGame
 {
     public const string GameId = "breath-of-fire";
     public const string FolderId = "game.folder", RomId = "rom.path";
@@ -42,15 +43,36 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
         return (root, FindGameFolder(gameFolder, saved));
     }
 
-    /// <summary>The --game folder if given; else the saved one if it still holds the game; else the folder this launcher
-    /// sits in, or one a few levels above it, that holds the game; else whatever was saved.</summary>
+    /// <summary>The --game folder if given; else the folder this launcher sits in, or one a few levels above it, that
+    /// holds the game; else the saved one. The launcher's own copy comes first so that after an update (a new version
+    /// folder beside the old one) it runs the new game, not the copy it was pointed at before.</summary>
     public static string FindGameFolder(string? requested, string? saved, string? launcherFolder = null)
     {
         if (!string.IsNullOrWhiteSpace(requested)) return Path.GetFullPath(requested);
-        if (HoldsGame(saved)) return Path.GetFullPath(saved!);
         for (var directory = new DirectoryInfo(launcherFolder ?? AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
             if (HoldsGame(directory.FullName)) return directory.FullName;
+        if (HoldsGame(saved)) return Path.GetFullPath(saved!);
         return saved is { Length: > 0 } && Path.IsPathFullyQualified(saved) ? saved : "";
+    }
+
+    // ---- Updates: GitHub releases of this repository, one zip per platform (scripts/package_release.sh). ----
+    public UpdateSource UpdateSource { get; } = new("rages4calm", "BreathOfFireSNESRecomp",
+        new Dictionary<string, string> { ["windows-x64"] = "breathoffire-{version}-windows-x64.zip" }, "Breath of Fire Companion.exe");
+    public string UpdateDataDirectory => Path.Combine(DataRoot, GameId);
+
+    /// <summary>The player's files live beside the game: settings, option files, saves, music, translations, sign-in.
+    /// Each is copied into the new version; anything the new release ships itself is left as shipped.</summary>
+    public void MigrateInstall(UpdateMigrationContext context)
+    {
+        foreach (var file in new[] { NativeConfig.ConfigFile, "keybinds.ini", "rom.cfg", TokenFile, "widescreen.txt" }.Concat(NativeConfig.WordFiles))
+            context.CarryFile(file);
+        foreach (var folder in new[] { "saves", MusicFolder, LanguagesFolder })
+        {
+            var root = Path.Combine(context.PreviousInstall, folder);
+            if (!Directory.Exists(root)) continue;
+            foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                context.CarryFile(Path.GetRelativePath(context.PreviousInstall, path).Replace('\\', '/'));
+        }
     }
 
     public static bool HoldsGame(string? folder) =>
@@ -352,6 +374,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
         if (GameProcess.IsRunning(folder)) throw new InvalidOperationException("Close the game before changing controller buttons here. The game saves its own settings when it closes, which would undo these.");
         var store = new NativeFileStore(Path.Combine(folder, NativeConfig.ConfigFile));
         var (bytes, revision) = store.Read();
+        if (bytes is null) bytes = NativeConfig.DefaultConfig(folder);
         if (bytes is null) throw new InvalidOperationException("Start the game once so it creates config.ini, then change controller buttons here.");
         var document = IniDocument.FromBytes(bytes);
         var existing = document.Get("GamepadMap", "Controls") ?? "";

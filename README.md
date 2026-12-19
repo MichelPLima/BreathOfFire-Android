@@ -27,6 +27,14 @@ headlessly on every change. Options so far:
   random battles on/off (bosses and story battles still happen), encounter
   rate from 1/4x to 16x, and EXP and gold multipliers up to 16x (the game
   still caps one battle at 9999). In the in-game settings and the launcher.
+- **Shaders** (Settings > Shader, or the launcher): eight built-in presets
+  (CRT soft, LCD grid, HQ2x/HQ4x, xBRZ, sharp, warm composite) and, in the
+  ready-built release, RetroArch's CRT-Royale, crt-guest-advanced, crt-geom,
+  crt-easymode, ScaleFX and Blargg NTSC through librashader. All work in 4:3
+  and widescreen.
+- **Updates:** the Breath of Fire Companion shows its version and checks this
+  repository's releases; an update installs beside the old copy and brings your
+  settings, saves, music and languages with it.
 - Languages, music packs and RetroAchievements: see
   [docs/LANGUAGES.md](docs/LANGUAGES.md), [docs/MUSIC.md](docs/MUSIC.md) and
   [docs/RETROACHIEVEMENTS.md](docs/RETROACHIEVEMENTS.md).
@@ -67,6 +75,16 @@ both from ever being committed.
 
 `tools/regen.sh` verifies the ROM, generates `src/gen/*.c`, and re-syncs
 `recomp/funcs.h`. Re-run it whenever you change anything under `recomp/`.
+
+The RetroArch slang shaders are optional third-party files, not part of this
+repository: `bash tools/shaders/fetch_slang.sh` downloads librashader and the
+needed slang-shaders folders into `third_party/`, and configuring with
+`-DSNESRECOMP_LIBRASHADER=ON` copies them beside the game.
+
+A ready-built Windows release (game, Companion, shaders, docs; never a ROM) is
+made with `BOF_ROM=/path/to/rom scripts/package_release.sh`, which writes
+`dist/breathoffire-<version>-windows-x64.zip`, its `.sha256`, and
+`recomplauncher.json` for RecompLauncher.
 
 ## Run
 

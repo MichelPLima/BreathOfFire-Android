@@ -52,3 +52,6 @@ diagnostics/
 # Fetched by tools/shaders/fetch_slang.sh (third-party, not committed)
 third_party/librashader/
 third_party/slang-shaders/
+
+# Release output (scripts/package_release.sh)
+dist/

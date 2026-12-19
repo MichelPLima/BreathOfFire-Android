@@ -1,0 +1,194 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Breath of Fire",
+  "repo": "rages4calm/BreathOfFireSNESRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Breath of Fire (USA) SNES ROM (.sfc or .smc). A 512-byte copier header is fine; other regions are a different program and are not accepted.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "sfc",
+            "smc"
+          ]
+        }
+      ],
+      "dumps": [
+        {
+          "name": "USA",
+          "size": 1572864,
+          "crc32": "c788b696"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "BreathOfFireSNESRecomp.exe"
+    ],
+    "args": [
+      "--no-launcher",
+      "--rom",
+      "{input:game}"
+    ],
+    "env": {
+      "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "0"
+    }
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/config.ini"
+        }
+      ],
+      "new": {
+        "General/Autosave": "0",
+        "General/DisableFrameDelay": "0",
+        "Graphics/WindowSize": "Auto",
+        "Graphics/Fullscreen": "0",
+        "Graphics/WindowScale": "3",
+        "Graphics/NewRenderer": "1",
+        "Graphics/IgnoreAspectRatio": "0",
+        "Graphics/NoSpriteLimits": "1",
+        "Graphics/Widescreen": "1",
+        "Sound/EnableAudio": "1",
+        "Sound/Volume": "100",
+        "Sound/AudioFreq": "32000",
+        "Sound/AudioChannels": "2",
+        "Sound/AudioSamples": "512",
+        "KeyMap/Fullscreen": "Alt+Return",
+        "KeyMap/Reset": "Ctrl+r",
+        "KeyMap/Pause": "Shift+p",
+        "KeyMap/PauseDimmed": "p",
+        "KeyMap/Turbo": "Tab",
+        "KeyMap/WindowBigger": "Ctrl+Up",
+        "KeyMap/WindowSmaller": "Ctrl+Down",
+        "KeyMap/VolumeUp": "Keypad +",
+        "KeyMap/VolumeDown": "Keypad -",
+        "KeyMap/DisplayPerf": "f",
+        "KeyMap/ToggleRenderer": "r",
+        "KeyMap/SaveStateMenu": "F11",
+        "KeyMap/Rewind": "Backspace",
+        "KeyMap/Screenshot": "PrintScreen",
+        "KeyMap/Load": "F1, F2, F3, F4, F5, F6, F7, F8, F9, F10",
+        "KeyMap/Save": "Shift+F1,Shift+F2,Shift+F3,Shift+F4,Shift+F5,Shift+F6,Shift+F7,Shift+F8,Shift+F9,Shift+F10",
+        "GamepadMap/EnableGamepad1": "true",
+        "GamepadMap/EnableGamepad2": "true",
+        "GamepadMap/Controls": "DpadUp, DpadDown, DpadLeft, DpadRight, Back, Start, B, A, Y, X, Lb, Rb",
+        "GamepadMap/ControlsP2": "DpadUp, DpadDown, DpadLeft, DpadRight, Back, Start, B, A, Y, X, Lb, Rb"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "window",
+      "label": "Window Mode",
+      "group": "Display",
+      "help": "Alt+Enter also switches while playing.",
+      "choices": [
+        {
+          "label": "Windowed",
+          "set": {
+            "Graphics/Fullscreen": "0"
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "Graphics/Fullscreen": "1"
+          }
+        },
+        {
+          "label": "Exclusive Fullscreen",
+          "set": {
+            "Graphics/Fullscreen": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "Graphics/Fullscreen": "0"
+      }
+    },
+    {
+      "id": "widescreen",
+      "label": "Widescreen",
+      "group": "Display",
+      "help": "Towns, dungeons and the world map fill a widescreen monitor; battles get soft blurred sides.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "Graphics/Widescreen": "1"
+          }
+        },
+        {
+          "label": "Off (4:3)",
+          "set": {
+            "Graphics/Widescreen": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "Graphics/Widescreen": "1"
+      }
+    },
+    {
+      "id": "pacing",
+      "label": "Frame pacing",
+      "group": "Display",
+      "help": "Lock to refresh gives perfectly even scrolling on 60, 120 or 240 Hz screens.",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "Graphics/FramePacing": "auto"
+          }
+        },
+        {
+          "label": "Lock to refresh",
+          "set": {
+            "Graphics/FramePacing": "lock"
+          }
+        },
+        {
+          "label": "Variable refresh (G-Sync/FreeSync)",
+          "set": {
+            "Graphics/FramePacing": "vrr"
+          }
+        }
+      ],
+      "defaults": {
+        "Graphics/FramePacing": "auto"
+      }
+    },
+    {
+      "id": "sound",
+      "label": "Sound",
+      "group": "Audio",
+      "help": "Off plays the game silently.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "Sound/EnableAudio": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "Sound/EnableAudio": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "Sound/EnableAudio": "1"
+      }
+    }
+  ]
+}

@@ -1,73 +1,68 @@
 #!/usr/bin/env bash
-echo "package_release.sh: disabled. The toolkit setup pack stages recomp-ui, which this project never ships;
-  releases are to be packaged around the Companion Launcher instead." >&2; exit 1
-# Package a Breath of Fire release: a SETUP PACK.
+# Package a ready-built Breath of Fire release for Windows, like the Illusion of Gaia port:
+#   dist/breathoffire-<VERSION>-windows-x64.zip (+ .sha256)
+# The zip holds the built game, the Breath of Fire Companion (the launcher), the shader presets,
+# docs and licenses. It never holds a ROM, a patch, music, saves, a sign-in token or anyone's
+# settings: only files named below are copied, and the finished folder is checked for them.
+# No recomp-ui: the launcher is the Companion.
 #
-# The zip does not contain the game. It contains a setup program (the host
-# built with -DSNESRECOMP_SETUP_HOST=ON, i.e. without recompiled code), the
-# recompiler and this source tree. On first run the player picks their own
-# ROM and the launcher recompiles and rebuilds locally. No ROM, no src/gen,
-# no recomp/funcs.h ever leaves this tree in a zip -- the framework's packager
-# enforces that mechanically.
-#
-# Usage:
-#   scripts/package_release.sh [<build-dir>] [<platform-tag>] [--embed-toolchain]
-#
-# Both positionals are optional; BUILD_DIR and PLATFORM still work as env vars.
-# Defaults: build, and the host's own <os>-<arch>. --embed-toolchain copies
-# the cmake-clang-v1 pack named by RETCOMM_TOOLCHAIN_DIR into the zip so the
-# player downloads nothing.
-#
-# Writes: dist/breathoffire-<VERSION>-<platform-tag>.zip
+# Usage: BOF_ROM=<your USA ROM> scripts/package_release.sh
+#   BOF_ROM is read (never copied) to let the built game write its own first-run config.ini,
+#   shipped as config.default.ini and used for recomplauncher.json's new-file defaults.
+# Needs: build/ built (cmake --build build; -DSNESRECOMP_LIBRASHADER=ON and
+#   tools/shaders/fetch_slang.sh for the slang shaders), the .NET 8 SDK, python.
 set -euo pipefail
+trap 'echo "package_release.sh failed at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
 
-# A silent exit is the worst outcome a packaging step can have: the first
-# Windows CI run died here with exit 1 and not one line of output. Name the
-# command and line instead of leaving the reader to bisect a shell script.
-trap 'echo "::error::$(basename "${BASH_SOURCE[0]}") failed at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
-
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+VERSION="$(tr -d ' \r\n' < VERSION)"
+NAME="breathoffire-${VERSION}-windows-x64"
+BUILD="${BUILD_DIR:-build}"
+EXE="$BUILD/BreathOfFireSNESRecomp.exe"
+: "${BOF_ROM:?set BOF_ROM to your Breath of Fire (USA) ROM; it is read, never copied}"
+[ -f "$EXE" ] || { echo "no $EXE: build the game first" >&2; exit 1; }
 
-EXTRA=()
-POS=()
-for a in "$@"; do
-  case "$a" in
-    --embed-toolchain|--no-embed-toolchain) EXTRA+=("$a") ;;
-    *) POS+=("$a") ;;
-  esac
-done
-BUILD_DIR="${POS[0]:-${BUILD_DIR:-build}}"
-PLATFORM="${POS[1]:-${PLATFORM:-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)}}"
+STAGE="$ROOT/dist/$NAME"
+rm -rf "$STAGE" "dist/$NAME.zip" "dist/$NAME.zip.sha256"
+mkdir -p "$STAGE"
 
-IMPL="snesrecomp/tools/ci/stage_setup_host.sh"
-if [ ! -f "$IMPL" ]; then
-  echo "package_release.sh: $IMPL missing — the snesrecomp pin predates setup packs." >&2
-  echo "  Update the submodule: git submodule update --init --recursive" >&2
-  exit 1
-fi
+echo "== game"
+cp "$EXE" "$STAGE/"
+cp -r "$BUILD/assets" "$STAGE/assets"
+mkdir -p "$STAGE/mods/preloaded/packages"
+cp "$BUILD/mods/preloaded/state.toml" "$STAGE/mods/preloaded/" 2>/dev/null || true
+if [ -f "$BUILD/librashader.dll" ]; then cp "$BUILD/librashader.dll" "$STAGE/"; else echo "   (no librashader.dll: slang shaders left out)"; rm -f "$STAGE"/assets/shaders/*.slangp; rm -rf "$STAGE/assets/shaders/slang-shaders"; fi
 
-# The ROM hint and digests come from rom_identity.txt -- the same file the
-# build compiles in and tools/regen.sh verifies against -- so a revision bump
-# is one edit. stage_setup_host.sh already needs python3, so this does too.
-IDENTITY_TOOL="snesrecomp/tools/rom_identity.py"
-ROM_FILE="$(python3 "$IDENTITY_TOOL" rom_identity.txt --get rom_file)"
-ROM_SHA256="$(python3 "$IDENTITY_TOOL" rom_identity.txt --get expected_sha256)"
-ROM_CRC32="$(python3 "$IDENTITY_TOOL" rom_identity.txt --get expected_crc32)"
+echo "== default config (the game's own first run, in an empty folder)"
+TMP="$(mktemp -d)"
+cp "$EXE" "$TMP/"
+printf 'quit\n' > "$TMP/q.txt"
+( cd "$TMP" && SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ./BreathOfFireSNESRecomp.exe --no-launcher --rom "$BOF_ROM" --unpaced --script q.txt > log 2>&1 )
+[ -f "$TMP/config.ini" ] || { echo "the game wrote no config.ini" >&2; exit 1; }
+cp "$TMP/config.ini" "$STAGE/config.default.ini"
+rm -rf "$TMP"
 
-# mods/ is the catalog the build stages beside the executable, and the package
-# a netplay host transfers to a guest. Add --runtime-dir <name> for any other
-# directory the game loads exe-relative (translations, ...).
-exec bash "$IMPL" \
-  --runtime-dir mods \
-  --build-dir "$BUILD_DIR" \
-  --artifact "$PLATFORM" \
-  --exe-name BreathOfFireSNESRecomp \
-  --zip-prefix breathoffire \
-  --display-name "Breath of Fire" \
-  --rom-hint "$ROM_FILE" \
-  --rom-sha256 "$ROM_SHA256" \
-  --rom-crc32 "$ROM_CRC32" \
-  "${EXTRA[@]+"${EXTRA[@]}"}"
+echo "== Breath of Fire Companion"
+dotnet publish launcher/Game.Companion.csproj -c Release -o "$STAGE" --nologo -v quiet -p:DebugType=none
+rm -f "$STAGE"/*.pdb
+
+echo "== docs and licenses"
+cp README.md LICENSE "$STAGE/"
+mkdir -p "$STAGE/docs"
+cp docs/LANGUAGES.md docs/MUSIC.md docs/RETROACHIEVEMENTS.md "$STAGE/docs/"
+cp launcher/README.md "$STAGE/docs/COMPANION.md"
+
+echo "== recomplauncher.json"
+python -I scripts/make_recomplauncher.py "$STAGE/config.default.ini" "$STAGE/recomplauncher.json"
+cp "$STAGE/recomplauncher.json" recomplauncher.json
+
+echo "== check: nothing private"
+bad="$(cd "$STAGE" && find . -type f \( -iname '*.sfc' -o -iname '*.smc' -o -iname '*.ips' -o -iname '*.bps' -o -iname '*.srm' -o -iname '*.sav' -o -iname '*.state' -o -iname '*.pcm' -o -iname '*.msu' -o -iname '*.token' -o -iname 'config.ini' -o -iname 'keybinds.ini' -o -iname 'rom.cfg' \) ; find . -type d \( -name saves -o -name music -o -name languages -o -name logs -o -name research \))"
+if [ -n "$bad" ]; then echo "refusing to package private files:" >&2; echo "$bad" >&2; exit 1; fi
+if [ -d "$STAGE/recomp-ui" ] || ls "$STAGE" | grep -qi 'recomp.ui'; then echo "recomp-ui must never ship" >&2; exit 1; fi
+
+echo "== zip"
+( cd dist && rm -f "$NAME.zip" && python -I -c "import shutil,sys; shutil.make_archive(sys.argv[1], 'zip', '.', sys.argv[1])" "$NAME" )
+( cd dist && sha256sum "$NAME.zip" > "$NAME.zip.sha256" )
+ls -la "dist/$NAME.zip"; cat "dist/$NAME.zip.sha256"

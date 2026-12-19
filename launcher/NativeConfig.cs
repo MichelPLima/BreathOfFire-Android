@@ -135,6 +135,9 @@ public static class NativeConfig
             var (bytes, revision) = store.Read();
             // The game writes a complete config.ini the first time it runs. A partial file written first would
             // change which defaults it starts from, so wait for that.
+            // The game writes a complete config.ini the first time it runs; a partial one written first would change
+            // which defaults it starts from. Releases ship that same file as config.default.ini, so start from it.
+            bytes ??= DefaultConfig(gameFolder);
             if (bytes is null) throw new InvalidOperationException("Start the game once so it creates config.ini, then change Display, Audio or RetroAchievements here.");
             var document = IniDocument.FromBytes(bytes);
             foreach (var field in changed)
@@ -161,6 +164,16 @@ public static class NativeConfig
             if (Changed(assist.Option.Id)) edits.Add(TextEdit(gameFolder, assist.File, after[assist.Option.Id].GetString()!));
         return edits;
     }
+
+    /// <summary>The game's own first-run config.ini, shipped beside it as config.default.ini; null when absent.</summary>
+    public static byte[]? DefaultConfig(string gameFolder)
+    {
+        var path = Path.Combine(gameFolder, "config.default.ini");
+        return File.Exists(path) ? File.ReadAllBytes(path) : null;
+    }
+
+    /// <summary>The one-word option files beside the game.</summary>
+    public static IEnumerable<string> WordFiles => new[] { LanguageFile, MusicFile, TextSpeedFile, RunFile, BattleSidesFile }.Concat(Assists.Select(a => a.File));
 
     private static FileEdit TextEdit(string gameFolder, string file, string word)
     {
