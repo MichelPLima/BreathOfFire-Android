@@ -23,6 +23,10 @@ headlessly on every change. Options so far:
   in the side areas; menus and screen transitions stay 4:3.
 - **Text speed:** Original, Fast (two letters a frame) or Instant.
 - **Hold to run:** hold B to walk at twice the speed (off by default).
+- **Battle options** (all off by default, so the game plays as the original):
+  random battles on/off (bosses and story battles still happen), encounter
+  rate from 1/4x to 16x, and EXP and gold multipliers up to 16x (the game
+  still caps one battle at 9999). In the in-game settings and the launcher.
 - Languages, music packs and RetroAchievements: see
   [docs/LANGUAGES.md](docs/LANGUAGES.md), [docs/MUSIC.md](docs/MUSIC.md) and
   [docs/RETROACHIEVEMENTS.md](docs/RETROACHIEVEMENTS.md).
