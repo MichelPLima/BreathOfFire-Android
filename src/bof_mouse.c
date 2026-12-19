@@ -52,7 +52,7 @@ typedef struct BofMouseScreen {
 
 static int in_battle(void) { return (g_ram[0x0088] & 0x80) != 0; }
 /* $0F0C is the layout of the open menu: $C6 the field bar, $C8/$D4 the item sub-bar, $D2 the item list, $C4 a shop. */
-static int field_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x12 && g_ram[0x0F0C] == 0xC6; }
+static int field_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x12 && g_ram[0x0F0C] != 0xC4; }   /* $12 in a shop is Buy */
 static int item_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x06 && (g_ram[0x0F0C] == 0xC8 || g_ram[0x0F0C] == 0xD4); }
 static int item_list(void)
 {
@@ -64,6 +64,18 @@ static int shop_list(void)   /* $12 Buy, $18 the "?" (look at an item) list */
 {
     return !in_battle() && g_ram[0x0F0C] == 0xC4 && (g_ram[0x0F02] == 0x12 || g_ram[0x0F02] == 0x18);
 }
+/* Party screens. $0F0C is not their layout (it keeps what the last member's sub-screen left), so they go by $0F02 and
+ * $0F03: $0F03 = 2 is the first pick, with $0F02 $16 Swap, $18 ST, $20 equip, $22 magic; $0F03 = 4 the next screen. */
+static int party_pick(void)
+{
+    const uint8_t m = g_ram[0x0F02];
+    return !in_battle() && g_ram[0x0F0C] != 0xC4 && g_ram[0x0F03] == 0x02 && (m == 0x16 || m == 0x18 || m == 0x20 || m == 0x22);
+}
+static int swap_pick(void) { return !in_battle() && g_ram[0x0F02] == 0x16 && g_ram[0x0F03] == 0x04; }
+static int order_pick(void) { return !in_battle() && g_ram[0x0F02] == 0x24 && g_ram[0x0F03] == 0x02; }
+static int magic_list(void) { return !in_battle() && g_ram[0x0F02] == 0x22 && g_ram[0x0F03] == 0x06; }
+static int equip_list(void) { return !in_battle() && g_ram[0x0F02] == 0x20 && g_ram[0x0F03] == 0x04 && g_ram[0x0F0E] == 0x03; }
+static int status_sheet(void) { return !in_battle() && g_ram[0x0F02] == 0x18 && g_ram[0x0F03] == 0x04; }
 static int battle_bar(void) { return in_battle() && g_ram[0x0F01] == 0x08; }
 static int battle_items(void) { return in_battle() && g_ram[0x0F01] == 0x18; }
 static int battle_actions(void) { return in_battle() && g_ram[0x0F01] == 0x0C && g_ram[0x0F0C] == 0x04; }   /* after Fight */
@@ -77,6 +89,12 @@ static const BofMouseScreen kScreens[] = {
     { "item list",    item_list,    0x0F0F, 0x0F10, 0x0F12, 3,   9,   1,  1,    0,     16, 72, 72, 16, 72, 16 },
     { "shop bar",     shop_bar,     0x0F04, 0,      0,      5,   1,   1,  1,    0,     20, 17, 24,  0, 24, 28 },
     { "shop list",    shop_list,    0,      0x0F10, 0,      1,   8,   1,  0,    0,     16, 72,  0, 16, 112, 16 },
+    { "party pick",   party_pick,   0,      0x0F23, 0,      1,   4,   1,  0,    1,      0, 64,  0, 40, 128, 40 },
+    { "swap pick",    swap_pick,    0x0F22, 0x0F23, 0,      2,   4,   1,  0,    0,      0, 64, 128, 40, 128, 40 },
+    { "order",        order_pick,   0x0F04, 0,      0,      4,   1,   1,  0,    0,     24, 150, 48,  0, 48, 40 },
+    { "magic list",   magic_list,   0x0F0F, 0x0F10, 0x0F12, 3,   6,   1,  1,    0,     16, 72, 72, 16, 72, 16 },
+    { "status sheet", status_sheet, 0,      0,      0,      1,   1,   1,  0,    0,      0,  0,  0,  0, 256, 224 },
+    { "equip list",   equip_list,   0x0F0F, 0x0F10, 0x0F12, 3,   4,   1,  1,    0,     16, 128, 72, 16, 72, 16 },
     { "battle bar",   battle_bar,   0x0F04, 0,      0,      6,   1,   1,  1,    0,     84, 161, 24, 0, 24, 28 },
     { "battle items", battle_items, 0x0F0B, 0x0F0C, 0x0F0E, 3,   3,   3,  1,    0,     16, 160, 72, 16, 72, 16 },
     { "battle acts",  battle_actions, 0x0F05, 0,    0,      4,   1,   1,  1,    0,     132, 169, 24, 0, 24, 28 },

@@ -1,0 +1,14 @@
+# Order ($0F02 = $24, $0F03 = 2): the four names, cursor $0F04.
+wait 20
+press y 8
+until 0F02 == 12 300
+until 0F02 == 24 400
+until 0F04 == 03 400
+wait 12
+dump o3
+until 0F04 == 01 400
+wait 12
+dump o1
+until 0F02 == 12 400
+dump back
+quit

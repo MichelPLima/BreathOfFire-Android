@@ -12,7 +12,13 @@ STATES="${BOF_STATES:-$HERE/build/diagnostics}"
 ROM="${BOF_ROM:?BOF_ROM = your own Breath of Fire (USA) ROM}"
 towin() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else echo "$1"; fi; }
 mkdir -p "$OUT/data"; OUT="$(cd "$OUT" && pwd)"
-STATE="$STATES/$(tr -d '\r\n' < "$C.state")"
+STATE="$(tr -d '\r\n' < "$C.state")"
+case "$STATE" in
+  party:*)   # a full party made by tools/test/party_state.sh <chapter>, kept in $STATES/party-<chapter>
+    CH="${STATE#party:}"; STATE="$STATES/party-$CH/data/saves/save1.sav"
+    [ -f "$STATE" ] || "$HERE/tools/test/party_state.sh" "$ROM" "$STATES/party-$CH" "$CH" >/dev/null ;;
+  *) STATE="$STATES/$STATE" ;;
+esac
 MOUSE="$C.mouse"; [ -f "$MOUSE" ] || MOUSE=/dev/null
 grep -v '^#' "$C.host" > "$OUT/host.txt"
 SNESRECOMP_DUMP_DIR="$(towin "$OUT")" BOF_ENCOUNTERS=off BOF_MOUSE_LOG=1 BOF_MOUSE_SCRIPT="$(towin "$MOUSE")" \

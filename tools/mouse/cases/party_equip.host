@@ -1,0 +1,19 @@
+# Party pick ($0F03 = 2, row $0F23) from Equip ($0F02 = $20), then the equip bag ($0F02 = $20, $0F03 = 4, $0F0E = 3:
+# column $0F0F, row $0F10, top item $0F12, 4 rows).
+wait 20
+press y 8
+until 0F02 == 12 300
+until 0F02 == 20 400
+until 0F23 == 02 400
+wait 12
+dump pick2
+until 0F23 == 03 400
+until 0F03 == 04 400
+until 0F0E == 03 400
+until 0F0F == 02 400
+until 0F10 == 03 400
+wait 12
+dump equip23
+until 0F03 == 02 400
+dump back
+quit
