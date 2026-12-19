@@ -29,6 +29,7 @@
 #include "game_rtl.h"
 #include "bof_lang.h"
 #include "bof_music.h"
+#include "bof_text.h"
 #include "bof_widescreen.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
@@ -54,6 +55,7 @@ static void BofOnMachineReady(void)
     SnesRa_SetClientName("BreathOfFireRecomp");
     BofLangOnMachineReady();
     BofMusicOnMachineReady();
+    BofTextOnMachineReady();
 }
 
 static const SnesDesktopHostGame kGameHost = {

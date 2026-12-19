@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Companion.Launcher.Core;
@@ -8,14 +8,14 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
-/// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c) and music.txt
-/// (src/bof_music.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
+/// (src/bof_music.c) and text_speed.txt (src/bof_text.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
 {
-    public const string ConfigFile = "config.ini", LanguageFile = "language.txt", MusicFile = "music.txt";
-    public const string RetroAchievementsId = "retroachievements.enabled", LanguageId = "language", OriginalMusicId = "music.original";
+    public const string ConfigFile = "config.ini", LanguageFile = "language.txt", MusicFile = "music.txt", TextSpeedFile = "text_speed.txt";
+    public const string RetroAchievementsId = "retroachievements.enabled", LanguageId = "language", OriginalMusicId = "music.original", TextSpeedId = "text.speed";
 
     private sealed record Field(string Section, string Key, OptionDefinition Option);
 
@@ -58,7 +58,11 @@ public static class NativeConfig
     private static readonly OptionDefinition OriginalMusic = new(OriginalMusicId, "Music", "Use original music", OptionKind.Boolean, OptionValue.From(false),
         "Play the SNES music even when a pack is imported. The pack stays in place. Takes effect the next time the game starts.");
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic);
+    private static readonly OptionDefinition TextSpeed = new(TextSpeedId, "Game", "Text speed", OptionKind.Choice, OptionValue.From("original"),
+        "How fast dialogue prints. Original: the game's own speed (its Message Speed option still applies). Fast: two letters per frame, twice the game's fastest. Instant: a whole page at once. You still press a button to go on. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("original", "Original"), new ChoiceItem("fast", "Fast"), new ChoiceItem("instant", "Instant") });
+
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -74,7 +78,9 @@ public static class NativeConfig
         values[LanguageId] = OptionValue.From(Language.Choices!.Any(choice => choice.Value == language) ? language! : Translations.English);
         var (music, musicRevision) = FirstWord(gameFolder, MusicFile);
         values[OriginalMusicId] = OptionValue.From(music is not null && music.StartsWith("original", StringComparison.Ordinal));
-        return (values, configRevision + "+" + languageRevision + "+" + musicRevision);
+        var (speed, speedRevision) = FirstWord(gameFolder, TextSpeedFile);
+        values[TextSpeedId] = OptionValue.From(TextSpeed.Choices!.Any(choice => choice.Value == speed) ? speed! : "original");
+        return (values, configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision);
     }
 
     /// <summary>The file writes for the changed values. Throws when config.ini does not exist yet and one of its keys changed.</summary>
@@ -108,6 +114,7 @@ public static class NativeConfig
         }
         if (Changed(LanguageId)) edits.Add(TextEdit(gameFolder, LanguageFile, after[LanguageId].GetString()!));
         if (Changed(OriginalMusicId)) edits.Add(TextEdit(gameFolder, MusicFile, after[OriginalMusicId].GetBoolean() ? "original" : "pack"));
+        if (Changed(TextSpeedId)) edits.Add(TextEdit(gameFolder, TextSpeedFile, after[TextSpeedId].GetString()!));
         return edits;
     }
 

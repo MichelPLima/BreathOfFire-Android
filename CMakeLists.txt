@@ -44,6 +44,7 @@ add_executable(BreathOfFireSNESRecomp
     src/gen_stubs.c
     src/bof_lang.c
     src/bof_music.c
+    src/bof_text.c
     src/bof_playtest.c
     src/bof_widescreen.c
 )
