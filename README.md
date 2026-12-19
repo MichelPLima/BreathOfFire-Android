@@ -3,9 +3,9 @@
 A native recompilation of **Breath of Fire** (USA), built on
 [snesrecomp](https://github.com/RetroPortingToolKit/snesrecomp).
 
-_Add a short description here._
-
-
+The game runs natively on your PC from your own ROM, with options the
+original never had. Settings live in the Breath of Fire Companion Launcher
+(`launcher/`) and in the in-game settings menu.
 
 > **You must legally own a copy of the game.** No ROM data is distributed with
 > this project, in the repository or in any release. The recompiled C is
@@ -13,10 +13,21 @@ _Add a short description here._
 
 ## Status
 
-Scaffolded on 2026-12-15 — **not yet a working port.** The layout, build,
-regeneration pipeline, CI, and packaging are wired up; the game does not run
-until the host work in `src/game_rtl.c` is done. See
-[Porting from here](#porting-from-here).
+Playable start to finish is the goal; the opening hours are tested
+headlessly on every change. Options so far:
+
+- **Widescreen, 16:9 up to 32:9.** Towns, dungeons and the world map are
+  widened from the game's own map data, and objects past the old screen edge
+  are kept alive so nothing pops in. Battles keep their original 256-pixel
+  battle ground (the game has no art past its edges) with a soft blur of it
+  in the side areas; menus and screen transitions stay 4:3.
+- **Text speed:** Original, Fast (two letters a frame) or Instant.
+- **Hold to run:** hold B to walk at twice the speed (off by default).
+- Languages, music packs and RetroAchievements: see
+  [docs/LANGUAGES.md](docs/LANGUAGES.md), [docs/MUSIC.md](docs/MUSIC.md) and
+  [docs/RETROACHIEVEMENTS.md](docs/RETROACHIEVEMENTS.md).
+
+Test tools for the widescreen work are in [tools/widescreen](tools/widescreen).
 
 ## ROM identity
 
@@ -77,7 +88,7 @@ than mis-executing ten frames in.
 | `src/` | Host code you own: `main.c`, `game_rtl.c` |
 | `src/gen/` | Generated C. Never committed — regenerate locally |
 | `snesrecomp/` | Framework submodule (owns `lib/recomp-net`, `lib/retcomm-rbengine`) |
-| `tools/` | `regen.sh` — the ROM → C pipeline |
+| `tools/` | `regen.sh` — the ROM → C pipeline; `widescreen/`, `playtest/`, `route/` — headless test tools |
 | `scripts/` | `package_release.sh` — player-facing zip |
 | `framework_pins.txt` | Exact framework commits this project was scaffolded against |
 
