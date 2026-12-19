@@ -48,12 +48,9 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_run.c
     src/bof_teleport.c
     src/bof_assist.c
-<<<<<<< HEAD
     src/bof_rando.c
     src/bof_rando_gen.c
-=======
     src/bof_gamedata.c
->>>>>>> m13-gamedata
     src/bof_playtest.c
     src/bof_widescreen.c
     src/bof_stats.c
