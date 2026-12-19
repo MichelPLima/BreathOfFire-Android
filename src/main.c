@@ -59,6 +59,7 @@ static void BofOnMachineReady(void)
     BofMusicOnMachineReady();
     BofTextOnMachineReady();
     BofRunOnMachineReady();
+    BofWideOnMachineReady();
     BofTeleportOnMachineReady();
 }
 

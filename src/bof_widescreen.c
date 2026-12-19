@@ -58,6 +58,7 @@
 #include "mod_hook.h"
 #include "display_aspect.h"
 #include "blur_borders.h"
+#include "snes_settings_menu.h"
 
 extern int snes_frame_counter;
 
@@ -587,7 +588,7 @@ static void FieldPolicy(const Ppu *ppu)
  * below it the game draws its menus on black across the whole width, as on
  * the console. A battle line shows BG1 on the main screen scrolled to the
  * battle screen ($300,$300 on the 64x32 map); the menu lines below turn BG1
- * off with a mid-frame write. BOF_WS_BATTLE_BLUR=0 leaves them black. */
+ * off with a mid-frame write. The BATTLE SIDES option (below) can leave them black. */
 static uint8_t s_battle_line[224];
 
 static int BattleLine(const struct Ppu *ppu)
@@ -597,10 +598,53 @@ static int BattleLine(const struct Ppu *ppu)
            (ppu->screenEnabled[0] & 1) && h >= 0x2F0 && h <= 0x310 && v >= 0x2F0 && v <= 0x310;
 }
 
+/* The choice is kept in battle_sides.txt beside the executable ("blur" or
+ * "black") and applies at once; BOF_WS_BATTLE_BLUR=0/1 overrides it for tests. */
+static int s_battle_blur = 1;
+static const char *const kSideNames[2] = { "black", "blur" };
+static const char *const kSideChoices[2] = { "BLACK", "BLUR" };
+
+static int SidesGet(void *ud) { (void)ud; return s_battle_blur; }
+static void SidesSet(void *ud, int value)
+{
+    (void)ud;
+    if (value < 0 || value > 1) return;
+    s_battle_blur = value;
+    char path[1100];
+    if (!snesrecomp_exe_dir_path("battle_sides.txt", path, sizeof path)) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "[ws] cannot write %s\n", path); return; }
+    fprintf(f, "%s\n", kSideNames[value]);
+    fclose(f);
+}
+
+void BofWideOnMachineReady(void)
+{
+    char path[1100], word[32] = "";
+    if (snesrecomp_exe_dir_path("battle_sides.txt", path, sizeof path)) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            if (fscanf(f, "%31s", word) == 1) s_battle_blur = strcmp(word, "black") != 0;
+            fclose(f);
+        }
+    }
+    const char *e = getenv("BOF_WS_BATTLE_BLUR");
+    if (e && *e) s_battle_blur = atoi(e) != 0;
+    SnesSettingItem it;
+    memset(&it, 0, sizeof it);
+    it.kind = kSnesSetting_Choice;
+    it.label = "BATTLE SIDES";
+    it.choices = kSideChoices;
+    it.count = 2;
+    it.get = SidesGet;
+    it.set = SidesSet;
+    it.help = "Widescreen battles: the game draws its battle ground only 256 pixels wide. Blur fills the sides with a soft blur of it; Black leaves them black.";
+    snes_settings_menu_add(&it);
+}
+
 static void BattleSides(void)
 {
-    static int on = -1;
-    if (on < 0) on = !getenv("BOF_WS_BATTLE_BLUR") || atoi(getenv("BOF_WS_BATTLE_BLUR")) != 0;
+    const int on = s_battle_blur;
     const int budget = g_ppu->extraLeftRight;
     int first = -1, last = -1, n = 0;
     for (int y = 0; y < 224; y++)

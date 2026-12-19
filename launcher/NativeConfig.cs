@@ -9,13 +9,13 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c), text_speed.txt (src/bof_text.c) and run.txt (src/bof_run.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c) and battle_sides.txt (src/bof_widescreen.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
 {
-    public const string ConfigFile = "config.ini", LanguageFile = "language.txt", MusicFile = "music.txt", TextSpeedFile = "text_speed.txt", RunFile = "run.txt";
-    public const string RetroAchievementsId = "retroachievements.enabled", LanguageId = "language", OriginalMusicId = "music.original", TextSpeedId = "text.speed", RunId = "run.mode";
+    public const string ConfigFile = "config.ini", LanguageFile = "language.txt", MusicFile = "music.txt", TextSpeedFile = "text_speed.txt", RunFile = "run.txt", BattleSidesFile = "battle_sides.txt";
+    public const string RetroAchievementsId = "retroachievements.enabled", LanguageId = "language", OriginalMusicId = "music.original", TextSpeedId = "text.speed", RunId = "run.mode", BattleSidesId = "widescreen.battle_sides";
 
     private sealed record Field(string Section, string Key, OptionDefinition Option);
 
@@ -66,7 +66,11 @@ public static class NativeConfig
         "Hold B while walking to move at twice the speed, like the GBA version. It uses the game's own double-speed walk, so the map stays aligned, and events keep their own pace. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("hold_b", "Hold B") });
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run);
+    private static readonly OptionDefinition BattleSides = new(BattleSidesId, "Display", "Widescreen battle sides", OptionKind.Choice, OptionValue.From("blur"),
+        "In widescreen the game draws its battle ground only 256 pixels wide. Blur fills the sides with a soft blur of it, like other widescreen ports; Black leaves them black. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("blur", "Blur"), new ChoiceItem("black", "Black") });
+
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -86,7 +90,9 @@ public static class NativeConfig
         values[TextSpeedId] = OptionValue.From(TextSpeed.Choices!.Any(choice => choice.Value == speed) ? speed! : "original");
         var (run, runRevision) = FirstWord(gameFolder, RunFile);
         values[RunId] = OptionValue.From(Run.Choices!.Any(choice => choice.Value == run) ? run! : "off");
-        return (values, configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision + "+" + runRevision);
+        var (sides, sidesRevision) = FirstWord(gameFolder, BattleSidesFile);
+        values[BattleSidesId] = OptionValue.From(sides == "black" ? "black" : "blur");
+        return (values, configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision + "+" + runRevision + "+" + sidesRevision);
     }
 
     /// <summary>The file writes for the changed values. Throws when config.ini does not exist yet and one of its keys changed.</summary>
@@ -122,6 +128,7 @@ public static class NativeConfig
         if (Changed(OriginalMusicId)) edits.Add(TextEdit(gameFolder, MusicFile, after[OriginalMusicId].GetBoolean() ? "original" : "pack"));
         if (Changed(TextSpeedId)) edits.Add(TextEdit(gameFolder, TextSpeedFile, after[TextSpeedId].GetString()!));
         if (Changed(RunId)) edits.Add(TextEdit(gameFolder, RunFile, after[RunId].GetString()!));
+        if (Changed(BattleSidesId)) edits.Add(TextEdit(gameFolder, BattleSidesFile, after[BattleSidesId].GetString()!));
         return edits;
     }
 

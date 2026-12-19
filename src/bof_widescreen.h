@@ -8,5 +8,6 @@ void BofWidePrepareFrame(int drawable_w, int drawable_h, int *frame_w, int *fram
 const struct SnesWidescreenMod *BofWideMod(void);
 void BofWideAfterConfig(void);
 void BofWideDrawPpuFrame(void);
+void BofWideOnMachineReady(void);   /* battle sides option */
 
 #endif
