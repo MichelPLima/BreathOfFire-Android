@@ -33,6 +33,7 @@
 #include "bof_run.h"
 #include "bof_assist.h"
 #include "bof_teleport.h"
+#include "bof_gamedata.h"
 #include "bof_widescreen.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
@@ -63,6 +64,7 @@ static void BofOnMachineReady(void)
     BofWideOnMachineReady();
     BofAssistOnMachineReady();
     BofTeleportOnMachineReady();
+    BofGameDataOnMachineReady();
 }
 
 static const SnesDesktopHostGame kGameHost = {
