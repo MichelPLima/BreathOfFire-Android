@@ -48,6 +48,8 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_run.c
     src/bof_teleport.c
     src/bof_assist.c
+    src/bof_rando.c
+    src/bof_rando_gen.c
     src/bof_playtest.c
     src/bof_widescreen.c
 )
@@ -150,3 +152,8 @@ snesrecomp_target_rom_cache(BreathOfFireSNESRecomp)
 
 # Netplay is not built into this target.
 # No multitap: two seats, one controller per port.
+
+# Randomizer generator self-test (tools/rando/check.c): bof_rando_check <rom.sfc> [seeds]. Same generator source as
+# the game; reads the player's ROM and changes nothing.
+add_executable(bof_rando_check EXCLUDE_FROM_ALL tools/rando/check.c src/bof_rando_gen.c)
+target_include_directories(bof_rando_check PRIVATE src)

@@ -9,7 +9,7 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c) and battle_sides.txt (src/bof_widescreen.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
@@ -130,6 +130,34 @@ public static class NativeConfig
             Choices: Multipliers("1", "2", "4", "8", "16")), "gold.txt"),
     };
 
+    // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
+
+    public const string RandomizerFile = "randomizer.ini";
+    private const string RandoSection = "Randomizer";
+    private static readonly ChoiceItem[] OnOffItems = { new("on", "On"), new("off", "Off") };
+
+    /// <summary>The randomizer's rows, with the key each one has in randomizer.ini.</summary>
+    private static readonly (OptionDefinition Option, string Key)[] Rando =
+    {
+        (new("rando.enabled", "Randomizer", "Randomizer", OptionKind.Choice, OptionValue.From("off"),
+            "On shuffles the items in chests, drawers and hidden spots for a new game. Key items and story items never move, so every seed can be finished. Each seed keeps its own saves, and its spoiler log (spoiler.txt) sits beside them in saves/rando/<hash>. Achievements are off while it is on. Takes effect the next time the game starts.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "Enabled"),
+        (new("rando.seed", "Randomizer", "Seed", OptionKind.Text, OptionValue.From(""),
+            "Any text. The same seed with the same options gives the same game on every computer, so you can race a friend. Left empty, the game picks one and writes it here."), "Seed"),
+        (new("rando.new_seed", "Randomizer", "Next start", OptionKind.Choice, OptionValue.From("keep"),
+            "New random seed: the game picks a fresh seed when it next starts, writes it in Seed above and goes back to Use this seed.",
+            Choices: new[] { new ChoiceItem("keep", "Use this seed"), new ChoiceItem("new", "New random seed") }), "NewSeed"),
+        (new("rando.preset", "Randomizer", "Preset", OptionKind.Choice, OptionValue.From("standard"),
+            "Standard: chests, drawers, trapped chests and hidden spots. Chests only: no hidden spots. Everything: also the four fishing spots that hold Dragon gear. Custom: the three rows below.",
+            Choices: new[] { new ChoiceItem("standard", "Standard"), new ChoiceItem("chests", "Chests only"), new ChoiceItem("everything", "Everything"), new ChoiceItem("custom", "Custom") }), "Preset"),
+        (new("rando.hidden", "Randomizer", "Hidden spots (Custom)", OptionKind.Choice, OptionValue.From("on"),
+            "With the Custom preset: shuffle the items you find by searching walls, bookshelves and the ground.", Choices: OnOffItems), "Hidden"),
+        (new("rando.fishing", "Randomizer", "Fishing spots (Custom)", OptionKind.Choice, OptionValue.From("off"),
+            "With the Custom preset: shuffle the Dragon gear from the four secret fishing spots. A fishing spot never gets a gold bag.", Choices: OnOffItems), "Fishing"),
+        (new("rando.traps", "Randomizer", "Trapped chests (Custom)", OptionKind.Choice, OptionValue.From("on"),
+            "With the Custom preset: shuffle trapped chests too. The trap still springs, then the chest gives its new item.", Choices: OnOffItems), "Traps"),
+    };
+
     // ---------------------------------------------------------------- keys kept in lists and in keybinds.ini
 
     public const string KeybindsFile = "keybinds.ini";
@@ -162,7 +190,7 @@ public static class NativeConfig
 
     private static IEnumerable<OptionDefinition> KeyOptions => LoadSlots.Concat(SaveSlots).Concat(PadKeyOptions);
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Concat(KeyOptions);
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Concat(Rando.Select(r => r.Option)).Concat(KeyOptions);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -198,6 +226,15 @@ public static class NativeConfig
             values[assist.Option.Id] = OptionValue.From(assist.Option.Choices!.Any(choice => choice.Value == word) ? word! : assist.Option.DefaultValue.GetString()!);
             revision += "+" + wordRevision;
         }
+        var (rando, randoRevision) = new NativeFileStore(Path.Combine(gameFolder, RandomizerFile)).ReadIni();
+        foreach (var (option, key) in Rando)
+        {
+            var raw = rando?.Get(RandoSection, key)?.Trim();
+            values[option.Id] = option.Kind == OptionKind.Text
+                ? OptionValue.From(raw ?? "")
+                : OptionValue.From(raw is not null && option.Choices!.FirstOrDefault(c => c.Value.Equals(raw, StringComparison.OrdinalIgnoreCase)) is { } c ? c.Value : option.DefaultValue.GetString()!);
+        }
+        revision += "+" + randoRevision;
         return (values, revision);
     }
 
@@ -255,7 +292,24 @@ public static class NativeConfig
         if (Changed(BattleSidesId)) edits.Add(TextEdit(gameFolder, BattleSidesFile, after[BattleSidesId].GetString()!));
         foreach (var assist in Assists)
             if (Changed(assist.Option.Id)) edits.Add(TextEdit(gameFolder, assist.File, after[assist.Option.Id].GetString()!));
+        if (Rando.Any(r => Changed(r.Option.Id)))
+        {
+            var store = new NativeFileStore(Path.Combine(gameFolder, RandomizerFile));
+            var (bytes, revision) = store.Read();
+            var document = IniDocument.FromBytes(bytes ?? Encoding.UTF8.GetBytes("# The randomizer's settings (Breath of Fire Companion writes this file)\n[" + RandoSection + "]\n"));
+            foreach (var (option, key) in Rando)
+                if (bytes is null || Changed(option.Id))
+                    document.Set(RandoSection, key, SeedText(after[option.Id].GetString()!));
+            edits.Add(new(store.FilePath, bytes, revision, document.ToBytes()));
+        }
         return edits;
+    }
+
+    /// <summary>A seed as the game reads it: one line of printable ASCII, at most 64 characters, trimmed.</summary>
+    public static string SeedText(string text)
+    {
+        var kept = new string(text.Where(ch => ch >= ' ' && ch < (char)0x7F).ToArray()).Trim();
+        return kept.Length > 64 ? kept[..64].TrimEnd() : kept;
     }
 
     /// <summary>The game's own first-run config.ini, shipped beside it as config.default.ini; null when absent.</summary>

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Companion.Launcher.Core;
@@ -50,6 +50,31 @@ try
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
     File.WriteAllText(Path.Combine(game, "language.txt"), "de\n");
     Check(adapter.ReadSettings(profile).Values[NativeConfig.LanguageId].GetString() == "en", "an unknown code shows English, as the game plays");
+
+    // ---- randomizer: randomizer.ini [Randomizer], free-text seed, presets; other lines kept
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["rando.enabled"].GetString() == "off" && snapshot.Values["rando.seed"].GetString() == "" && snapshot.Values["rando.preset"].GetString() == "standard", "randomizer off by default");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["rando.enabled"] = OptionValue.From("on");
+    values["rando.seed"] = OptionValue.From("  Race night #3\t ");
+    values["rando.preset"] = OptionValue.From("custom");
+    values["rando.fishing"] = OptionValue.From("on");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    var randoIni = File.ReadAllText(Path.Combine(game, NativeConfig.RandomizerFile));
+    Check(randoIni.Contains("[Randomizer]") && randoIni.Contains("Race night #3") && !randoIni.Contains("\t"), "randomizer.ini written with the seed as the game reads it");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["rando.enabled"].GetString() == "on" && snapshot.Values["rando.seed"].GetString() == "Race night #3"
+        && snapshot.Values["rando.preset"].GetString() == "custom" && snapshot.Values["rando.fishing"].GetString() == "on" && snapshot.Values["rando.traps"].GetString() == "on", "randomizer read back");
+    // The game writes a new random seed back (Seed= and NewSeed=keep); the launcher shows it and keeps other lines.
+    File.WriteAllText(Path.Combine(game, NativeConfig.RandomizerFile), "# mine\n[Randomizer]\nEnabled=on\nSeed=QX7K2M9PAB\nNewSeed=keep\nPreset=everything\n");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["rando.seed"].GetString() == "QX7K2M9PAB" && snapshot.Values["rando.new_seed"].GetString() == "keep" && snapshot.Values["rando.preset"].GetString() == "everything", "a seed the game picked is shown");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["rando.new_seed"] = OptionValue.From("new");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    randoIni = File.ReadAllText(Path.Combine(game, NativeConfig.RandomizerFile));
+    Check(randoIni.Contains("# mine") && randoIni.Contains("QX7K2M9PAB") && System.Text.RegularExpressions.Regex.IsMatch(randoIni, @"NewSeed\s*=\s*new"), "new random seed requested, other lines kept");
+    Check(NativeConfig.SeedText(new string('a', 80)).Length == 64, "seed capped at 64 characters, as the game");
 
     // ---- keys: hotkeys, save-state slots and the keyboard pad, all by press-a-key rows
     snapshot = adapter.ReadSettings(profile);

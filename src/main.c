@@ -33,6 +33,7 @@
 #include "bof_run.h"
 #include "bof_assist.h"
 #include "bof_teleport.h"
+#include "bof_rando.h"
 #include "bof_widescreen.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
@@ -57,6 +58,7 @@ static void BofOnMachineReady(void)
     /* RetroAchievements' User-Agent product token (letters only; the window title has a space). */
     SnesRa_SetClientName("BreathOfFireRecomp");
     BofLangOnMachineReady();
+    BofRandoOnMachineReady();   /* after the language: its seed folder sits under the language's */
     BofMusicOnMachineReady();
     BofTextOnMachineReady();
     BofRunOnMachineReady();
