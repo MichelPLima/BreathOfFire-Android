@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Version>$([System.IO.File]::ReadAllText($(MSBuildProjectDirectory)/../VERSION).Trim())</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
@@ -15,13 +16,13 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Companion.Launcher.Core" Version="[0.8.2]" />
-    <PackageReference Include="Companion.Launcher.Windows" Version="[0.8.2]" />
-    <PackageReference Include="Companion.Launcher.Input" Version="[0.8.2]" />
-    <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.8.2]" />
-    <PackageReference Include="Companion.Launcher.Music" Version="[0.8.2]" />
-    <PackageReference Include="Companion.Launcher.Languages" Version="[0.8.2]" />
-    <PackageReference Include="Companion.Launcher.Updates" Version="[0.8.2]" />
+    <PackageReference Include="Companion.Launcher.Core" Version="[0.10.0]" />
+    <PackageReference Include="Companion.Launcher.Windows" Version="[0.10.0]" />
+    <PackageReference Include="Companion.Launcher.Input" Version="[0.10.0]" />
+    <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.10.0]" />
+    <PackageReference Include="Companion.Launcher.Music" Version="[0.10.0]" />
+    <PackageReference Include="Companion.Launcher.Languages" Version="[0.10.0]" />
+    <PackageReference Include="Companion.Launcher.Updates" Version="[0.10.0]" />
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="tests/**" />

@@ -84,9 +84,9 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
     {
         var options = new List<OptionDefinition>
         {
-            new(FolderId, "Game", "Game folder", OptionKind.Text, OptionValue.From(folder),
+            OptionDefinition.FolderPath(FolderId, "Game", "Game folder", folder,
                 "The folder holding " + GameProcess.ExeName + " (the one with this Companion in it). Already set: you normally never change this. Its config.ini, music, languages and saves are the ones changed here."),
-            new(RomId, "Game", "Your ROM", OptionKind.Text, OptionValue.From(DefaultRom(folder)),
+            OptionDefinition.FilePath(RomId, "Game", "Your ROM", DefaultRom(folder), PathPicker.File("SNES ROMs", "sfc", "smc"),
                 "The full path to your own Breath of Fire (USA) ROM. It is checked, never copied or changed. Translations are added on the Language page, not by patching this file."),
         };
         options.AddRange(NativeConfig.Options);
@@ -221,9 +221,9 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
     public override Readiness CheckReady(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
     {
         var folder = values.TryGetValue(FolderId, out var f) ? f.GetString() ?? "" : "";
-        if (!HoldsGame(folder)) return new(false, $"Set the Game folder on the Game page to the folder holding {GameProcess.ExeName}, then Apply.");
+        if (!HoldsGame(folder)) return new(false, $"Choose the folder holding {GameProcess.ExeName} to begin.") { Choose = new[] { FolderId, RomId } };
         var rom = RomCheck.Check(values.TryGetValue(RomId, out var r) ? r.GetString() ?? "" : "");
-        if (rom.Kind != RomCheck.Kind.Usa) return new(false, rom.Message);
+        if (rom.Kind != RomCheck.Kind.Usa) return new(false, rom.Message) { Choose = new[] { RomId } };
         var summary = new StringBuilder(rom.Message);
         var language = values.TryGetValue(NativeConfig.LanguageId, out var l) ? l.GetString() ?? Translations.English : Translations.English;
         if (language != Translations.English && !Translations.Installed(Path.Combine(folder, LanguagesFolder), r.GetString()).ContainsKey(language))
@@ -241,7 +241,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
         return new(Path.Combine(folder, GameProcess.ExeName), folder, new[] { "--no-launcher", "--rom", values[RomId].GetString()! });
     }
 
-    /// <summary>The game folder in the saved launcher settings (Apply has to happen before a new one is used).</summary>
+    /// <summary>The game folder in the saved launcher settings (a new one is used once it is saved).</summary>
     public string CurrentFolder(ProfileDescriptor profile)
     {
         try { return Text(base.ReadSettings(profile).Values, FolderId) ?? StartupFolder; }
