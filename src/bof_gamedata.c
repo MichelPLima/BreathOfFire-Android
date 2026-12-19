@@ -1,14 +1,10 @@
-/* Inventory options and switchable bug fixes (M12/M13). All default to the original game; docs/BUGFIXES.md
+/* Inventory option and switchable game-data fixes (M12/M13). All default to the original game; docs/BUGFIXES.md
  * describes each fix for players.
  *
  * Full bag from the start: $80:DBD4 answers "last bag slot" for every caller (field menus, shops, chests,
  * storage, the battle item menu): $3E (64 slots) once event flag 0 is set when Ox joins, else $2F (48).
  * The hook at $80:DBDA sends the routine to its own LDA #$3E; RTL, so the flags come from that load. The
  * save always holds 64 slots, so nothing about the save format changes.
- *
- * Storage slot 127: the storage keeper's empty-slot search ($87:F24F) loads Y = $7E and loops DEY/BNE, so
- * it checks slots 0-125 and never puts a new item in slot 126, although the merge search ($87:F203,
- * DEY/BPL) and the list use all 127. The hook sets Y = $7F after the load.
  *
  * Nina's EXP curve: her row of the EXP table ($8B:C000 + 2*$126, 3 bytes per level) climbs 7,000-12,000
  * a level up to Lv 46 and then needs 513,000 more for Lv 47. The smooth curve keeps her own values up to
@@ -18,11 +14,19 @@
  * EXP itself is never rewritten, so a save is unaffected; Nina simply levels when she reaches the new
  * threshold.
  *
+ * Damage overflow: the physical damage step multiplies the attacker's ATK by 100 into 32 bits ($84:DCA2,
+ * product at $0004-$0007), then overwrites the high word with the target's DEF ($84:DCBA) and divides only the
+ * low 16 bits ($84:DE78). An ATK of 656 or more wraps, so the hit is far weaker than it should be. The recalc
+ * caps ATK at 511 and ATK-Up adds at most 50 once a battle ($84:D0CF/D0D6), but turning into a zombie in
+ * battle doubles ATK with no cap ($84:D4D5), so any fighter with 328+ ATK reaches it. The fix, at the divide
+ * call ($84:DCC0), saturates the dividend at 65,535 when the true product is larger: the hit is computed as if
+ * ATK were 655 instead of wrapping.
+ *
  * Test only (never armed unless set): BOF_DEBUG_START=0..7 takes the game's own chapter-start branch at
  * $80:F720 when a new game begins by setting the marks it tests ($0121 = $90, $0122 = 16n): 4 = seven members at Lv 24,
- * 5 = all eight at Lv 29, 7 = all eight at Lv 99, with their gear and story flags.
+ * 5 = all eight at Lv 29, with their gear and story flags (7, all eight at Lv 99, returns to the file menu).
  *
- * mod_hooks in recomp/bank80.cfg, bank03.cfg, bank04.cfg and bank07.cfg. */
+ * mod_hooks in recomp/bank80.cfg, bank03.cfg and bank04.cfg. */
 #include "bof_gamedata.h"
 
 #include <stdio.h>
@@ -36,8 +40,7 @@
 #include "snes/snes.h"
 
 enum {
-    kBagHook = 0x80DBDAu, kBagTarget = 0x80DBDEu,
-    kStoreHook = 0x87F252u,
+    kBagHook = 0x80DBDAu, kBagTarget = 0x80DBDEu, kDamageHook = 0x84DCC0u,
     kStartHook = 0x80F720u,
 };
 static const uint32 kExpSites[] = { 0x83998Cu, 0x83D1E1u, 0x83D1EEu, 0x83D1FCu, 0x83D20Au, 0x84DEFAu, 0x84DF02u };
@@ -53,17 +56,17 @@ static const char *const kOffOnText[] = { "OFF", "ON" };
 static const char *const kCurveNames[] = { "original", "smooth" };
 static const char *const kCurveText[] = { "ORIGINAL", "SMOOTH" };
 
-enum { kFullBag, kStoreFix, kNinaExp, kOptions };
+enum { kFullBag, kNinaExp, kDamageFix, kOptions };
 static Option s_opt[kOptions] = {
     { "full_bag.txt", "BOF_FULL_BAG", "FULL BAG",
       "On: the bag holds 64 items from the start instead of 48 until Ox joins. Saves stay compatible.",
       kOffOn, kOffOnText, 2, 0 },
-    { "fix_storage_slot.txt", "BOF_FIX_STORAGE_SLOT", "FIX: STORAGE SLOT 127",
-      "Bug fix. The storage keeper never fills the last of its 127 slots. On: all 127 can be used.",
-      kOffOn, kOffOnText, 2, 0 },
     { "nina_exp.txt", "BOF_NINA_EXP", "NINA EXP CURVE",
       "Design choice, not a recovered original. Smooth spreads the huge Lv 46 to 47 jump over Lv 22-46.",
       kCurveNames, kCurveText, 2, 0 },
+    { "fix_damage_overflow.txt", "BOF_FIX_DAMAGE_OVERFLOW", "FIX: HIGH ATK DAMAGE",
+      "Bug fix. A fighter with 656+ ATK (a zombie doubles it) hits far too weakly as the sum wraps. On: no wrap.",
+      kOffOn, kOffOnText, 2, 0 },
 };
 
 /* ---- Nina's smooth row -------------------------------------------------------------------------------- */
@@ -122,7 +125,7 @@ uint32 BofNinaExp(CpuState *cpu, uint32 pc24)
     return pc24 + 4;   /* past the LDA long,X */
 }
 
-/* ---- Bag and storage ------------------------------------------------------------------------------------ */
+/* ---- Bag ------------------------------------------------------------------------------------ */
 
 uint32 BofFullBag(CpuState *cpu, uint32 pc24)
 {
@@ -131,10 +134,15 @@ uint32 BofFullBag(CpuState *cpu, uint32 pc24)
     return (pc24 & 0xFF0000u) | (kBagTarget & 0xFFFFu);   /* LDA #$3E; RTL */
 }
 
-uint32 BofStorageSlots(CpuState *cpu, uint32 pc24)
+/* ---- Damage overflow ------------------------------------------------------------------------------------ */
+
+uint32 BofDamageDivide(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (s_opt[kStoreFix].value == 1) cpu->Y = 0x7F;
+    if (s_opt[kDamageFix].value != 1) return 0;
+    const uint8 *atk = cpu->ram + (uint16)(cpu->D + 0x5D);   /* attacker's block is the direct page */
+    const uint32 product = (uint32)(atk[0] | atk[1] << 8) * 100u;
+    if (product > 0xFFFFu) { cpu->ram[4] = 0xFF; cpu->ram[5] = 0xFF; }
     return 0;
 }
 
@@ -202,7 +210,7 @@ void BofGameDataOnMachineReady(void)
     for (int i = 0; i < kOptions; i++) load(&s_opt[i]);
     s_row_ok = -1;
     arm(kBagHook);
-    arm(kStoreHook);
+    arm(kDamageHook);
     for (size_t i = 0; i < sizeof kExpSites / sizeof kExpSites[0]; i++) arm(kExpSites[i]);
     const char *c = getenv("BOF_DEBUG_START");
     if (c && *c >= '0' && *c <= '9' && !c[1]) { s_chapter = *c - '0'; arm(kStartHook); }

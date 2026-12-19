@@ -128,6 +128,15 @@ public static class NativeConfig
         new(new("battle.gold", "Battles", "Gold multiplier", OptionKind.Choice, OptionValue.From("1"),
             "Multiplies the gold from every battle. The game still caps one battle at 9999. Also in the in-game settings; applies at once.",
             Choices: Multipliers("1", "2", "4", "8", "16")), "gold.txt"),
+        new(new("items.full_bag", "Game", "Full bag from the start", OptionKind.Choice, OptionValue.From("off"),
+            "On: the bag holds 64 items from the start. The original allows 48 until Ox joins. Saves stay compatible: a save made with this on and loaded with it off keeps every item, and the extra slots show again once Ox joins. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "full_bag.txt"),
+        new(new("fix.nina_exp", "Bug fixes", "Nina's EXP curve", OptionKind.Choice, OptionValue.From("original"),
+            "A design choice, not a recovered original. Nina needs 513,000 EXP for level 47 after small steps before it. Smooth spreads that over levels 22 to 46, so she levels more slowly in mid-game and hits no wall. Her EXP is never changed, so saves are safe. See BUGFIXES.md. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("original", "Original"), new ChoiceItem("smooth", "Smooth") }), "nina_exp.txt"),
+        new(new("fix.damage_overflow", "Bug fixes", "High ATK damage", OptionKind.Choice, OptionValue.From("off"),
+            "Bug fix. The damage sum keeps only part of ATK x 100, so a fighter with 656 ATK or more (a zombie in battle doubles ATK) hits far too weakly. On: those hits count as 655 ATK instead of wrapping. Nothing changes below 656. See BUGFIXES.md. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "fix_damage_overflow.txt"),
     };
 
     // ---------------------------------------------------------------- keys kept in lists and in keybinds.ini
