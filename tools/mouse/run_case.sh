@@ -21,7 +21,8 @@ case "$STATE" in
 esac
 MOUSE="$C.mouse"; [ -f "$MOUSE" ] || MOUSE=/dev/null
 grep -v '^#' "$C.host" > "$OUT/host.txt"
-SNESRECOMP_DUMP_DIR="$(towin "$OUT")" BOF_ENCOUNTERS=off BOF_MOUSE_LOG=1 BOF_MOUSE_SCRIPT="$(towin "$MOUSE")" \
+ENCOUNTERS=off; [ -f "$C.encounters" ] && ENCOUNTERS="$(tr -d '\r\n' < "$C.encounters")"
+SNESRECOMP_DUMP_DIR="$(towin "$OUT")" BOF_ENCOUNTERS="$ENCOUNTERS" BOF_MOUSE_LOG=1 BOF_MOUSE_SCRIPT="$(towin "$MOUSE")" \
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy timeout 600 "$EXE" --no-launcher --rom "$ROM" \
   --data-dir "$(towin "$OUT/data")" --load-state "$(towin "$STATE")" --unpaced --script "$(towin "$OUT/host.txt")" \
   > "$OUT/run.log" 2>&1 || true

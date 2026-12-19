@@ -79,7 +79,11 @@ static int status_sheet(void) { return !in_battle() && g_ram[0x0F02] == 0x18 && 
 static int battle_bar(void) { return in_battle() && g_ram[0x0F01] == 0x08; }
 static int battle_items(void) { return in_battle() && g_ram[0x0F01] == 0x18; }
 static int battle_actions(void) { return in_battle() && g_ram[0x0F01] == 0x0C && g_ram[0x0F0C] == 0x04; }   /* after Fight */
-static int battle_item_bar(void) { return in_battle() && g_ram[0x0F01] == 0x12; }
+static int battle_item_bar(void) { return in_battle() && g_ram[0x0F01] == 0x12 && g_ram[0x0F0C] == 0x03; }
+/* Target pick after Fight's attack: also $0F01 = $12, but $0F0C = 0 and $0F06 = 6. Cursor $0F0A = the enemy. Enemies
+ * stand where each formation puts them, so there are no cells: the wheel steps the game's own target cursor, left click
+ * takes the target it shows (A), right click backs out (B). */
+static int battle_target(void) { return in_battle() && g_ram[0x0F01] == 0x12 && g_ram[0x0F0C] == 0x00 && g_ram[0x0F06] == 0x06; }
 
 
 static const BofMouseScreen kScreens[] = {
@@ -98,6 +102,7 @@ static const BofMouseScreen kScreens[] = {
     { "battle bar",   battle_bar,   0x0F04, 0,      0,      6,   1,   1,  1,    0,     84, 161, 24, 0, 24, 28 },
     { "battle items", battle_items, 0x0F0B, 0x0F0C, 0x0F0E, 3,   3,   3,  1,    0,     16, 160, 72, 16, 72, 16 },
     { "battle acts",  battle_actions, 0x0F05, 0,    0,      4,   1,   1,  1,    0,     132, 169, 24, 0, 24, 28 },
+    { "battle target", battle_target, 0x0F0A, 0,    0,      16,  1,   1,  0,    0,      0,  0,  0,  0,  0,  0 },
     { "battle ibar",  battle_item_bar, 0x0F07, 0,   0,      3,   1,   1,  1,    0,     140, 177, 24, 0, 24, 28 },
 };
 enum { kScreenCount = (int)(sizeof kScreens / sizeof kScreens[0]) };
@@ -304,6 +309,8 @@ uint32_t BofMouseTitleInputs(uint32_t human)
         s_click_pending = 0;
         if (hit(s, s_cx, s_cy, &c, &r)) {
             s_tc = c; s_tr = top_row(s) + r; s_target = 1; s_refused = 0; s_want_a = 1; s_click_age = 0;
+        } else if (s->w == 0 && s_cx >= 0) {   /* a screen without cells: the click takes what the cursor shows */
+            s_tc = cur_col(s); s_tr = top_row(s) + cur_row(s); s_target = 1; s_refused = 0; s_want_a = 1; s_click_age = 0;
         }
     }
     if (s_want_a && ++s_click_age > kClickLife) { s_want_a = 0; s_target = 0; }

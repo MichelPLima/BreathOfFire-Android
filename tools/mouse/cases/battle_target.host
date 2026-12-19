@@ -1,0 +1,25 @@
+# Battle target pick ($0F01 = $12, $0F0C = 0, $0F06 = 6, enemy $0F0A): walk the world map with encounters on until a
+# battle; click Fight, click the attack icon, wheel through the enemies, click to attack the one shown.
+wait 20
+press left 200
+press right 200
+press left 200
+press right 200
+press up 200
+press down 200
+press left 200
+press right 200
+until 0F01 == 08 2000
+until 0F01 == 0C 600
+until 0F01 == 12 400
+until 0F06 == 06 400
+until 0F0A == 01 400
+wait 12
+dump t1
+until 0F0A == 02 400
+wait 12
+dump t2
+until 0F0A == 01 400
+until 0F01 != 12 400
+dump took
+quit
