@@ -139,8 +139,13 @@ play and it is not tried again until the ROM changes.
   fanfare from a won battle. Songs no door plays (story scenes, later world maps
   and battles) are named from the scenes in the game's code that start them.
 - **The menu.** Driven headlessly (`SNESRECOMP_SETTINGS_SCRIPT`): two songs
-  played, 0 underrun frames. The game's captured audio for 10 s after closing
-  the menu was byte-identical with and without the jukebox, and so were its
-  WRAM, VRAM and sound RAM.
+  played for 49 s, 0 underrun frames. 10 s after the menu closed, the game's
+  WRAM, VRAM, CGRAM and OAM were identical to a run that opened the menu
+  without the jukebox, and so was its sound RAM. Resumed from both end states,
+  the game plays the same music (r = 0.99995), shifted by a few hundredths of a
+  second; a run whose stream only played silence, with no private chip at all,
+  shifts by the same kind of amount, so the shift comes from the host's
+  menu-audio switch, not from the jukebox. (`--capture-wav` runs do not pull
+  host streams in the menu, so they cannot show this.)
 - **The protocol.** `rate 48000` + `play 19` then `quit`; a jingle ending with
   `ended` and exit 0; end of stdin exits 0; a wrong ROM exits 2.
