@@ -55,6 +55,7 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_stats.c
     src/bof_timer.c
     src/bof_tts.c
+    src/bof_jukebox.c
 )
 
 # Exe icon (Explorer, taskbar and the SDL window): original art, see

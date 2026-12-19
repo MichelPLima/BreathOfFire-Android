@@ -38,6 +38,7 @@
 #include "bof_stats.h"
 #include "bof_timer.h"
 #include "bof_tts.h"
+#include "bof_jukebox.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -71,6 +72,7 @@ static void BofOnMachineReady(void)
     BofStatsOnMachineReady();
     BofTimerOnMachineReady();
     BofTtsOnMachineReady();
+    BofJukeboxOnMachineReady();
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
@@ -88,6 +90,13 @@ static void BofOnShutdown(void)
     BofTtsOnShutdown();
 }
 
+/* The stock ROM as read: languages keep a copy to patch, the jukebox one to play from (src/bof_jukebox.c). */
+static void BofOnRomLoaded(const uint8_t *rom, size_t size)
+{
+    BofLangOnRomLoaded(rom, size);
+    BofJukeboxOnRomLoaded(rom, size);
+}
+
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Breath of Fire",
     .window_title        = "Breath of Fire",
@@ -102,7 +111,7 @@ static const SnesDesktopHostGame kGameHost = {
     /* Battery-backed SRAM shows the launcher's SAVES panel. Leave NULL for a
      * title without one. The path is exe-relative. */
     .sram_path           = "saves/save.srm",
-    .on_rom_loaded       = BofLangOnRomLoaded,
+    .on_rom_loaded       = BofOnRomLoaded,
     .on_machine_ready    = BofOnMachineReady,
     /* Lifetime stats and the speedrun timer (src/bof_stats.c, src/bof_timer.c), TTS worker shutdown. */
     .after_run_frame     = BofAfterRunFrame,
@@ -114,6 +123,8 @@ static const SnesDesktopHostGame kGameHost = {
     .prepare_frame       = BofWidePrepareFrame,
     .after_config        = BofWideAfterConfig,
     .settings_menu       = 1,
+    /* The Esc menu's Jukebox page plays songs on a private sound chip while the game stays frozen. */
+    .settings_menu_audio = BofJukeboxMenuAudio,
 };
 
 #ifndef __ANDROID__
@@ -121,5 +132,8 @@ static const SnesDesktopHostGame kGameHost = {
 #endif
 int main(int argc, char **argv)
 {
+    /* --jukebox / --render-ui-sounds: the game's music and menu sounds from the player's ROM, no window (docs/JUKEBOX.md). */
+    const int jukebox = BofJukeboxMain(argc, argv);
+    if (jukebox >= 0) return jukebox;
     return snesrecomp_desktop_main(&kGameHost, argc, argv);
 }
