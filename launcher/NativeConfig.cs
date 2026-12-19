@@ -59,6 +59,15 @@ public static class NativeConfig
             ("auto", "Automatic"), ("lock", "Locked (60 Hz screens)"), ("vrr", "Variable refresh (G-Sync, FreeSync)")),
         Bool("video.sprites", "Display", "Remove sprite flicker", "Graphics", "NoSpriteLimits", true,
             "The SNES could only show so many sprites on a line and made the rest flicker or vanish. On removes that limit."),
+        Choice("video.color_filter", "Accessibility", "Colour filter", "Graphics", "ColorFilter", "none",
+            "Shifts the game's colours so the ones a colour-blind player mixes up stand apart: Protanopia and Deuteranopia for red and green, Tritanopia for blue and yellow. The Simulate choices show what a player with that colour blindness sees, for checking. Menus and the on-screen messages keep their colours. Also in the in-game settings; applies at once.",
+            ("none", "Off"), ("protanopia", "Protanopia (red-green)"), ("deuteranopia", "Deuteranopia (red-green)"), ("tritanopia", "Tritanopia (blue-yellow)"),
+            ("protanopia-sim", "Simulate protanopia"), ("deuteranopia-sim", "Simulate deuteranopia"), ("tritanopia-sim", "Simulate tritanopia")),
+        Int("video.color_filter_strength", "Accessibility", "Colour filter strength (%)", "Graphics", "ColorFilterStrength", 70, 0, 100,
+            "How far the colour filter moves colours. 0 leaves them as they are. Also in the in-game settings."),
+        Choice("game.turbo_speed", "Game", "Fast-forward speed", "General", "TurboSpeed", "0",
+            "How fast the game runs while you hold the fast-forward key (Tab). As fast as possible depends on your computer, often ten times or more. Also in the in-game settings; applies at once.",
+            ("0", "As fast as possible"), ("2", "2x"), ("3", "3x"), ("4", "4x"), ("6", "6x"), ("8", "8x"), ("16", "16x")),
         Bool("game.rewind", "Game", "Rewind", "Rewind", "Enabled", true,
             "Hold Backspace to step back a few seconds. Uses some memory while you play."),
         Int("video.runahead", "Display", "Run-ahead frames", "General", "RunAhead", 0, 0, 4,
@@ -128,6 +137,9 @@ public static class NativeConfig
         new(new("battle.gold", "Battles", "Gold multiplier", OptionKind.Choice, OptionValue.From("1"),
             "Multiplies the gold from every battle. The game still caps one battle at 9999. Also in the in-game settings; applies at once.",
             Choices: Multipliers("1", "2", "4", "8", "16")), "gold.txt"),
+        new(new("game.ff_music", "Game", "Music while fast-forwarding", OptionKind.Choice, OptionValue.From("normal"),
+            "Normal tempo: music and sound effects keep their own speed, with no gaps, while the game runs fast; a new song starts as the game reaches it. Sped up: the original sound, chopped up at speed. Mute: silence while you fast-forward. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("normal", "Normal tempo"), new ChoiceItem("original", "Sped up (original)"), new ChoiceItem("mute", "Mute") }), "ff_music.txt"),
         new(new("stats.enabled", "Game", "Lifetime stats", OptionKind.Choice, OptionValue.From("on"),
             "Counts battles won, fled and lost, enemies defeated, the biggest hit, fish caught, steps, gold won and play time, for each save and in total. Kept in saves\\save.stats; the game's own saves are not touched. Shown in the in-game settings (Esc).",
             Choices: new[] { new ChoiceItem("on", "On"), new ChoiceItem("off", "Off") }), "stats.txt"),
@@ -382,7 +394,7 @@ public static class NativeConfig
                 return ParseBool(text) is { } flag ? OptionValue.From(flag) : null;
             case OptionKind.Integer:
                 if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)) return null;
-                if (option.Id == "audio.volume") number = Math.Clamp(number, 0, 100);   // the game clamps it too
+                if (option.Id is "audio.volume" or "video.color_filter_strength") number = Math.Clamp(number, 0, 100);   // the game clamps it too
                 var value = OptionValue.From(number);
                 return OptionValidation.ValidateValue(option, value) is null ? value : null;
             case OptionKind.Key:
@@ -391,6 +403,14 @@ public static class NativeConfig
                 var choice = option.Id switch
                 {
                     "video.vsync" => text.Equals("adaptive", StringComparison.OrdinalIgnoreCase) || text == "2" ? "adaptive" : ParseBool(text) is { } on ? (on ? "1" : "0") : null,
+                    "video.color_filter" => text.ToLowerInvariant() switch
+                    {
+                        "" or "none" or "off" => "none",
+                        "protan" or "protanopia" => "protanopia", "deutan" or "deuteranopia" => "deuteranopia", "tritan" or "tritanopia" => "tritanopia",
+                        "protan-sim" or "protanopia-sim" => "protanopia-sim", "deutan-sim" or "deuteranopia-sim" => "deuteranopia-sim",
+                        "tritan-sim" or "tritanopia-sim" => "tritanopia-sim",
+                        _ => null,
+                    },
                     "video.aspect" => text.ToLowerInvariant() switch { "4:3" or "crt" or "0" => "4:3", "8:7" or "squarepixels" or "1" => "8:7", "1:1" or "squareframe" or "2" => "1:1", _ => null },
                     _ => option.Choices!.FirstOrDefault(item => item.Value == text)?.Value,
                 };

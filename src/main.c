@@ -40,6 +40,7 @@
 #include "bof_timer.h"
 #include "bof_tts.h"
 #include "bof_mouse.h"
+#include "bof_ffaudio.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -75,6 +76,7 @@ static void BofOnMachineReady(void)
     BofTtsOnMachineReady();
     BofGameDataOnMachineReady();
     BofMouseOnMachineReady();
+    BofFfAudioOnMachineReady();
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
@@ -83,6 +85,7 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
     (void)stats;
     BofStatsAfterFrame();
     BofTimerAfterFrame();
+    BofFfAudioAfterFrame();
 }
 
 static void BofOnShutdown(void)
@@ -90,6 +93,7 @@ static void BofOnShutdown(void)
     BofStatsOnShutdown();
     BofTimerOnShutdown();
     BofTtsOnShutdown();
+    BofFfAudioOnShutdown();
 }
 
 static const SnesDesktopHostGame kGameHost = {
@@ -121,6 +125,10 @@ static const SnesDesktopHostGame kGameHost = {
     /* Mouse in the game's own menus (src/bof_mouse.c): pointer events in, d-pad presses out. */
     .handle_event        = BofMouseHandleEvent,
     .title_inputs        = BofMouseTitleInputs,
+    /* Fast-forward music at normal tempo (src/bof_ffaudio.c). */
+    .turbo_changed       = BofFfAudioTurboChanged,
+    /* Colour-blind filters: the host's COLOUR FILTER and FILTER STRENGTH rows, config.ini [Graphics]. */
+    .color_filter_supported = 1,
 };
 
 #ifndef __ANDROID__
