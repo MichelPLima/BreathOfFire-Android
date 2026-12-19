@@ -12,4 +12,9 @@ uint32 BofTpX(CpuState *cpu, uint32 pc24);
 uint32 BofTpY(CpuState *cpu, uint32 pc24);
 uint32 BofTpFacing(CpuState *cpu, uint32 pc24);
 
+/* Test-only battle and message probes (recomp/bank14.cfg, bank00.cfg). */
+uint32 BofTestFormation(CpuState *cpu, uint32 pc24);
+uint32 BofTestBattleBg(CpuState *cpu, uint32 pc24);
+uint32 BofTestMsgProbe(CpuState *cpu, uint32 pc24);
+
 #endif

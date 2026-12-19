@@ -14,6 +14,7 @@
 #include <stdlib.h>
 
 static int s_on, s_map, s_x, s_y, s_facing;
+static void ArmTests(void);
 
 static void Disarm(void)
 {
@@ -25,6 +26,7 @@ static void Disarm(void)
 
 void BofTeleportOnMachineReady(void)
 {
+    ArmTests();
     const char *e = getenv("BOF_TP");
     if (!e || !*e) return;
     s_facing = 0;
@@ -38,6 +40,45 @@ void BofTeleportOnMachineReady(void)
     snes_mod_hook_arm(0x87AC54u, true);
     snes_mod_hook_arm(0x87AC62u, true);
     fprintf(stderr, "[bof_tp] next door goes to map %X at %d,%d\n", s_map, s_x, s_y);
+}
+
+/* More test-only switches, never armed without their variable:
+ *   BOF_FORMATION=hex  the next battle (random or scripted) fights this enemy formation: the ID is in A at
+ *                      $94:F2FC for both kinds (scripted: $8B:B3FF + script, random: $8B:B300 + group*4 + roll).
+ *   BOF_BATTLE_BG=hex  and uses this battle background ($94:ED23 STA $0C88; 103 of them).
+ *   BOF_MSG_PROBE=1    prints when the third message path ($80:BBDE, field message type 6) runs. */
+static int s_formation = -1, s_bg = -1;
+
+static void ArmTests(void)
+{
+    const char *f = getenv("BOF_FORMATION"), *b = getenv("BOF_BATTLE_BG"), *m = getenv("BOF_MSG_PROBE");
+    if (f && *f) { s_formation = (int)strtol(f, NULL, 16) & 0xFF; snes_mod_hook_arm(0x94F2FCu, true); }
+    if (b && *b) { s_bg = (int)strtol(b, NULL, 16) & 0xFF; snes_mod_hook_arm(0x94ED23u, true); }
+    if (m && *m) snes_mod_hook_arm(0x80BBDEu, true);
+}
+
+uint32 BofTestFormation(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_formation >= 0) {
+        fprintf(stderr, "[bof_test] formation %02X -> %02X\n", cpu->A & 0xFF, s_formation);
+        cpu->A = (uint16)((cpu->A & 0xFF00) | s_formation);
+    }
+    return 0;
+}
+
+uint32 BofTestBattleBg(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_bg >= 0) cpu->A = (uint16)((cpu->A & 0xFF00) | s_bg);
+    return 0;
+}
+
+uint32 BofTestMsgProbe(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    fprintf(stderr, "[bof_test] message path $80:BBDE, X=%04X\n", cpu->X);
+    return 0;
 }
 
 uint32 BofTpMap(CpuState *cpu, uint32 pc24)    { (void)pc24; if (s_on) cpu->A = (uint16)(s_map & 0x7FFF); return 0; }

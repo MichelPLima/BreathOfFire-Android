@@ -31,6 +31,7 @@
 #include "bof_music.h"
 #include "bof_text.h"
 #include "bof_run.h"
+#include "bof_assist.h"
 #include "bof_teleport.h"
 #include "bof_widescreen.h"
 #include "achievements/snes_ra.h"
@@ -60,6 +61,7 @@ static void BofOnMachineReady(void)
     BofTextOnMachineReady();
     BofRunOnMachineReady();
     BofWideOnMachineReady();
+    BofAssistOnMachineReady();
     BofTeleportOnMachineReady();
 }
 

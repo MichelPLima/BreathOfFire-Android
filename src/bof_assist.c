@@ -1,0 +1,146 @@
+/* Game options for random battles and rewards (quality of life). All default to the original game.
+ *
+ * Encounters ($8A:DE1C): the field and world map call this check once per step (87:8437); carry set starts a
+ * random battle. Off returns at once through its own CLC; RTL ($8A:DE6C). Scripted battles (bosses, story
+ * fights) call $94:EC40 directly from event code and never reach this check, so they are unaffected.
+ *
+ * Encounter rate: after 9 steps the check rolls rate/64 per step ($80:CA13; row N of the bit table at $84:E000
+ * has exactly N bits set). The rate (0..63) is in A at the two JSL sites, $8A:DE99 (the usual path) and
+ * $8A:DEF8 (the $0C90 = 3 path). It is scaled there and clamped to 63. $80:CA13 itself is shared with other
+ * code and is left alone.
+ *
+ * EXP and gold: $83:CFC9 scales the battle's pools and caps each at 9999, then stores gold (83:CFFA STX $0FB2)
+ * and EXP (83:D057 STX $0FB0). The multiplier is applied to X at those two stores and capped at 9999 again,
+ * before the gold is added, the victory text is written and the EXP is split, so the message shows the
+ * amounts actually given and the game's own caps (9999 a battle, 999,999 gold, 9,999,999 EXP) still hold.
+ *
+ * Each choice is kept in its own file beside the executable and applies at once. mod_hooks in
+ * recomp/bank0a.cfg and recomp/bank03.cfg. */
+#include "bof_assist.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common_rtl.h"
+#include "host_paths.h"
+#include "snes_settings_menu.h"
+
+enum { kEncHook = 0x8ADE1Cu, kRollHook1 = 0x8ADE99u, kRollHook2 = 0x8ADEF8u, kGoldHook = 0x83CFFAu, kExpHook = 0x83D057u };
+
+typedef struct Option {
+    const char *file, *env, *label, *help;
+    const char *const *names;    /* saved words */
+    const char *const *choices;  /* menu text */
+    int count, value;
+} Option;
+
+static const char *const kOnOff[] = { "on", "off" };
+static const char *const kOnOffText[] = { "ON", "OFF" };
+/* Encounter rate in quarters: 1/4 .. 16x. */
+static const char *const kRateNames[] = { "0.25", "0.5", "1", "2", "4", "8", "16" };
+static const char *const kRateText[] = { "1/4X", "1/2X", "1X", "2X", "4X", "8X", "16X" };
+static const int kRateQuarters[] = { 1, 2, 4, 8, 16, 32, 64 };
+static const char *const kMulNames[] = { "1", "2", "4", "8", "16" };
+static const char *const kMulText[] = { "1X", "2X", "4X", "8X", "16X" };
+
+enum { kEnc, kRate, kExp, kGold, kOptions };
+static Option s_opt[kOptions] = {
+    { "encounters.txt", "BOF_ENCOUNTERS", "ENCOUNTERS",
+      "Off: no random battles, for when you just want to get somewhere. Boss and story battles still happen.",
+      kOnOff, kOnOffText, 2, 0 },
+    { "encounter_rate.txt", "BOF_ENCOUNTER_RATE", "ENCOUNTER RATE",
+      "How often random battles come. 1X is the original. The first 9 steps after a battle stay safe.",
+      kRateNames, kRateText, 7, 2 },
+    { "exp.txt", "BOF_EXP", "EXP",
+      "Multiplies the EXP from every battle. The game still caps a battle at 9999.",
+      kMulNames, kMulText, 5, 0 },
+    { "gold.txt", "BOF_GOLD", "GOLD",
+      "Multiplies the gold from every battle. The game still caps a battle at 9999.",
+      kMulNames, kMulText, 5, 0 },
+};
+
+static int name_index(const Option *o, const char *word)
+{
+    for (int i = 0; i < o->count; i++)
+        if (!strcmp(word, o->names[i])) return i;
+    return -1;
+}
+
+static void load(Option *o)
+{
+    char path[1024], word[32] = "";
+    if (snesrecomp_exe_dir_path(o->file, path, sizeof path)) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            if (fscanf(f, "%31s", word) == 1 && name_index(o, word) >= 0) o->value = name_index(o, word);
+            fclose(f);
+        }
+    }
+    const char *e = getenv(o->env);   /* test override; never saved */
+    if (e && name_index(o, e) >= 0) o->value = name_index(o, e);
+}
+
+static int opt_get(void *ud) { return ((Option *)ud)->value; }
+static void opt_set(void *ud, int value)
+{
+    Option *o = (Option *)ud;
+    if (value < 0 || value >= o->count) return;
+    o->value = value;
+    char path[1024];
+    if (!snesrecomp_exe_dir_path(o->file, path, sizeof path)) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "[assist] cannot write %s\n", path); return; }
+    fprintf(f, "%s\n", o->names[value]);
+    fclose(f);
+}
+
+uint32 BofEncounterCheck(CpuState *cpu, uint32 pc24)
+{
+    (void)cpu;
+    if (s_opt[kEnc].value != 1) return 0;
+    return (pc24 & 0xFF0000u) | 0xDE6Cu;   /* CLC; RTL: no battle this step */
+}
+
+uint32 BofEncounterRoll(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    const int q = kRateQuarters[s_opt[kRate].value];
+    if (q == 4) return 0;
+    int rate = (cpu->A & 0xFF) * q;
+    rate = q < 4 ? (rate + 2) / 4 : rate / 4;
+    if (rate > 63) rate = 63;
+    cpu->A = (uint16)((cpu->A & 0xFF00) | rate);
+    return 0;
+}
+
+static uint16 scaled(uint16 x, int mul_index)
+{
+    const unsigned v = (unsigned)x << mul_index;   /* 1, 2, 4, 8, 16 */
+    return (uint16)(v > 9999 ? 9999 : v);
+}
+
+uint32 BofGoldReward(CpuState *cpu, uint32 pc24) { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kGold].value); return 0; }
+uint32 BofExpReward(CpuState *cpu, uint32 pc24)  { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kExp].value); return 0; }
+
+void BofAssistOnMachineReady(void)
+{
+    for (int i = 0; i < kOptions; i++) load(&s_opt[i]);
+    const uint32 hooks[] = { kEncHook, kRollHook1, kRollHook2, kGoldHook, kExpHook };
+    for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++)
+        if (!snes_mod_hook_arm(hooks[i], true))
+            fprintf(stderr, "[assist] no mod_hook at $%06X in this build\n", (unsigned)hooks[i]);
+    for (int i = 0; i < kOptions; i++) {
+        SnesSettingItem it;
+        memset(&it, 0, sizeof it);
+        it.kind = kSnesSetting_Choice;
+        it.label = s_opt[i].label;
+        it.choices = s_opt[i].choices;
+        it.count = s_opt[i].count;
+        it.get = opt_get;
+        it.set = opt_set;
+        it.ud = &s_opt[i];
+        it.help = s_opt[i].help;
+        snes_settings_menu_add(&it);
+    }
+}

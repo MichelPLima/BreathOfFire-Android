@@ -70,7 +70,28 @@ public static class NativeConfig
         "In widescreen the game draws its battle ground only 256 pixels wide. Blur fills the sides with a soft blur of it, like other widescreen ports; Black leaves them black. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("blur", "Blur"), new ChoiceItem("black", "Black") });
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides);
+    /// <summary>Battle options from src/bof_assist.c: each is one word in its own file beside the game.</summary>
+    private sealed record WordOption(OptionDefinition Option, string File);
+
+    private static ChoiceItem[] Multipliers(params string[] values) => values.Select(v => new ChoiceItem(v, v switch { "0.25" => "1/4x", "0.5" => "1/2x", _ => v + "x" })).ToArray();
+
+    private static readonly WordOption[] Assists =
+    {
+        new(new("battle.encounters", "Battles", "Random battles", OptionKind.Choice, OptionValue.From("on"),
+            "Off: no random battles, for when you just want to get somewhere. Boss and story battles still happen. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("on", "On"), new ChoiceItem("off", "Off") }), "encounters.txt"),
+        new(new("battle.encounter_rate", "Battles", "Encounter rate", OptionKind.Choice, OptionValue.From("1"),
+            "How often random battles come. 1x is the original. The first 9 steps after a battle stay safe. Also in the in-game settings; applies at once.",
+            Choices: Multipliers("0.25", "0.5", "1", "2", "4", "8", "16")), "encounter_rate.txt"),
+        new(new("battle.exp", "Battles", "EXP multiplier", OptionKind.Choice, OptionValue.From("1"),
+            "Multiplies the EXP from every battle. The game still caps one battle at 9999, as its victory message has four digits. Also in the in-game settings; applies at once.",
+            Choices: Multipliers("1", "2", "4", "8", "16")), "exp.txt"),
+        new(new("battle.gold", "Battles", "Gold multiplier", OptionKind.Choice, OptionValue.From("1"),
+            "Multiplies the gold from every battle. The game still caps one battle at 9999. Also in the in-game settings; applies at once.",
+            Choices: Multipliers("1", "2", "4", "8", "16")), "gold.txt"),
+    };
+
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option));
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -92,7 +113,14 @@ public static class NativeConfig
         values[RunId] = OptionValue.From(Run.Choices!.Any(choice => choice.Value == run) ? run! : "off");
         var (sides, sidesRevision) = FirstWord(gameFolder, BattleSidesFile);
         values[BattleSidesId] = OptionValue.From(sides == "black" ? "black" : "blur");
-        return (values, configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision + "+" + runRevision + "+" + sidesRevision);
+        var revision = configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision + "+" + runRevision + "+" + sidesRevision;
+        foreach (var assist in Assists)
+        {
+            var (word, wordRevision) = FirstWord(gameFolder, assist.File);
+            values[assist.Option.Id] = OptionValue.From(assist.Option.Choices!.Any(choice => choice.Value == word) ? word! : assist.Option.DefaultValue.GetString()!);
+            revision += "+" + wordRevision;
+        }
+        return (values, revision);
     }
 
     /// <summary>The file writes for the changed values. Throws when config.ini does not exist yet and one of its keys changed.</summary>
@@ -129,6 +157,8 @@ public static class NativeConfig
         if (Changed(TextSpeedId)) edits.Add(TextEdit(gameFolder, TextSpeedFile, after[TextSpeedId].GetString()!));
         if (Changed(RunId)) edits.Add(TextEdit(gameFolder, RunFile, after[RunId].GetString()!));
         if (Changed(BattleSidesId)) edits.Add(TextEdit(gameFolder, BattleSidesFile, after[BattleSidesId].GetString()!));
+        foreach (var assist in Assists)
+            if (Changed(assist.Option.Id)) edits.Add(TextEdit(gameFolder, assist.File, after[assist.Option.Id].GetString()!));
         return edits;
     }
 
