@@ -9,13 +9,13 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c) and text_speed.txt (src/bof_text.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c) and run.txt (src/bof_run.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
 {
-    public const string ConfigFile = "config.ini", LanguageFile = "language.txt", MusicFile = "music.txt", TextSpeedFile = "text_speed.txt";
-    public const string RetroAchievementsId = "retroachievements.enabled", LanguageId = "language", OriginalMusicId = "music.original", TextSpeedId = "text.speed";
+    public const string ConfigFile = "config.ini", LanguageFile = "language.txt", MusicFile = "music.txt", TextSpeedFile = "text_speed.txt", RunFile = "run.txt";
+    public const string RetroAchievementsId = "retroachievements.enabled", LanguageId = "language", OriginalMusicId = "music.original", TextSpeedId = "text.speed", RunId = "run.mode";
 
     private sealed record Field(string Section, string Key, OptionDefinition Option);
 
@@ -62,7 +62,11 @@ public static class NativeConfig
         "How fast dialogue prints. Original: the game's own speed (its Message Speed option still applies). Fast: two letters per frame, twice the game's fastest. Instant: a whole page at once. You still press a button to go on. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("original", "Original"), new ChoiceItem("fast", "Fast"), new ChoiceItem("instant", "Instant") });
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed);
+    private static readonly OptionDefinition Run = new(RunId, "Game", "Hold to run", OptionKind.Choice, OptionValue.From("off"),
+        "Hold B while walking to move at twice the speed, like the GBA version. It uses the game's own double-speed walk, so the map stays aligned, and events keep their own pace. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("hold_b", "Hold B") });
+
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -80,7 +84,9 @@ public static class NativeConfig
         values[OriginalMusicId] = OptionValue.From(music is not null && music.StartsWith("original", StringComparison.Ordinal));
         var (speed, speedRevision) = FirstWord(gameFolder, TextSpeedFile);
         values[TextSpeedId] = OptionValue.From(TextSpeed.Choices!.Any(choice => choice.Value == speed) ? speed! : "original");
-        return (values, configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision);
+        var (run, runRevision) = FirstWord(gameFolder, RunFile);
+        values[RunId] = OptionValue.From(Run.Choices!.Any(choice => choice.Value == run) ? run! : "off");
+        return (values, configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision + "+" + runRevision);
     }
 
     /// <summary>The file writes for the changed values. Throws when config.ini does not exist yet and one of its keys changed.</summary>
@@ -115,6 +121,7 @@ public static class NativeConfig
         if (Changed(LanguageId)) edits.Add(TextEdit(gameFolder, LanguageFile, after[LanguageId].GetString()!));
         if (Changed(OriginalMusicId)) edits.Add(TextEdit(gameFolder, MusicFile, after[OriginalMusicId].GetBoolean() ? "original" : "pack"));
         if (Changed(TextSpeedId)) edits.Add(TextEdit(gameFolder, TextSpeedFile, after[TextSpeedId].GetString()!));
+        if (Changed(RunId)) edits.Add(TextEdit(gameFolder, RunFile, after[RunId].GetString()!));
         return edits;
     }
 
