@@ -595,19 +595,24 @@ static void ShotMaybe(void)
     if (!hit) return;
     const char *dir = getenv("BOF_WS_SHOT_DIR");
     char path[1200];
-    snprintf(path, sizeof path, "%s%sws-%d.ppm", dir ? dir : "", dir ? "/" : "", snes_frame_counter - base);
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    const int budget = g_ppu->extraLeftRight, w = 256 + 2 * budget;
-    fprintf(f, "P6\n%d 224\n255\n", w);
-    for (int y = 0; y < 224; y++) {
-        const uint8_t *row = &g_ppu->renderBuffer[(size_t)y * g_ppu->renderPitch];
-        for (int x = 0; x < w; x++) {
-            const uint8_t px[3] = {row[x * 4 + 2], row[x * 4 + 1], row[x * 4 + 0]};
-            fwrite(px, 1, 3, f);
+    static int nopic = -1;   /* BOF_WS_SHOT_NOPIC: sidecar and tiles only (long replays) */
+    if (nopic < 0) nopic = getenv("BOF_WS_SHOT_NOPIC") != NULL;
+    FILE *f;
+    if (!nopic) {
+        snprintf(path, sizeof path, "%s%sws-%d.ppm", dir ? dir : "", dir ? "/" : "", snes_frame_counter - base);
+        f = fopen(path, "wb");
+        if (!f) return;
+        const int budget = g_ppu->extraLeftRight, w = 256 + 2 * budget;
+        fprintf(f, "P6\n%d 224\n255\n", w);
+        for (int y = 0; y < 224; y++) {
+            const uint8_t *row = &g_ppu->renderBuffer[(size_t)y * g_ppu->renderPitch];
+            for (int x = 0; x < w; x++) {
+                const uint8_t px[3] = {row[x * 4 + 2], row[x * 4 + 1], row[x * 4 + 0]};
+                fwrite(px, 1, 3, f);
+            }
         }
+        fclose(f);
     }
-    fclose(f);
     /* Sidecar for the walk check: the picture's BG1 camera and side width. */
     snprintf(path, sizeof path, "%s%sws-%d.txt", dir ? dir : "", dir ? "/" : "", snes_frame_counter - base);
     f = fopen(path, "w");
