@@ -490,7 +490,7 @@ static int jukebox_mode(int argc, char **argv)
     if (!jb) { fprintf(stderr, "%s\n", err); return 2; }
 
     const int all = what && !strcmp(what, "all");
-    const int finite = all || loops > 0 || seconds > 0;
+    const int finite = what != NULL;                                   /* a track named: play it and exit */
     int queue[64], queued = 0, next = 0;
     if (all) { for (int s = kFirstSong; s <= kLastSong; ++s) if (valid_track(s) && BofJbSongName(s)) queue[queued++] = s; }
     else if (what) {
@@ -498,7 +498,7 @@ static int jukebox_mode(int argc, char **argv)
         if (!valid_track(t)) { fprintf(stderr, "no track %s (tracks are 16-68; --jukebox list shows them)\n", what); BofJbFree(jb); return 1; }
         queue[queued++] = t;
     }
-    if (loops <= 0 && all) loops = 2;
+    if (finite && loops <= 0 && seconds <= 0) loops = 2;
     if (!finite) start_stdin_thread();
 
     Out out = { rate, 0, {0, 0}, 0, 0 };
