@@ -1,0 +1,10 @@
+100 move 40 31
+101 click
+250 move 136 39
+350 move 160 39
+450 move 88 39
+451 click
+650 move 196 96
+800 move 40 208
+1000 wheel -3
+1150 rclick

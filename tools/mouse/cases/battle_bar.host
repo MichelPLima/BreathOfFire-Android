@@ -1,0 +1,13 @@
+# Battle command bar ($0088 bit 7, $0F01 = $08, cursor $0F04, 6 icons).
+wait 10
+until 0F01 == 08 300
+until 0F04 == 04 400
+wait 12
+dump b4
+until 0F04 == 00 400
+wait 12
+dump b0
+until 0F04 == 05 400
+wait 12
+dump b5
+quit

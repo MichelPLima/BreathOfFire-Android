@@ -11,8 +11,8 @@
  * fights the pad. Any pad or keyboard button cancels whatever the mouse was doing.
  *
  * Screens: the menu state machine lives in direct page $0F00. In the field (no battle: $0088 bit 7 clear) $0F02 says
- * which menu is up: $12 the icon bar (Y), $06 the item sub-bar, $0E the item list, $10 with $0F03 = 2 a shop's bar,
- * $18 a shop's list. In battle $0F01 = $08 is the command bar and $18 the item list. Geometry is in the game's
+ * which menu is up and $0F0C its layout (the tests above kScreens). In battle ($0088 bit 7 set) $0F01 = $08 is the
+ * command bar and $18 the item list. Geometry is in the game's
  * 256x224 picture; in widescreen the menus stay in the middle, so the pillar is subtracted.
  *
  * Tests: BOF_MOUSE_SCRIPT=<file> plays "<frame> move <x> <y>", "<frame> click", "<frame> rclick", "<frame> wheel <n>"
@@ -35,7 +35,7 @@ enum {
     kPadB = 0x0001, kPadUp = 0x0010, kPadDown = 0x0020, kPadLeft = 0x0040, kPadRight = 0x0080, kPadA = 0x0100,
     kHoldFrames = 2,        /* a press is held this long */
     kReleaseFrames = 2,     /* and released at least this long */
-    kSettleFrames = 24,     /* a step whose cursor has not moved by then counts as refused */
+    kSettleFrames = 16,     /* a step whose cursor has not moved by then counts as refused */
     kMaxRefused = 4,        /* then the target is dropped (screen still opening, or out of reach) */
     kConfirmFrames = 10,    /* released this long after A or B before anything else */
     kClickLife = 240,       /* a click that has not reached its item by then is dropped */
@@ -51,11 +51,19 @@ typedef struct BofMouseScreen {
 } BofMouseScreen;
 
 static int in_battle(void) { return (g_ram[0x0088] & 0x80) != 0; }
-static int field_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x12; }
-static int item_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x06; }
-static int item_list(void) { return !in_battle() && g_ram[0x0F02] == 0x0E; }
-static int shop_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x10 && g_ram[0x0F03] == 0x02; }
-static int shop_list(void) { return !in_battle() && g_ram[0x0F02] == 0x18; }
+/* $0F0C is the layout of the open menu: $C6 the field bar, $C8/$D4 the item sub-bar, $D2 the item list, $C4 a shop. */
+static int field_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x12 && g_ram[0x0F0C] == 0xC6; }
+static int item_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x06 && (g_ram[0x0F0C] == 0xC8 || g_ram[0x0F0C] == 0xD4); }
+static int item_list(void)
+{
+    const uint8_t m = g_ram[0x0F02];   /* $08 Use, $0E Swap, $1C Trash: one grid */
+    return !in_battle() && g_ram[0x0F0C] == 0xD2 && (m == 0x08 || m == 0x0E || m == 0x1C);
+}
+static int shop_bar(void) { return !in_battle() && g_ram[0x0F0C] == 0xC4 && g_ram[0x0F02] == 0x10 && g_ram[0x0F03] == 0x02; }
+static int shop_list(void)   /* $12 Buy, $18 the "?" (look at an item) list */
+{
+    return !in_battle() && g_ram[0x0F0C] == 0xC4 && (g_ram[0x0F02] == 0x12 || g_ram[0x0F02] == 0x18);
+}
 static int battle_bar(void) { return in_battle() && g_ram[0x0F01] == 0x08; }
 static int battle_items(void) { return in_battle() && g_ram[0x0F01] == 0x18; }
 
@@ -65,7 +73,7 @@ static const BofMouseScreen kScreens[] = {
     { "item bar",     item_bar,     0x0F04, 0,      0,      4,   1,   1,  1,    0,     76, 25, 24,  0, 24, 28 },
     { "item list",    item_list,    0x0F0F, 0x0F10, 0x0F12, 3,   9,   1,  1,    0,     16, 72, 72, 16, 72, 16 },
     { "shop bar",     shop_bar,     0x0F04, 0,      0,      5,   1,   1,  1,    0,     20, 17, 24,  0, 24, 28 },
-    { "shop list",    shop_list,    0,      0x0F10, 0,      1,   8,   1,  0,    1,     16, 72,  0, 16, 112, 16 },
+    { "shop list",    shop_list,    0,      0x0F10, 0,      1,   8,   1,  0,    0,     16, 72,  0, 16, 112, 16 },
     { "battle bar",   battle_bar,   0x0F04, 0,      0,      6,   1,   1,  1,    0,     84, 161, 24, 0, 24, 28 },
     { "battle items", battle_items, 0x0F0B, 0x0F0C, 0x0F0E, 3,   3,   3,  1,    0,     16, 160, 72, 16, 72, 16 },
 };
@@ -87,7 +95,7 @@ static int s_target = 0, s_tc, s_tr;      /* hover/click target: column, absolut
 static int s_want_a, s_click_age;
 static uint16_t s_held;                   /* button being pressed */
 static int s_hold, s_release, s_settle;   /* frames left in each phase */
-static int s_step_sig, s_refused, s_step_is_move;
+static int s_step_sig, s_refused, s_step_is_move, s_step_wheel;   /* wheel: the notch a step spent (+1/-1) */
 static unsigned s_frame;
 
 /* test script */
@@ -203,7 +211,7 @@ int BofMouseHandleEvent(const union SDL_Event *ev)
 static void cancel(void)
 {
     s_target = 0; s_want_a = 0; s_click_pending = 0; s_rclick_pending = 0; s_wheel = 0;
-    s_hold = 0; s_held = 0; s_settle = 0; s_refused = 0;
+    s_hold = 0; s_held = 0; s_settle = 0; s_refused = 0; s_step_wheel = 0;
 }
 
 static const char *pad_name(uint16_t b)
@@ -282,6 +290,7 @@ uint32_t BofMouseTitleInputs(uint32_t human)
         if (s_release > 0) { s_release--; return 0; }
         if (s_step_is_move && s_settle > 0 && signature(s) == s_step_sig) { s_settle--; return 0; }
         if (s_step_is_move && signature(s) == s_step_sig) {
+            s_wheel += s_step_wheel;   /* a refused wheel step (list still scrolling) is tried again */
             if (++s_refused >= kMaxRefused) {
                 if (s_log) fprintf(stderr, "[mouse] f=%u %s: cursor did not move, target dropped\n", s_frame, s->name);
                 s_target = 0; s_want_a = 0; s_wheel = 0; s_refused = 0;
@@ -289,7 +298,7 @@ uint32_t BofMouseTitleInputs(uint32_t human)
         } else if (s_step_is_move) {
             s_refused = 0;
         }
-        s_held = 0;
+        s_held = 0; s_step_wheel = 0;
     }
 
     if (s_rclick_pending) { s_rclick_pending = 0; cancel(); press(kPadB, s, 0); return SnesInputPackSeat(s_held, 0); }
@@ -299,6 +308,7 @@ uint32_t BofMouseTitleInputs(uint32_t human)
         s_target = 0; s_want_a = 0;
         const uint16_t b = s->rows == 1 ? (down ? kPadRight : kPadLeft) : (down ? kPadDown : kPadUp);
         press(b, s, 1);
+        s_step_wheel = down ? 1 : -1;
         return SnesInputPackSeat(s_held, 0);
     }
     if (s_target) {

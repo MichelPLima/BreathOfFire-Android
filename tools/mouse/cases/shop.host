@@ -1,0 +1,24 @@
+# Shop bar ($0F02 = $10, $0F03 = 2, cursor $0F04) and buy list ($0F0C = $C4 shop, $0F02 = $12, row $0F10).
+wait 10
+press up 40
+wait 10
+press a 8
+wait 60
+press a 8
+wait 60
+press a 8
+until 0F02 == 10 600
+until 0F04 == 03 600
+wait 12
+dump bar3
+until 0F02 == 12 400
+until 0F10 == 05 400
+wait 12
+dump row5
+until 0F10 == 00 400
+wait 12
+dump row0
+until 0F10 == 02 400
+until 0F02 == 10 400
+dump back
+quit
