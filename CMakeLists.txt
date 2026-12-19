@@ -91,6 +91,9 @@ snesrecomp_target_generated_code(BreathOfFireSNESRecomp ${CMAKE_SOURCE_DIR}/src/
 # it is now also enforced: a project with packages that never calls this fails
 # to configure.
 snesrecomp_target_mod_catalog(BreathOfFireSNESRecomp ${CMAKE_SOURCE_DIR}/mods/preloaded)
+# The toolkit's GLSL presets (CRT, LCD, sharp pixels, xBRZ, HQx) beside the exe
+# in assets/shaders, with their licenses. Picked in the settings menu.
+snesrecomp_target_shader_presets(BreathOfFireSNESRecomp)
 # Any other directory the game reads exe-relative (a translations/ table, ...)
 # is staged with snesrecomp_target_stage_dir, never with a separate ALL target.
 
