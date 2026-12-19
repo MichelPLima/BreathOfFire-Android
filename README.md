@@ -32,6 +32,9 @@ headlessly on every change. Options so far:
   ready-built release, RetroArch's CRT-Royale, crt-guest-advanced, crt-geom,
   crt-easymode, ScaleFX and Blargg NTSC through librashader. All work in 4:3
   and widescreen.
+- **Save anywhere and resume:** save states on Shift+F1 to Shift+F10 (F1 to F10
+  load them, F11 opens the menu), and the Companion's "Resume where you left off"
+  saves on quit and carries on at the next start (it uses slot 1).
 - **Updates:** the Breath of Fire Companion shows its version and checks this
   repository's releases; an update installs beside the old copy and brings your
   settings, saves, music and languages with it.

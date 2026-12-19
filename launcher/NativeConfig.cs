@@ -43,6 +43,8 @@ public static class NativeConfig
             ("1", "On"), ("0", "Off"), ("adaptive", "Adaptive")),
         Int("video.runahead", "Display", "Run-ahead frames", "General", "RunAhead", 0, 0, 4,
             "Cuts this many frames of input lag. 0 is off; 1 is enough for most screens. Each frame costs more processor time."),
+        Bool("game.resume", "Game", "Resume where you left off", "General", "Autosave", false,
+            "Quitting saves the moment into save-state slot 1, and the next start carries on from it. Uses slot 1 (F1 loads it, Shift+F1 saves it), so anything you keep there is replaced each time you quit. The game's own saves are not touched."),
         Bool("audio.enabled", "Audio", "Sound", "Sound", "EnableAudio", true,
             "Off plays the game silently."),
         Int("audio.volume", "Audio", "Volume (%)", "Sound", "Volume", 100, 0, 100,
