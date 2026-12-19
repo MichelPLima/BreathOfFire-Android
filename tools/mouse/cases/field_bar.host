@@ -1,0 +1,17 @@
+# Field menu bar ($0F02 = $12, cursor $0F04): hover icon 5, then 2, then 7 (wraps left 2-1-0-7), click on 3 (A opens ST).
+wait 20
+press y 8
+until 0F02 == 12 300
+until 0F04 == 05 400
+wait 12
+dump hover5
+until 0F04 == 02 400
+wait 12
+dump hover2
+until 0F04 == 07 400
+wait 12
+dump hover7
+until 0F04 == 03 400
+until 0F02 != 12 300
+dump click3
+quit

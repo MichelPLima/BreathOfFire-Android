@@ -38,6 +38,7 @@
 #include "bof_stats.h"
 #include "bof_timer.h"
 #include "bof_tts.h"
+#include "bof_mouse.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -71,6 +72,7 @@ static void BofOnMachineReady(void)
     BofStatsOnMachineReady();
     BofTimerOnMachineReady();
     BofTtsOnMachineReady();
+    BofMouseOnMachineReady();
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
@@ -114,6 +116,9 @@ static const SnesDesktopHostGame kGameHost = {
     .prepare_frame       = BofWidePrepareFrame,
     .after_config        = BofWideAfterConfig,
     .settings_menu       = 1,
+    /* Mouse in the game's own menus (src/bof_mouse.c): pointer events in, d-pad presses out. */
+    .handle_event        = BofMouseHandleEvent,
+    .title_inputs        = BofMouseTitleInputs,
 };
 
 #ifndef __ANDROID__
