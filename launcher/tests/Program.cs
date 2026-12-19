@@ -96,6 +96,18 @@ try
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values["key.turbo"].GetString() == "Space" && snapshot.Values["key.save3"].GetString() == "Ctrl+3" && snapshot.Values["pad.a"].GetString() == "Return", "keys read back");
 
+    // ---- inventory and bug-fix rows: one word file each, original by default
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["items.full_bag"].GetString() == "off" && snapshot.Values["fix.nina_exp"].GetString() == "original" && snapshot.Values["fix.damage_overflow"].GetString() == "off", "inventory and fix rows default to the original");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["items.full_bag"] = OptionValue.From("on");
+    values["fix.nina_exp"] = OptionValue.From("smooth");
+    values["fix.damage_overflow"] = OptionValue.From("on");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    Check(File.ReadAllText(Path.Combine(game, "full_bag.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "nina_exp.txt")).Trim() == "smooth" && File.ReadAllText(Path.Combine(game, "fix_damage_overflow.txt")).Trim() == "on", "the words the game reads are written");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["items.full_bag"].GetString() == "on" && snapshot.Values["fix.nina_exp"].GetString() == "smooth", "inventory and fix rows read back");
+
     // ---- RetroAchievements: blocked by a translation only
     Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("fr") })!.Contains("Français"), "translation blocks achievements, by name");
     Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("en") }) is null, "English keeps achievements");

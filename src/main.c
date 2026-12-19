@@ -34,6 +34,7 @@
 #include "bof_assist.h"
 #include "bof_teleport.h"
 #include "bof_rando.h"
+#include "bof_gamedata.h"
 #include "bof_widescreen.h"
 #include "bof_stats.h"
 #include "bof_timer.h"
@@ -71,6 +72,7 @@ static void BofOnMachineReady(void)
     BofStatsOnMachineReady();
     BofTimerOnMachineReady();
     BofTtsOnMachineReady();
+    BofGameDataOnMachineReady();
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
