@@ -71,6 +71,7 @@ enum {
 
 static int s_aspect = SNES_WIDESCREEN_FIT;
 static int s_log = -1;
+static int s_prim;   /* the map is on BG2 but uses the game's first-layer data ($0CC0) */
 static int s_battle;   /* the last drawn frame was a battle (decided after it was drawn) */
 
 /* ---- settings --------------------------------------------------------------- */
@@ -363,7 +364,7 @@ static int Patch(int layer, int x, int y, uint16_t *entry)
 static WsShadowSource Provide(void *context, uint32_t tx, uint32_t ty, uint16_t *entry)
 {
     const int layer = (int)(intptr_t)context;
-    const uint32_t D = layer ? 0x0D20 : 0x0CC0;
+    const uint32_t D = layer && !s_prim ? 0x0D20 : 0x0CC0;
     const int x = (int)(tx * 8) - kBias, y = (int)(ty * 8) - kBias;
     if (layer == 1 && s_fill >= 0) {
         *entry = EntryAs(D, (unsigned)x & 0xFF, (unsigned)y & 0xFF, (unsigned)s_fill);
@@ -400,7 +401,7 @@ static Proof Prove(const Ppu *ppu, int layer, int cam_x, int cam_y)
 {
     static const uint8_t kX[8] = {4, 36, 68, 100, 132, 164, 196, 228};
     static const uint8_t kRow[5] = {20, 60, 100, 140, 180};
-    const uint32_t D = layer ? 0x0D20 : 0x0CC0;
+    const uint32_t D = layer && !s_prim ? 0x0D20 : 0x0CC0;
     Proof p = {0, 0};
     uint16_t first = 0;
     for (int i = 0; i < kProofCells; i++) {
@@ -419,7 +420,7 @@ static Proof Prove(const Ppu *ppu, int layer, int cam_x, int cam_y)
  * (WRAM can already be the next frame's). The tilemap ring is 512x256. */
 static void Camera(const Ppu *ppu, int layer, int *x, int *y)
 {
-    const uint32_t D = layer ? 0x0D20 : 0x0CC0;
+    const uint32_t D = layer && !s_prim ? 0x0D20 : 0x0CC0;
     const int wx = W(D + 6), wy = W(D + 9);
     *x = wx + (((ppu->hScroll[layer] - wx) + 256) & 511) - 256;
     *y = wy + (((ppu->vScroll[layer] - wy) + 128) & 255) - 128;
@@ -499,25 +500,31 @@ static void CullWindow(int side)
 
 static void FieldPolicy(const Ppu *ppu)
 {
+    /* prim: the layer that carries the map. BG1 almost everywhere; the Forest
+     * of Despair (map $56) puts the map on BG2 ($2108 = $51) and a 32x32
+     * overlay on BG1 ($2107 = $58, sub screen), which wraps like a ring. */
+    const int prim = ppu->bgXsc[0] == 0x58 && ppu->bgXsc[1] == 0x51;
+    s_prim = prim;
     const int picture = g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) &&
-                        ppu->bgXsc[0] == 0x51 && (ppu->bgXsc[1] == 0x59 || ppu->bgXsc[1] == 0x58) &&
-                        ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 1);
+                        (prim ? ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 2) != 0
+                              : ppu->bgXsc[0] == 0x51 && (ppu->bgXsc[1] == 0x59 || ppu->bgXsc[1] == 0x58) &&
+                                ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 1));
     int field = 0, second = 0, fold = 0;
     /* BG2 on a 32x32 map ($2108 = $58) is a repeating backdrop under the map,
      * not map (the lava under the cliffs of map $8B): it wraps into the
      * side areas straight from VRAM, like a hardware scroll would. */
-    const int ring2 = ppu->bgXsc[1] == 0x58;
+    const int ring2 = !prim && ppu->bgXsc[1] == 0x58;
     int cam[2][2] = {{0, 0}, {0, 0}};
     Proof p0 = {kProofCells, 0}, p1 = {kProofCells, 0};
     s_world = WorldMap();
-    s_fill = FillChunk(ppu);
+    s_fill = prim ? -1 : FillChunk(ppu);
     /* Cave battles build their ground from the map's own tiles, so the proof
      * can pass on them: a battle never widens as field. */
     if (picture && !s_battle) {
-        Camera(ppu, 0, &cam[0][0], &cam[0][1]);
-        p0 = Prove(ppu, 0, cam[0][0], cam[0][1]);
+        Camera(ppu, prim, &cam[prim][0], &cam[prim][1]);
+        p0 = Prove(ppu, prim, cam[prim][0], cam[prim][1]);
         field = p0.misses <= (s_streak ? kProofKeep : kProofStart) && (p0.distinct || s_streak);
-        if (field && !ring2 && ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 2)) {
+        if (field && !prim && !ring2 && ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 2)) {
             if (s_world) {
                 fold = 1;
             } else if (W(0x0D20)) {
@@ -531,12 +538,13 @@ static void FieldPolicy(const Ppu *ppu)
     const int active = s_streak >= 2;
     s_active = active;
     { static int L = -1; if (L < 0) L = getenv("BOF_WS_SHOT_LAYER") && getenv("BOF_WS_SHOT_LAYER")[0] == '2';   /* sidecar: BG2's camera */
+      if (prim) L = 1;
       s_cam_x = cam[L][0]; s_cam_y = cam[L][1]; }
     s_bright = (ppu->inidisp & 0x80) ? 0 : (ppu->inidisp & 0x0F);
     int side = 0;
     if (active) {
         side = g_ppu->extraLeftRight;
-        for (int layer = 0; layer < 1 + second; layer++) {
+        for (int layer = prim; layer < 1 + second + prim; layer++) {
             if (!s_world && !(layer == 1 && s_fill >= 0)) Islands(layer, cam[layer][0], cam[layer][1]);
             WsShadowSetWorld(layer, (uint32_t)(cam[layer][0] + kBias), (uint32_t)(cam[layer][1] + kBias));
             WsShadowSetScroll(layer, ppu->hScroll[layer], ppu->vScroll[layer]);
@@ -550,10 +558,10 @@ static void FieldPolicy(const Ppu *ppu)
         CullWindow(side);
         /* BG3 (text boxes) stays inside 256, and BG2 unless it is proven map
          * or the world map's sea. */
-        PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold || ring2 ? 0 : 0x02)));
+        PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold || ring2 || prim ? 0 : 0x02)));
         SpriteSides();
     }
-    s_tile_layers = active ? 1 + second : 0;
+    s_tile_layers = active && !prim ? 1 + second : 0;   /* the tile check reads layer 0 first */
     memcpy(s_tcam, cam, sizeof cam);
     if (s_log > 0) {
         static int last = -1;
