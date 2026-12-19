@@ -71,6 +71,7 @@ enum {
 
 static int s_aspect = SNES_WIDESCREEN_FIT;
 static int s_log = -1;
+static int s_battle;   /* the last drawn frame was a battle (decided after it was drawn) */
 
 /* ---- settings --------------------------------------------------------------- */
 
@@ -499,18 +500,24 @@ static void CullWindow(int side)
 static void FieldPolicy(const Ppu *ppu)
 {
     const int picture = g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) &&
-                        ppu->bgXsc[0] == 0x51 && ppu->bgXsc[1] == 0x59 &&
+                        ppu->bgXsc[0] == 0x51 && (ppu->bgXsc[1] == 0x59 || ppu->bgXsc[1] == 0x58) &&
                         ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 1);
     int field = 0, second = 0, fold = 0;
+    /* BG2 on a 32x32 map ($2108 = $58) is a repeating backdrop under the map,
+     * not map (the lava under the cliffs of map $8B): it wraps into the
+     * side areas straight from VRAM, like a hardware scroll would. */
+    const int ring2 = ppu->bgXsc[1] == 0x58;
     int cam[2][2] = {{0, 0}, {0, 0}};
     Proof p0 = {kProofCells, 0}, p1 = {kProofCells, 0};
     s_world = WorldMap();
     s_fill = FillChunk(ppu);
-    if (picture) {
+    /* Cave battles build their ground from the map's own tiles, so the proof
+     * can pass on them: a battle never widens as field. */
+    if (picture && !s_battle) {
         Camera(ppu, 0, &cam[0][0], &cam[0][1]);
         p0 = Prove(ppu, 0, cam[0][0], cam[0][1]);
         field = p0.misses <= (s_streak ? kProofKeep : kProofStart) && (p0.distinct || s_streak);
-        if (field && ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 2)) {
+        if (field && !ring2 && ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 2)) {
             if (s_world) {
                 fold = 1;
             } else if (W(0x0D20)) {
@@ -543,7 +550,7 @@ static void FieldPolicy(const Ppu *ppu)
         CullWindow(side);
         /* BG3 (text boxes) stays inside 256, and BG2 unless it is proven map
          * or the world map's sea. */
-        PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold ? 0 : 0x02)));
+        PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold || ring2 ? 0 : 0x02)));
         SpriteSides();
     }
     s_tile_layers = active ? 1 + second : 0;
@@ -587,11 +594,13 @@ static void BattleSides(void)
     static int on = -1;
     if (on < 0) on = !getenv("BOF_WS_BATTLE_BLUR") || atoi(getenv("BOF_WS_BATTLE_BLUR")) != 0;
     const int budget = g_ppu->extraLeftRight;
-    if (!on || s_active || !budget || !g_ppu->renderBuffer || g_ram[0x0101] != 2) return;
     int first = -1, last = -1, n = 0;
     for (int y = 0; y < 224; y++)
         if (s_battle_line[y]) { if (first < 0) first = y; last = y; n++; }
-    if (n < 64 || last - first + 1 != n) return;   /* one unbroken band of ground lines */
+    /* One unbroken band of ground lines that ends before the bottom (the menu
+     * strip turns BG1 off): a field picture never looks like that. */
+    s_battle = n >= 64 && last - first + 1 == n && last < 208;
+    if (!on || !s_battle || s_active || !budget || !g_ppu->renderBuffer) return;
     const int h = n, w = 256 + 2 * budget, stride = (int)(g_ppu->renderPitch / 4);
     uint32_t *top = (uint32_t *)&g_ppu->renderBuffer[(size_t)first * g_ppu->renderPitch];
     uint32_t small[kBlurH][kBlurW];
