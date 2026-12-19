@@ -51,6 +51,21 @@ try
     File.WriteAllText(Path.Combine(game, "language.txt"), "de\n");
     Check(adapter.ReadSettings(profile).Values[NativeConfig.LanguageId].GetString() == "en", "an unknown code shows English, as the game plays");
 
+    // ---- keys: hotkeys, save-state slots and the keyboard pad, all by press-a-key rows
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["key.turbo"].GetString() == "Tab" && snapshot.Values["key.save3"].GetString() == "Shift+F3" && snapshot.Values["pad.a"].GetString() == "X", "key defaults without the files");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["key.turbo"] = OptionValue.From("Space");
+    values["key.save3"] = OptionValue.From("Ctrl+3");
+    values["pad.a"] = OptionValue.From("Return");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    ini = File.ReadAllText(Path.Combine(game, "config.ini"));
+    ini = ini.Replace(" = ", "="); Check(ini.Contains("Turbo=Space") && ini.Contains("Save=Shift+F1,Shift+F2,Ctrl+3,Shift+F4"), "hotkey and slot list written to [KeyMap]");
+    var pad = File.ReadAllText(Path.Combine(game, NativeConfig.KeybindsFile));
+    pad = pad.Replace(" = ", "="); Check(pad.Contains("[player1]") && pad.Contains("a=Return") && pad.Contains("select=Right Shift"), "keybinds.ini written with every pad key");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["key.turbo"].GetString() == "Space" && snapshot.Values["key.save3"].GetString() == "Ctrl+3" && snapshot.Values["pad.a"].GetString() == "Return", "keys read back");
+
     // ---- RetroAchievements: blocked by a translation only
     Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("fr") })!.Contains("Français"), "translation blocks achievements, by name");
     Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("en") }) is null, "English keeps achievements");

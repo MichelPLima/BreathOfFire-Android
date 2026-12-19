@@ -4,64 +4,64 @@
     "net8.0-windows7.0": {
       "Companion.Launcher.Core": {
         "type": "Direct",
-        "requested": "[0.11.0, 0.11.0]",
-        "resolved": "0.11.0",
-        "contentHash": "Fxgi2T6DgSHrVzZVlc/b1K0vu9y4FzaDjIjMoNyiLkHW3RGb8P7C4myqJ4OcC3f9NmG70cwBNT/EQ1rh1sQn6w=="
+        "requested": "[0.12.0, 0.12.0]",
+        "resolved": "0.12.0",
+        "contentHash": "tZzZfwSHD+NmqDhWIHf4SBgx6wp7fJN+m+s/ff5iB2/OaeBl+tETPLCTpdq9zsBLcMIyZtb6s3zTaABysE2yhg=="
       },
       "Companion.Launcher.Input": {
         "type": "Direct",
-        "requested": "[0.11.0, 0.11.0]",
-        "resolved": "0.11.0",
-        "contentHash": "957NwazoJBchy3PU8/oMpLv0kQ4wmn+m9IcgnSfpu2gBAG2Fwhb7LFierTYyZkEZZ8yFS6A4rST4ku5fDA3p9w==",
+        "requested": "[0.12.0, 0.12.0]",
+        "resolved": "0.12.0",
+        "contentHash": "HUR4xK/N23rfFkJNbGkQdDZ78aEhG2q1lh/lOmj8c4Rq0WrlC1hL6AOqWp2sXrMSEhf8G2bOlg5Lm+x3YTtyEQ==",
         "dependencies": {
-          "Companion.Launcher.Core": "0.11.0"
+          "Companion.Launcher.Core": "0.12.0"
         }
       },
       "Companion.Launcher.Languages": {
         "type": "Direct",
-        "requested": "[0.11.0, 0.11.0]",
-        "resolved": "0.11.0",
-        "contentHash": "mOZIFXly7Izgs8diESyzqc5STkJ8jEZARIfxUys+JUNj4XWurGN1if7HwC3S+EwhPNjJMj5U4UmMvlel1nJ5+g==",
+        "requested": "[0.12.0, 0.12.0]",
+        "resolved": "0.12.0",
+        "contentHash": "zFl+fJb9MaKYhot7XqGdUYuxmTe6Dtd2ieVTjZM5OVMb4KJZ45tQBK3eYETiRXQyTU14DTYJTFCE92iPHN8nGQ==",
         "dependencies": {
-          "Companion.Launcher.Core": "0.11.0"
+          "Companion.Launcher.Core": "0.12.0"
         }
       },
       "Companion.Launcher.Music": {
         "type": "Direct",
-        "requested": "[0.11.0, 0.11.0]",
-        "resolved": "0.11.0",
-        "contentHash": "wqwAMkRRM3SwJlqx4gNS5pAaqswWJ0vQcK+vbnClmwJ9wDUISWmVwytrsstOsmBowrioOi7oen0VeMUZJ/N9Ng==",
+        "requested": "[0.12.0, 0.12.0]",
+        "resolved": "0.12.0",
+        "contentHash": "lCT+YMWam+VMTvEIzMlHRDNNLLsMHpHqalrX4X1r1GY243R75Fwr8Amod7hLwAZ4tiXC1ZxDEVnkDHdXKz/r7g==",
         "dependencies": {
-          "Companion.Launcher.Core": "0.11.0"
+          "Companion.Launcher.Core": "0.12.0"
         }
       },
       "Companion.Launcher.RetroAchievements": {
         "type": "Direct",
-        "requested": "[0.11.0, 0.11.0]",
-        "resolved": "0.11.0",
-        "contentHash": "I7BDq92LCcdFBykZNnuLH2Bi15kXFPoVVcJF3zuVW4TvcREvSOn5G+QIB3cP7BjZq7ht1JSZpbaUyiBhKfsv5A==",
+        "requested": "[0.12.0, 0.12.0]",
+        "resolved": "0.12.0",
+        "contentHash": "HCe4lhIJQrjGzRUUu3AqWlqpaq/aDPJe/Fy697ZzoZ3ny9FLnH0uirtNs0rYSRGGfdro1wLkUglKH/yas341VA==",
         "dependencies": {
-          "Companion.Launcher.Core": "0.11.0"
+          "Companion.Launcher.Core": "0.12.0"
         }
       },
       "Companion.Launcher.Updates": {
         "type": "Direct",
-        "requested": "[0.11.0, 0.11.0]",
-        "resolved": "0.11.0",
-        "contentHash": "WOLGPi/D8vHIuwboy0CQudLK/YstjOwNvOpkoGE0TihblNJodPiMRr0Q66k3hi4tw+wbQtYKycLPTzqGGyjBhA=="
+        "requested": "[0.12.0, 0.12.0]",
+        "resolved": "0.12.0",
+        "contentHash": "XAYTHN0oLpjRgTEVOBq9FAlye1ABg9LpsbCm6/d3L8dmgV+BSMfPZOGtGZsm8YJNSwN0hARQ3V5BvDvWnRg0Cw=="
       },
       "Companion.Launcher.Windows": {
         "type": "Direct",
-        "requested": "[0.11.0, 0.11.0]",
-        "resolved": "0.11.0",
-        "contentHash": "nGZ8Ksfh5pGBYOX2N6JVLWNRSSmIeBZry5iT3naKHOgGGsgxiiH5+/ZedNn4Bum7aZIulhGDRQDJLF5FckuU4w==",
+        "requested": "[0.12.0, 0.12.0]",
+        "resolved": "0.12.0",
+        "contentHash": "Px1+bBHL1DaEx+V9rLMKAEdXWLWZgnoUAE5O0Qa1miosya97jqANAukt7YxSf7cIlw0b3xn6J5EU6XQ57mYZ0Q==",
         "dependencies": {
-          "Companion.Launcher.Core": "0.11.0",
-          "Companion.Launcher.Input": "0.11.0",
-          "Companion.Launcher.Languages": "0.11.0",
-          "Companion.Launcher.Music": "0.11.0",
-          "Companion.Launcher.RetroAchievements": "0.11.0",
-          "Companion.Launcher.Updates": "0.11.0"
+          "Companion.Launcher.Core": "0.12.0",
+          "Companion.Launcher.Input": "0.12.0",
+          "Companion.Launcher.Languages": "0.12.0",
+          "Companion.Launcher.Music": "0.12.0",
+          "Companion.Launcher.RetroAchievements": "0.12.0",
+          "Companion.Launcher.Updates": "0.12.0"
         }
       }
     },

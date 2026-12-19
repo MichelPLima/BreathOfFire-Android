@@ -23,6 +23,8 @@ public static class NativeConfig
         new(section, key, new(id, page, label, OptionKind.Choice, OptionValue.From(fallback), help, Choices: choices.Select(c => new ChoiceItem(c.Value, c.Label)).ToArray()));
     private static Field Bool(string id, string page, string label, string section, string key, bool fallback, string help) =>
         new(section, key, new(id, page, label, OptionKind.Boolean, OptionValue.From(fallback), help));
+    private static Field Hotkey(string id, string label, string key, string fallback, string help) =>
+        new("KeyMap", key, OptionDefinition.KeyBinding(id, "Hotkeys", label, fallback, help + " Click, then press the key or key combination.", chords: true));
     private static Field Int(string id, string page, string label, string section, string key, int fallback, int min, int max, string help) =>
         new(section, key, new(id, page, label, OptionKind.Integer, OptionValue.From(fallback), help, min, max));
 
@@ -67,6 +69,20 @@ public static class NativeConfig
             "Off plays the game silently."),
         Int("audio.volume", "Audio", "Volume (%)", "Sound", "Volume", 100, 0, 100,
             "The game's own volume. Keypad + and - change it in 5% steps while you play."),
+        Hotkey("key.turbo", "Fast-forward (hold)", "Turbo", "Tab", "Hold to run the game faster, for example through battles."),
+        Hotkey("key.rewind", "Rewind (hold)", "Rewind", "Backspace", "Hold to step back a few seconds."),
+        Hotkey("key.statemenu", "Save-state menu", "SaveStateMenu", "F11", "Opens the save-state menu, with a picture of each slot."),
+        Hotkey("key.pause", "Pause", "Pause", "Shift+P", "Pauses the game."),
+        Hotkey("key.pausedim", "Pause and dim", "PauseDimmed", "P", "Pauses and darkens the picture."),
+        Hotkey("key.reset", "Reset", "Reset", "Ctrl+R", "Restarts the game, like the console's Reset button."),
+        Hotkey("key.fullscreen", "Window or fullscreen", "Fullscreen", "Alt+Enter", "Switches between a window and fullscreen."),
+        Hotkey("key.bigger", "Bigger window", "WindowBigger", "Ctrl+Up", "Makes the window one size bigger."),
+        Hotkey("key.smaller", "Smaller window", "WindowSmaller", "Ctrl+Down", "Makes the window one size smaller."),
+        Hotkey("key.volup", "Volume up", "VolumeUp", "Keypad +", "Raises the volume by 5%."),
+        Hotkey("key.voldown", "Volume down", "VolumeDown", "Keypad -", "Lowers the volume by 5%."),
+        Hotkey("key.screenshot", "Screenshot", "Screenshot", "PrintScreen", "Saves a picture of the screen."),
+        Hotkey("key.perf", "Show speed", "DisplayPerf", "F", "Shows the frame rate in the title bar."),
+        Hotkey("key.renderer", "Switch renderer", "ToggleRenderer", "R", "Switches between the GPU and software renderers."),
         Bool(RetroAchievementsId, "RetroAchievements", "Use RetroAchievements", "General", "RetroAchievements", true,
             "The game signs in with the saved token and awards Casual (softcore) achievements while you play. On unless you turn it off; without a sign-in it does nothing. Music packs keep it on; a translation turns it off for that session."),
     };
@@ -114,7 +130,39 @@ public static class NativeConfig
             Choices: Multipliers("1", "2", "4", "8", "16")), "gold.txt"),
     };
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option));
+    // ---------------------------------------------------------------- keys kept in lists and in keybinds.ini
+
+    public const string KeybindsFile = "keybinds.ini";
+
+    /// <summary>[KeyMap] Load/Save: one comma list each, ten slots. One press-a-key row per slot.</summary>
+    private static readonly OptionDefinition[] LoadSlots = Enumerable.Range(1, 10).Select(n =>
+        OptionDefinition.KeyBinding($"key.load{n}", "Save states", $"Load slot {n}", $"F{n}", $"Loads save-state slot {n}. Click, then press the key or key combination.", chords: true)).ToArray();
+    private static readonly OptionDefinition[] SaveSlots = Enumerable.Range(1, 10).Select(n =>
+        OptionDefinition.KeyBinding($"key.save{n}", "Save states", $"Save slot {n}", $"Shift+F{n}", $"Saves the moment into slot {n}. Click, then press the key or key combination.", chords: true)).ToArray();
+
+    /// <summary>keybinds.ini [player1]: the SNES pad on the keyboard.</summary>
+    private static readonly (string Key, string Label, string Fallback)[] PadKeys =
+    {
+        ("up", "Up", "Up"), ("down", "Down", "Down"), ("left", "Left", "Left"), ("right", "Right", "Right"),
+        ("a", "A (confirm)", "X"), ("b", "B (cancel, hold to run)", "Z"), ("x", "X (menu)", "S"), ("y", "Y", "A"),
+        ("l", "L", "C"), ("r", "R", "V"), ("start", "Start", "Return"), ("select", "Select", "Right Shift"),
+    };
+    private static readonly OptionDefinition[] PadKeyOptions = PadKeys.Select(k =>
+        OptionDefinition.KeyBinding("pad." + k.Key, "Keyboard", k.Label, k.Fallback, "The key for the SNES " + k.Label.Split(' ')[0] + " button when you play on the keyboard. Click, then press a key.")).ToArray();
+
+    private static void ReadSlots(IniDocument? document, string key, OptionDefinition[] slots, Dictionary<string, JsonElement> values)
+    {
+        var list = document?.Get("KeyMap", key) is { } raw ? KeyNames.SplitList(StripInlineComment(raw)) : Array.Empty<string>();
+        for (var i = 0; i < slots.Length; i++)
+            values[slots[i].Id] = i < list.Count && KeyNames.Normalize(list[i], true) is { } k ? OptionValue.From(k) : slots[i].DefaultValue.Clone();
+    }
+
+    private static string SlotList(OptionDefinition[] slots, IReadOnlyDictionary<string, JsonElement> values) =>
+        KeyNames.JoinList(slots.Select(slot => values[slot.Id].GetString()!));
+
+    private static IEnumerable<OptionDefinition> KeyOptions => LoadSlots.Concat(SaveSlots).Concat(PadKeyOptions);
+
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Concat(KeyOptions);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -125,6 +173,13 @@ public static class NativeConfig
             var text = document?.Get(field.Section, field.Key);
             values[field.Option.Id] = text is null ? field.Option.DefaultValue.Clone() : Parse(field.Option, StripInlineComment(text)) ?? field.Option.DefaultValue.Clone();
         }
+        ReadSlots(document, "Load", LoadSlots, values);
+        ReadSlots(document, "Save", SaveSlots, values);
+        var (pad, padRevision) = new NativeFileStore(Path.Combine(gameFolder, KeybindsFile)).ReadIni();
+        for (var i = 0; i < PadKeys.Length; i++)
+            values[PadKeyOptions[i].Id] = pad?.Get("player1", PadKeys[i].Key) is { } raw && KeyNames.Normalize(StripInlineComment(raw), false) is { } k
+                ? OptionValue.From(k) : PadKeyOptions[i].DefaultValue.Clone();
+        configRevision += "+" + padRevision;
         var (language, languageRevision) = FirstWord(gameFolder, LanguageFile);
         // The game falls back to English for a code it does not know, so that is what is shown.
         values[LanguageId] = OptionValue.From(Language.Choices!.Any(choice => choice.Value == language) ? language! : Translations.English);
@@ -152,7 +207,9 @@ public static class NativeConfig
         bool Changed(string id) => after[id].GetRawText() != before[id].GetRawText();
         var edits = new List<FileEdit>();
         var changed = Fields.Where(field => Changed(field.Option.Id)).ToList();
-        if (changed.Count > 0)
+        var loadChanged = LoadSlots.Any(slot => Changed(slot.Id));
+        var saveChanged = SaveSlots.Any(slot => Changed(slot.Id));
+        if (changed.Count > 0 || loadChanged || saveChanged)
         {
             var store = new NativeFileStore(Path.Combine(gameFolder, ConfigFile));
             var (bytes, revision) = store.Read();
@@ -176,6 +233,19 @@ public static class NativeConfig
                     _ => value.GetString()!,
                 } + comment);
             }
+            if (loadChanged) document.Set("KeyMap", "Load", SlotList(LoadSlots, after));
+            if (saveChanged) document.Set("KeyMap", "Save", SlotList(SaveSlots, after));
+            edits.Add(new(store.FilePath, bytes, revision, document.ToBytes()));
+        }
+        if (PadKeyOptions.Any(option => Changed(option.Id)))
+        {
+            var store = new NativeFileStore(Path.Combine(gameFolder, KeybindsFile));
+            var (bytes, revision) = store.Read();
+            // The game writes keybinds.ini (with its comments) on its first run; until then start from the same defaults.
+            var document = bytes is null ? IniDocument.FromBytes(Encoding.UTF8.GetBytes("# SNES Controller Keybinds\n")) : IniDocument.FromBytes(bytes);
+            for (var i = 0; i < PadKeys.Length; i++)
+                if (bytes is null || Changed(PadKeyOptions[i].Id))
+                    document.Set("player1", PadKeys[i].Key, after[PadKeyOptions[i].Id].GetString()!);
             edits.Add(new(store.FilePath, bytes, revision, document.ToBytes()));
         }
         if (Changed(LanguageId)) edits.Add(TextEdit(gameFolder, LanguageFile, after[LanguageId].GetString()!));
@@ -225,6 +295,8 @@ public static class NativeConfig
                 if (option.Id == "audio.volume") number = Math.Clamp(number, 0, 100);   // the game clamps it too
                 var value = OptionValue.From(number);
                 return OptionValidation.ValidateValue(option, value) is null ? value : null;
+            case OptionKind.Key:
+                return KeyNames.Normalize(text, option.KeyChords) is { } key ? OptionValue.From(key) : null;
             default:
                 var choice = option.Id switch
                 {
