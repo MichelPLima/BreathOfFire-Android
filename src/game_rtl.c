@@ -39,13 +39,14 @@
 #include "snes/interp_bridge.h"
 #include "bof_lang.h"
 #include "bof_playtest.h"
+#include "bof_rando.h"
 #include "bof_widescreen.h"
 
 void GameRunOneFrame(void)
 {
     /* Run-ahead's speculative frames are rewound afterwards, but C state is not: the playtest recorder logs real
      * frames only. */
-    if (!RtlSpeculativeFrame()) BofPlaytestBeforeFrame();
+    if (!RtlSpeculativeFrame()) { BofPlaytestBeforeFrame(); BofRandoBeforeFrame(); }
     snes_beam_frame_driver_run_frame();
 }
 
@@ -76,6 +77,8 @@ static void GameInitialize(void)
     snes_beam_frame_driver_set_native_pace_wait_pc(0x8080AFu, 0x8080D3u);
     /* The player's language (src/bof_lang.c), installed before the reset so no guest code sees English first. */
     BofLangApply();
+    /* The randomizer (src/bof_rando.c) after the language, so it reads the tables the player will play. */
+    BofRandoApply();
     BofPlaytestInitialize();
 }
 

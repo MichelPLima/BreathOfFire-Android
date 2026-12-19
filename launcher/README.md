@@ -12,6 +12,7 @@ game's own files beside the executable and nothing else.
 | RetroAchievements | Sign in, on/off, progress | `retroachievements.token`, `config.ini` |
 | Music | Import an MSU-1 pack (ZIP or folder, any file names), remove it, "Use original music" | `music/bof-<n>.pcm`, `music.txt` |
 | Language | Pick the language, add a translation patch you own | `language.txt`, `languages/*.ips` |
+| Randomizer | On/off, seed (free text), new random seed, preset, Custom's hidden/fishing/trapped rows ([docs/RANDOMIZER.md](../docs/RANDOMIZER.md)) | `randomizer.ini` |
 | Saves | Back up and restore | `saves/` (each translation's `saves/<code>/` too) |
 
 Only keys the game reads are written, and only when they changed; comments, order
