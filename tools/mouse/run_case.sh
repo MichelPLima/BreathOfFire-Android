@@ -19,5 +19,7 @@ SNESRECOMP_DUMP_DIR="$(towin "$OUT")" BOF_ENCOUNTERS=off BOF_MOUSE_LOG=1 BOF_MOU
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy timeout 600 "$EXE" --no-launcher --rom "$ROM" \
   --data-dir "$(towin "$OUT/data")" --load-state "$(towin "$STATE")" --unpaced --script "$(towin "$OUT/host.txt")" \
   > "$OUT/run.log" 2>&1 || true
+if [ -f "$C.nopress" ] && grep -q "^\[mouse\].* press " "$OUT/run.log"; then
+  echo "FAIL $CASE: the mouse pressed a button"; grep "^\[mouse\].* press " "$OUT/run.log" | head -3; exit 1; fi
 if grep -q "exit: script quit" "$OUT/run.log"; then echo "PASS $CASE"; else
   echo "FAIL $CASE: $(grep -o 'exit: .*' "$OUT/run.log" | tail -1)"; grep "^script f=" "$OUT/run.log" | tail -3; exit 1; fi

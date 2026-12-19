@@ -12,7 +12,7 @@
  *
  * Screens: the menu state machine lives in direct page $0F00. In the field (no battle: $0088 bit 7 clear) $0F02 says
  * which menu is up and $0F0C its layout (the tests above kScreens). In battle ($0088 bit 7 set) $0F01 = $08 is the
- * command bar and $18 the item list. Geometry is in the game's
+ * command bar, $0C (with $0F0C = 4) the action icons after Fight, $12 the item sub-bar and $18 the item list. Geometry is in the game's
  * 256x224 picture; in widescreen the menus stay in the middle, so the pillar is subtracted.
  *
  * Tests: BOF_MOUSE_SCRIPT=<file> plays "<frame> move <x> <y>", "<frame> click", "<frame> rclick", "<frame> wheel <n>"
@@ -66,6 +66,9 @@ static int shop_list(void)   /* $12 Buy, $18 the "?" (look at an item) list */
 }
 static int battle_bar(void) { return in_battle() && g_ram[0x0F01] == 0x08; }
 static int battle_items(void) { return in_battle() && g_ram[0x0F01] == 0x18; }
+static int battle_actions(void) { return in_battle() && g_ram[0x0F01] == 0x0C && g_ram[0x0F0C] == 0x04; }   /* after Fight */
+static int battle_item_bar(void) { return in_battle() && g_ram[0x0F01] == 0x12; }
+
 
 static const BofMouseScreen kScreens[] = {
     /* name           active        col     row     top     cols rows div wrapH wrapV  x0  y0  dx  dy   w   h */
@@ -76,6 +79,8 @@ static const BofMouseScreen kScreens[] = {
     { "shop list",    shop_list,    0,      0x0F10, 0,      1,   8,   1,  0,    0,     16, 72,  0, 16, 112, 16 },
     { "battle bar",   battle_bar,   0x0F04, 0,      0,      6,   1,   1,  1,    0,     84, 161, 24, 0, 24, 28 },
     { "battle items", battle_items, 0x0F0B, 0x0F0C, 0x0F0E, 3,   3,   3,  1,    0,     16, 160, 72, 16, 72, 16 },
+    { "battle acts",  battle_actions, 0x0F05, 0,    0,      4,   1,   1,  1,    0,     132, 169, 24, 0, 24, 28 },
+    { "battle ibar",  battle_item_bar, 0x0F07, 0,   0,      3,   1,   1,  1,    0,     140, 177, 24, 0, 24, 28 },
 };
 enum { kScreenCount = (int)(sizeof kScreens / sizeof kScreens[0]) };
 

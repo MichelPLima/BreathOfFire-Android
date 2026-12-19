@@ -1,0 +1,5 @@
+# Negative control: on the field with no menu open the mouse presses nothing (moves, clicks, right click, wheel).
+wait 200
+until 0F02 == 00 1
+dump idle
+quit
