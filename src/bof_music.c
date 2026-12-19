@@ -61,6 +61,7 @@ static unsigned s_track;           /* song whose track is selected; 0 = none */
 static double s_volume = 255, s_target = 255, s_step;
 static int s_last_command_key = -1;
 static char s_status[160] = "No music pack";
+static int s_sound_log;            /* BOF_SOUND_LOG=1 (tests): every song start and chip command, pack or not */
 static int s_log;                  /* BOF_MUSIC_LOG=1: one stderr line per track start, stop and fade */
 #define MLOG(...) do { if (s_log && !RtlSpeculativeFrame()) { fprintf(stderr, "[music] f=%d ", snes_frame_counter); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
 
@@ -88,6 +89,8 @@ uint32 BofMusicStart(CpuState *cpu, uint32 pc24)
     (void)pc24;
     const unsigned song = cpu->A & 0xFF;
     const unsigned stored = cpu->ram[kSongNow];
+    if (s_sound_log && !RtlSpeculativeFrame())
+        fprintf(stderr, "[sound] f=%d song $%02X map %03X\n", snes_frame_counter, song, cpu->ram[0x0C8E] | (cpu->ram[0x0C8F] & 1) << 8);
     /* Already replaced: the hook ran again for the same instruction after A became $30. */
     if (song == kSilence && stored != kSilence && stored <= kLastSong && s_present[stored]) return 0;
     if (song <= kLastSong && s_present[song]) {
@@ -119,6 +122,8 @@ uint32 BofMusicCommand(CpuState *cpu, uint32 pc24)
     const unsigned cmd = cpu->A & 0xFF;
     /* Fast-forward's shadow sound chip hears every command the game sends (src/bof_ffaudio.c). */
     BofFfAudioCommand(cmd, cmd == 0xF6 ? (unsigned)(cpu->ram[kQueue + 2 + slot] | cpu->ram[kQueue + 3 + slot] << 8) : 0);
+    if (s_sound_log)
+        fprintf(stderr, "[sound] f=%d command $%02X rate %02X%02X\n", snes_frame_counter, cmd, cpu->ram[kQueue + 3 + slot], cpu->ram[kQueue + 2 + slot]);
     if (!s_track || cmd < 0xF0) return 0;
     MLOG("command $%02X", cmd);
     switch (cmd) {
@@ -235,7 +240,8 @@ void BofMusicOnMachineReady(void)
     else
         snprintf(s_status, sizeof s_status, "Music pack: %d of %d tracks", s_found, total);
     fprintf(stderr, "[music] %s (%s)\n", s_status, dir[0] ? dir : env);
-    arm(s_found && !s_original);
+    s_sound_log = getenv("BOF_SOUND_LOG") != NULL;
+    arm((s_found && !s_original) || s_sound_log);
 
     static const char *const kChoices[] = { "PACK", "ORIGINAL" };
     SnesSettingItem it;

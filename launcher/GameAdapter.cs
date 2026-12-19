@@ -95,6 +95,8 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
         var theme = new LauncherTheme("#130D10", "#21161B", "#F08C2C", "#F6EEE6", "#B8A6A0")
         {
             Logo = KeyArt.EnsureLogo(root, folder, DefaultRom(folder)),
+            // The game's own cursor/confirm/cancel sounds, rendered from the player's ROM (see UiSoundsArt).
+            Sounds = UiSoundsArt.Ensure(root, folder, DefaultRom(folder)),
             Kicker = "Super Nintendo · Recompiled",
             RuleColor = "#A060E0",
         };

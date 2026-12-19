@@ -199,6 +199,27 @@ try
     }
     else skipped.Add("game round trip (set BOF_EXE to the built game and BOF_ROM)");
 
+    // ---- UI sounds from the ROM: the game folder's stand-in exe cannot make them, so none, and a stamp stops retries
+    if (haveRom)
+    {
+        Check(UiSoundsArt.Ensure(Path.Combine(root, "data"), game, rom!) is null, "no UI sounds from a stand-in exe");
+        Check(File.Exists(Path.Combine(UiSoundsArt.Folder(Path.Combine(root, "data")), ".failed")), "a failed attempt is stamped");
+    }
+    if (exe is not null && File.Exists(exe) && haveRom)
+    {
+        var sfxData = Path.Combine(root, "sfx-data");
+        var sounds = UiSoundsArt.Ensure(sfxData, Path.GetDirectoryName(Path.GetFullPath(exe))!, rom!);
+        Check(sounds is not null, "UI sounds made from the ROM");
+        foreach (var file in new[] { sounds!.Move!, sounds.Accept!, sounds.Back! })
+        {
+            var wav = File.ReadAllBytes(file);
+            Check(wav.Length > 44 + 4 * 2000 && System.Text.Encoding.ASCII.GetString(wav, 0, 4) == "RIFF" && BitConverter.ToInt32(wav, 24) == 44100
+                  && BitConverter.ToInt16(wav, 22) == 2 && BitConverter.ToInt16(wav, 34) == 16, "a 16-bit stereo 44.1 kHz WAV: " + Path.GetFileName(file));
+        }
+        Check(UiSoundsArt.Ensure(sfxData, game, rom!) is not null, "made once: found again without running the game");
+    }
+    else skipped.Add("UI sounds from the ROM (set BOF_EXE and BOF_ROM)");
+
     MusicPackImporter.Remove(adapter, profile);
     Check(!Directory.Exists(music), "remove deletes the music folder");
 
