@@ -118,33 +118,9 @@ snesrecomp_target_desktop_host(BreathOfFireSNESRecomp)
 # opens on that dump rather than asking for one.
 snesrecomp_target_rom_cache(BreathOfFireSNESRecomp)
 
-# Shared Dear ImGui pre-boot launcher (ROM picker, verification, display /
-# audio / input settings). Self-contained: it brings its own ImGui, GL link and
-# staged assets, and defines RECOMP_LAUNCHER so src/main.c compiles its GUI path.
-set(RECOMP_UI_ROOT "${CMAKE_SOURCE_DIR}/recomp-ui" CACHE PATH
-    "Root directory of the recomp-ui launcher repo" FORCE)
-if(NOT EXISTS "${RECOMP_UI_ROOT}/recomp_ui.cmake")
-    message(FATAL_ERROR
-        "recomp-ui missing at ${RECOMP_UI_ROOT}.\n"
-        "Run: git submodule update --init --recursive recomp-ui")
-endif()
-include(${RECOMP_UI_ROOT}/recomp_ui.cmake)
-# BOXART stages launcher_assets/img/boxart.tga beside the exe; the launcher
-# shows assets/img/boxart.tga by default. EXISTS-guarded in recomp_ui.cmake,
-# so this configures cleanly before any art is fetched.
-recomp_target_launcher_ui(BreathOfFireSNESRecomp CONSOLE snes
-    BOXART "${CMAKE_SOURCE_DIR}/launcher_assets/img/boxart.tga")
-
-# Generate & rebuild from inside the launcher: pick ROM -> recompile locally
-# -> cmake --build -> relaunch. The implementation is the framework's; this
-# project contributes no configuration (snesrecomp_codegen_host_autowire in
-# src/main.c). recomp-ui/src is on the include path because the host speaks
-# RecompLauncherCGameInfo.
-target_sources(BreathOfFireSNESRecomp PRIVATE
-    ${SNESRECOMP_ROOT}/host/snesrecomp_codegen_host.c)
-target_include_directories(BreathOfFireSNESRecomp PRIVATE
-    ${SNESRECOMP_ROOT}/host
-    ${RECOMP_UI_ROOT}/src)
+# No recomp-ui: the Breath of Fire Companion Launcher (launcher/) is the only launcher. Without
+# RECOMP_LAUNCHER the host opens the ROM given on the command line, the cached rom.cfg, or a native
+# file picker.
 
 # Netplay is not built into this target.
 # No multitap: two seats, one controller per port.

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+echo "package_release.sh: disabled. The toolkit setup pack stages recomp-ui, which this project never ships;
+  releases are to be packaged around the Companion Launcher instead." >&2; exit 1
 # Package a Breath of Fire release: a SETUP PACK.
 #
 # The zip does not contain the game. It contains a setup program (the host

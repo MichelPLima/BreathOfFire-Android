@@ -60,11 +60,9 @@ both from ever being committed.
 ./build/BreathOfFireSNESRecomp /path/to/Breath of Fire (USA).sfc # or name it and skip the launcher
 ```
 
-With no ROM on the command line the build opens the recomp-ui launcher: a ROM
-picker with a verification badge, plus display / audio / input settings. Your
-choice is cached in `rom.cfg` beside the executable, so the next launch opens
-on it and "Skip launcher on boot" makes it immediate. If the launcher is not
-built in (`--no-recomp-ui`), the host falls back to a native file picker.
+With no ROM on the command line the game opens the ROM cached in `rom.cfg` beside the executable,
+or asks for one with a native file picker. Settings live in the Companion Launcher (`launcher/`)
+and the in-game settings menu. This project does not use recomp-ui.
 
 Either way the ROM is checked against the digests above before anything boots
 — a dump that could not have produced this build is refused at the door rather
