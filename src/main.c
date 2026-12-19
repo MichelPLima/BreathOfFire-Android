@@ -31,6 +31,7 @@
 #include "bof_music.h"
 #include "bof_text.h"
 #include "bof_run.h"
+#include "bof_teleport.h"
 #include "bof_widescreen.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
@@ -58,6 +59,7 @@ static void BofOnMachineReady(void)
     BofMusicOnMachineReady();
     BofTextOnMachineReady();
     BofRunOnMachineReady();
+    BofTeleportOnMachineReady();
 }
 
 static const SnesDesktopHostGame kGameHost = {
