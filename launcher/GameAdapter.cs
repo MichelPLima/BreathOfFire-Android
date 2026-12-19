@@ -29,7 +29,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
     /// <param name="gameFolder">The game folder to use instead of the saved one (the --game argument).</param>
     public GameAdapter(string? dataRoot = null, string? gameFolder = null) : this(Prepare(dataRoot, gameFolder)) { }
 
-    private GameAdapter((string Root, string Folder) startup) : base(BuildDefinition(startup.Folder), new[] { Original }, startup.Root)
+    private GameAdapter((string Root, string Folder) startup) : base(BuildDefinition(startup.Folder, startup.Root), new[] { Original }, startup.Root)
     {
         StartupFolder = startup.Folder;
     }
@@ -80,7 +80,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
 
     private static bool Usable(string? folder) => folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
 
-    private static GameDefinition BuildDefinition(string folder)
+    private static GameDefinition BuildDefinition(string folder, string root)
     {
         var options = new List<OptionDefinition>
         {
@@ -90,7 +90,15 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
                 "The full path to your own Breath of Fire (USA) ROM. It is checked, never copied or changed. Translations are added on the Language page, not by patching this file."),
         };
         options.AddRange(NativeConfig.Options);
-        return new(GameId, "Breath of Fire", "SNES recomp port · USA", options);
+        // Colours from the title logo: ember-black ground, fire orange, the lettering's purple. The logo itself is cut from
+        // the player's own ROM the first time it is usable (see KeyArt); nothing of the game's art ships with the launcher.
+        var theme = new LauncherTheme("#130D10", "#21161B", "#F08C2C", "#F6EEE6", "#B8A6A0")
+        {
+            Logo = KeyArt.EnsureLogo(root, folder, DefaultRom(folder)),
+            Kicker = "Super Nintendo · Recompiled",
+            RuleColor = "#A060E0",
+        };
+        return new(GameId, "Breath of Fire", "SNES recomp port · USA", options, Branding: theme);
     }
 
     /// <summary>The ROM to suggest: rom.cfg's path if it is the USA ROM, else the usual file name in the game folder.</summary>
