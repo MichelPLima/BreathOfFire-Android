@@ -64,7 +64,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
     /// Each is copied into the new version; anything the new release ships itself is left as shipped.</summary>
     public void MigrateInstall(UpdateMigrationContext context)
     {
-        foreach (var file in new[] { NativeConfig.ConfigFile, "keybinds.ini", "rom.cfg", TokenFile, "widescreen.txt" }.Concat(NativeConfig.WordFiles))
+        foreach (var file in new[] { NativeConfig.ConfigFile, "keybinds.ini", "rom.cfg", TokenFile }.Concat(NativeConfig.WordFiles).Distinct())
             context.CarryFile(file);
         foreach (var folder in new[] { "saves", MusicFolder, LanguagesFolder })
         {
