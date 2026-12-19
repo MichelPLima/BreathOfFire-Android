@@ -29,6 +29,8 @@
  */
 #include "bof_music.h"
 
+#include "bof_ffaudio.h"
+
 #include "common_rtl.h"
 #include "host_paths.h"
 #include "mod_hook.h"
@@ -115,6 +117,8 @@ uint32 BofMusicCommand(CpuState *cpu, uint32 pc24)
     if (key == s_last_command_key) return 0;
     s_last_command_key = key;
     const unsigned cmd = cpu->A & 0xFF;
+    /* Fast-forward's shadow sound chip hears every command the game sends (src/bof_ffaudio.c). */
+    BofFfAudioCommand(cmd, cmd == 0xF6 ? (unsigned)(cpu->ram[kQueue + 2 + slot] | cpu->ram[kQueue + 3 + slot] << 8) : 0);
     if (!s_track || cmd < 0xF0) return 0;
     MLOG("command $%02X", cmd);
     switch (cmd) {
@@ -184,6 +188,7 @@ static void music_set(void *ud, int value)
 }
 
 const char *BofMusicStatus(void) { return s_status; }
+int BofMusicHooksArmed(void) { return s_armed; }
 
 static void arm(int on)
 {

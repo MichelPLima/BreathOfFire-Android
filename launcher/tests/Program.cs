@@ -53,6 +53,23 @@ try
     Check(File.ReadAllText(Path.Combine(game, "tts.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "timer.txt")).Trim() == "both", "tts.txt and timer.txt written");
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
+
+    // ---- colour filter, fast-forward speed (config.ini) and fast-forward music (ff_music.txt)
+    Check(snapshot.Values["video.color_filter"].GetString() == "none" && snapshot.Values["video.color_filter_strength"].GetInt32() == 70
+        && snapshot.Values["game.turbo_speed"].GetString() == "0" && snapshot.Values["game.ff_music"].GetString() == "normal", "colour filter off, fast-forward max at normal tempo by default");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["video.color_filter"] = OptionValue.From("deuteranopia-sim");
+    values["video.color_filter_strength"] = OptionValue.From(40);
+    values["game.turbo_speed"] = OptionValue.From("4");
+    values["game.ff_music"] = OptionValue.From("mute");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    ini = File.ReadAllText(Path.Combine(game, "config.ini"));
+    Check(ini.Contains("ColorFilter=deuteranopia-sim") && ini.Contains("ColorFilterStrength=40") && ini.Contains("TurboSpeed=4"), "config.ini: colour filter and fast-forward speed written");
+    Check(File.ReadAllText(Path.Combine(game, "ff_music.txt")).Trim() == "mute", "ff_music.txt written");
+    File.WriteAllText(Path.Combine(game, "config.ini"), ini.Replace("ColorFilter=deuteranopia-sim", "ColorFilter = tritan"));
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["video.color_filter"].GetString() == "tritanopia" && snapshot.Values["game.turbo_speed"].GetString() == "4"
+        && snapshot.Values["game.ff_music"].GetString() == "mute", "short filter names read as the game reads them; speed and music read back");
     File.WriteAllText(Path.Combine(game, "language.txt"), "de\n");
     Check(adapter.ReadSettings(profile).Values[NativeConfig.LanguageId].GetString() == "en", "an unknown code shows English, as the game plays");
 
