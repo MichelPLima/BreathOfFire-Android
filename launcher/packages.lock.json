@@ -44,6 +44,12 @@
           "Companion.Launcher.Core": "0.8.2"
         }
       },
+      "Companion.Launcher.Updates": {
+        "type": "Direct",
+        "requested": "[0.8.2, 0.8.2]",
+        "resolved": "0.8.2",
+        "contentHash": "bfkAxQWZo4QEG+oTXrfkpQkh6y5ntdkJP1udZBNxbaRTdrHlLossnxhcl+KQllUjLSAwTfg/K+VsKksa/6X/PQ=="
+      },
       "Companion.Launcher.Windows": {
         "type": "Direct",
         "requested": "[0.8.2, 0.8.2]",
@@ -57,11 +63,6 @@
           "Companion.Launcher.RetroAchievements": "0.8.2",
           "Companion.Launcher.Updates": "0.8.2"
         }
-      },
-      "Companion.Launcher.Updates": {
-        "type": "Transitive",
-        "resolved": "0.8.2",
-        "contentHash": "bfkAxQWZo4QEG+oTXrfkpQkh6y5ntdkJP1udZBNxbaRTdrHlLossnxhcl+KQllUjLSAwTfg/K+VsKksa/6X/PQ=="
       }
     },
     "net8.0-windows7.0/win-x64": {}
