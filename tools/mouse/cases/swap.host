@@ -1,0 +1,14 @@
+# Swap: first pick ($0F02 = $16, $0F03 = 2, row $0F23), second pick in two columns ($0F03 = 4: column $0F22, row $0F23).
+wait 20
+press y 8
+until 0F02 == 12 300
+until 0F02 == 16 400
+until 0F23 == 01 400
+until 0F03 == 04 400
+until 0F22 == 01 400
+until 0F23 == 02 400
+wait 12
+dump s12
+until 0F03 == 02 400
+dump back
+quit

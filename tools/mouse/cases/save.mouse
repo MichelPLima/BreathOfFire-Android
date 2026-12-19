@@ -1,0 +1,5 @@
+350 move 128 190
+351 wheel 1
+450 wheel -1
+550 wheel 1
+650 click

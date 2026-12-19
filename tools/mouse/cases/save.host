@@ -1,0 +1,22 @@
+# Save at the dragon statue: its Yes/No question (text engine $0F40 = $0C, answer = bit 7 of $0F5C: $66 Yes, $E6 No; Yes first).
+# Wheel down = No, up = Yes, down = No again; the click answers No, so nothing is saved ("Come back later").
+wait 10
+press up 120
+wait 10
+press a 8
+wait 90
+press a 8
+until 0F40 == 0C 400
+until 0F5C == E6 400
+wait 12
+dump no1
+until 0F5C == 66 400
+wait 12
+dump yes
+until 0F5C == E6 400
+wait 12
+dump no2
+until 0F40 != 0C 400
+wait 60
+dump answered
+quit

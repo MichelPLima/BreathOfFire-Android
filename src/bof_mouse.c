@@ -47,12 +47,13 @@ typedef struct BofMouseScreen {
     int (*active)(void);
     uint16_t col_addr, row_addr, top_addr;   /* WRAM bytes; 0 = none */
     uint8_t cols, rows, row_div, wrap_h, wrap_v;
+    int (*col_fn)(void);                     /* non-NULL: reads the column instead of col_addr */
     int16_t x0, y0, dx, dy, w, h;            /* cell (c, r) = x0 + dx*c, y0 + dy*r, w x h */
 } BofMouseScreen;
 
 static int in_battle(void) { return (g_ram[0x0088] & 0x80) != 0; }
 /* $0F0C is the layout of the open menu: $C6 the field bar, $C8/$D4 the item sub-bar, $D2 the item list, $C4 a shop. */
-static int field_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x12 && g_ram[0x0F0C] == 0xC6; }
+static int field_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x12 && g_ram[0x0F0C] != 0xC4; }   /* $12 in a shop is Buy */
 static int item_bar(void) { return !in_battle() && g_ram[0x0F02] == 0x06 && (g_ram[0x0F0C] == 0xC8 || g_ram[0x0F0C] == 0xD4); }
 static int item_list(void)
 {
@@ -60,27 +61,59 @@ static int item_list(void)
     return !in_battle() && g_ram[0x0F0C] == 0xD2 && (m == 0x08 || m == 0x0E || m == 0x1C);
 }
 static int shop_bar(void) { return !in_battle() && g_ram[0x0F0C] == 0xC4 && g_ram[0x0F02] == 0x10 && g_ram[0x0F03] == 0x02; }
-static int shop_list(void)   /* $12 Buy, $18 the "?" (look at an item) list */
+static int shop_list(void)   /* $12 Buy, $14 the second icon's list, $18 the "?" (look at an item) list */
 {
-    return !in_battle() && g_ram[0x0F0C] == 0xC4 && (g_ram[0x0F02] == 0x12 || g_ram[0x0F02] == 0x18);
+    const uint8_t m = g_ram[0x0F02];
+    return !in_battle() && g_ram[0x0F0C] == 0xC4 && (m == 0x12 || m == 0x14 || m == 0x18);
 }
+static int sell_list(void) { return !in_battle() && g_ram[0x0F0C] == 0xC4 && g_ram[0x0F02] == 0x16; }   /* the bag, 3 columns */
+/* Party screens. $0F0C is not their layout (it keeps what the last member's sub-screen left), so they go by $0F02 and
+ * $0F03: $0F03 = 2 is the first pick, with $0F02 $16 Swap, $18 ST, $20 equip, $22 magic; $0F03 = 4 the next screen. */
+static int party_pick(void)
+{
+    const uint8_t m = g_ram[0x0F02];
+    return !in_battle() && g_ram[0x0F0C] != 0xC4 && g_ram[0x0F03] == 0x02 && (m == 0x16 || m == 0x18 || m == 0x20 || m == 0x22);
+}
+static int swap_pick(void) { return !in_battle() && g_ram[0x0F02] == 0x16 && g_ram[0x0F03] == 0x04; }
+static int order_pick(void) { return !in_battle() && g_ram[0x0F02] == 0x24 && g_ram[0x0F03] == 0x02; }
+static int magic_list(void) { return !in_battle() && g_ram[0x0F02] == 0x22 && g_ram[0x0F03] == 0x06; }
+static int equip_list(void) { return !in_battle() && g_ram[0x0F02] == 0x20 && g_ram[0x0F03] == 0x04 && g_ram[0x0F0E] == 0x03; }
+static int status_sheet(void) { return !in_battle() && g_ram[0x0F02] == 0x18 && g_ram[0x0F03] == 0x04; }
 static int battle_bar(void) { return in_battle() && g_ram[0x0F01] == 0x08; }
 static int battle_items(void) { return in_battle() && g_ram[0x0F01] == 0x18; }
 static int battle_actions(void) { return in_battle() && g_ram[0x0F01] == 0x0C && g_ram[0x0F0C] == 0x04; }   /* after Fight */
-static int battle_item_bar(void) { return in_battle() && g_ram[0x0F01] == 0x12; }
+static int battle_item_bar(void) { return in_battle() && g_ram[0x0F01] == 0x12 && g_ram[0x0F0C] == 0x03; }
+/* Target pick after Fight's attack: also $0F01 = $12, but $0F0C = 0 and $0F06 = 6. Cursor $0F0A = the enemy. Enemies
+ * stand where each formation puts them, so there are no cells: the wheel steps the game's own target cursor, left click
+ * takes the target it shows (A), right click backs out (B). */
+/* A Yes/No question in dialogue (the dragon statue's "Do you wish to tell me your story?" that saves): the text engine
+ * ($0F40 direct page) waits in state $0C, and bit 7 of $0F5C is the answer, 0 Yes, 1 No (Left/Right flip it; Yes is
+ * first). The box sits where the dialogue does, so no cells: the wheel flips the answer, left click takes it (A). */
+static int yes_no(void) { return g_ram[0x0F40] == 0x0C; }
+static int yes_no_col(void) { return g_ram[0x0F5C] >> 7; }
+static int battle_target(void) { return in_battle() && g_ram[0x0F01] == 0x12 && g_ram[0x0F0C] == 0x00 && g_ram[0x0F06] == 0x06; }
 
 
 static const BofMouseScreen kScreens[] = {
-    /* name           active        col     row     top     cols rows div wrapH wrapV  x0  y0  dx  dy   w   h */
-    { "field bar",    field_bar,    0x0F04, 0,      0,      8,   1,   1,  1,    0,     28, 17, 24,  0, 24, 28 },
-    { "item bar",     item_bar,     0x0F04, 0,      0,      4,   1,   1,  1,    0,     76, 25, 24,  0, 24, 28 },
-    { "item list",    item_list,    0x0F0F, 0x0F10, 0x0F12, 3,   9,   1,  1,    0,     16, 72, 72, 16, 72, 16 },
-    { "shop bar",     shop_bar,     0x0F04, 0,      0,      5,   1,   1,  1,    0,     20, 17, 24,  0, 24, 28 },
-    { "shop list",    shop_list,    0,      0x0F10, 0,      1,   8,   1,  0,    0,     16, 72,  0, 16, 112, 16 },
-    { "battle bar",   battle_bar,   0x0F04, 0,      0,      6,   1,   1,  1,    0,     84, 161, 24, 0, 24, 28 },
-    { "battle items", battle_items, 0x0F0B, 0x0F0C, 0x0F0E, 3,   3,   3,  1,    0,     16, 160, 72, 16, 72, 16 },
-    { "battle acts",  battle_actions, 0x0F05, 0,    0,      4,   1,   1,  1,    0,     132, 169, 24, 0, 24, 28 },
-    { "battle ibar",  battle_item_bar, 0x0F07, 0,   0,      3,   1,   1,  1,    0,     140, 177, 24, 0, 24, 28 },
+    { "yes/no",       yes_no,       0,      0,      0,      2,   1,   1,  1,    0, yes_no_col,  0,  0,  0,  0,  0,  0 },
+    /* name           active        col     row     top     cols rows div wrapH wrapV colfn x0  y0  dx  dy   w   h */
+    { "field bar",    field_bar,    0x0F04, 0,      0,      8,   1,   1,  1,    0, 0,     28, 17, 24,  0, 24, 28 },
+    { "item bar",     item_bar,     0x0F04, 0,      0,      4,   1,   1,  1,    0, 0,     76, 25, 24,  0, 24, 28 },
+    { "item list",    item_list,    0x0F0F, 0x0F10, 0x0F12, 3,   9,   1,  1,    0, 0,     16, 72, 72, 16, 72, 16 },
+    { "shop bar",     shop_bar,     0x0F04, 0,      0,      5,   1,   1,  1,    0, 0,     20, 17, 24,  0, 24, 28 },
+    { "shop list",    shop_list,    0,      0x0F10, 0,      1,   8,   1,  0,    0, 0,     16, 72,  0, 16, 112, 16 },
+    { "sell list",    sell_list,    0x0F0F, 0x0F10, 0x0F12, 3,   8,   1,  1,    0, 0,     16, 72, 72, 16, 72, 16 },
+    { "party pick",   party_pick,   0,      0x0F23, 0,      1,   4,   1,  0,    1, 0,      0, 64,  0, 40, 128, 40 },
+    { "swap pick",    swap_pick,    0x0F22, 0x0F23, 0,      2,   4,   1,  0,    0, 0,      0, 64, 128, 40, 128, 40 },
+    { "order",        order_pick,   0x0F04, 0,      0,      4,   1,   1,  0,    0, 0,     24, 150, 48,  0, 48, 40 },
+    { "magic list",   magic_list,   0x0F0F, 0x0F10, 0x0F12, 3,   6,   1,  1,    0, 0,     16, 72, 72, 16, 72, 16 },
+    { "status sheet", status_sheet, 0,      0,      0,      1,   1,   1,  0,    0, 0,      0,  0,  0,  0, 256, 224 },
+    { "equip list",   equip_list,   0x0F0F, 0x0F10, 0x0F12, 3,   4,   1,  1,    0, 0,     16, 128, 72, 16, 72, 16 },
+    { "battle bar",   battle_bar,   0x0F04, 0,      0,      6,   1,   1,  1,    0, 0,     84, 161, 24, 0, 24, 28 },
+    { "battle items", battle_items, 0x0F0B, 0x0F0C, 0x0F0E, 3,   3,   3,  1,    0, 0,     16, 160, 72, 16, 72, 16 },
+    { "battle acts",  battle_actions, 0x0F05, 0,    0,      4,   1,   1,  1,    0, 0,     132, 169, 24, 0, 24, 28 },
+    { "battle target", battle_target, 0x0F0A, 0,    0,      16,  1,   1,  0,    0, 0,      0,  0,  0,  0,  0,  0 },
+    { "battle ibar",  battle_item_bar, 0x0F07, 0,   0,      3,   1,   1,  1,    0, 0,     140, 177, 24, 0, 24, 28 },
 };
 enum { kScreenCount = (int)(sizeof kScreens / sizeof kScreens[0]) };
 
@@ -110,7 +143,11 @@ static int s_script_count, s_script_pos;
 
 /* ---------------------------------------------------------------- cursor geometry */
 
-static int cur_col(const BofMouseScreen *s) { return s->col_addr ? g_ram[s->col_addr] : 0; }
+static int cur_col(const BofMouseScreen *s)
+{
+    if (s->col_fn) return s->col_fn();
+    return s->col_addr ? g_ram[s->col_addr] : 0;
+}
 static int cur_row(const BofMouseScreen *s) { return s->row_addr ? g_ram[s->row_addr] / s->row_div : 0; }
 static int top_row(const BofMouseScreen *s) { return s->top_addr ? g_ram[s->top_addr] / s->cols : 0; }
 static int signature(const BofMouseScreen *s) { return cur_col(s) | cur_row(s) << 8 | top_row(s) << 16; }
@@ -286,6 +323,8 @@ uint32_t BofMouseTitleInputs(uint32_t human)
         s_click_pending = 0;
         if (hit(s, s_cx, s_cy, &c, &r)) {
             s_tc = c; s_tr = top_row(s) + r; s_target = 1; s_refused = 0; s_want_a = 1; s_click_age = 0;
+        } else if (s->w == 0 && s_cx >= 0) {   /* a screen without cells: the click takes what the cursor shows */
+            s_tc = cur_col(s); s_tr = top_row(s) + cur_row(s); s_target = 1; s_refused = 0; s_want_a = 1; s_click_age = 0;
         }
     }
     if (s_want_a && ++s_click_age > kClickLife) { s_want_a = 0; s_target = 0; }
