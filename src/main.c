@@ -34,6 +34,9 @@
 #include "bof_assist.h"
 #include "bof_teleport.h"
 #include "bof_widescreen.h"
+#include "bof_stats.h"
+#include "bof_timer.h"
+#include "bof_tts.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -63,6 +66,24 @@ static void BofOnMachineReady(void)
     BofWideOnMachineReady();
     BofAssistOnMachineReady();
     BofTeleportOnMachineReady();
+    BofStatsOnMachineReady();
+    BofTimerOnMachineReady();
+    BofTtsOnMachineReady();
+}
+
+/* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
+static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
+{
+    (void)stats;
+    BofStatsAfterFrame();
+    BofTimerAfterFrame();
+}
+
+static void BofOnShutdown(void)
+{
+    BofStatsOnShutdown();
+    BofTimerOnShutdown();
+    BofTtsOnShutdown();
 }
 
 static const SnesDesktopHostGame kGameHost = {
@@ -81,6 +102,10 @@ static const SnesDesktopHostGame kGameHost = {
     .sram_path           = "saves/save.srm",
     .on_rom_loaded       = BofLangOnRomLoaded,
     .on_machine_ready    = BofOnMachineReady,
+    /* Lifetime stats and the speedrun timer (src/bof_stats.c, src/bof_timer.c), TTS worker shutdown. */
+    .after_run_frame     = BofAfterRunFrame,
+    .on_reset            = BofStatsOnReset,
+    .on_shutdown         = BofOnShutdown,
     /* Widescreen field and world map (src/bof_widescreen.c). */
     .native_widescreen   = 1,
     .widescreen_mod      = BofWideMod,
