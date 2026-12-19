@@ -5,7 +5,8 @@
  *                    speculative ones), / 60.0988 for seconds. Lag frames count, as on a console with a capture
  *                    card; time frozen in the Esc menu does not (no frame runs).
  *   real time (RTA)  wall clock from the start.
- * Start: "New game" (the game block is cleared for a new game, $80:F6E6) or "Load" (any save slot loaded).
+ * Start: "New game" (the first frame of the prologue after a name was entered on the title) or "Load a save"
+ * (the first frame of play after a save was loaded from the title); see src/bof_stats.c.
  * Splits come from the observer in src/bof_stats.c:
  *   boss:XX          a battle started with script XX ($94:EC40) was won. Boss scripts from the battle design
  *                    (formation = $8B:B3FF + script).
@@ -15,7 +16,7 @@
  * In an ordered list the next split advances; an event that matches a later split is recorded as out of order
  * and does not move the pointer, so a route change never loses a split. The last split ends the run.
  *
- * A save state, rewind or reset during a run marks it as practice: it still times, but never sets a PB or
+ * A save state or rewind during a run marks it as practice (a console reset does not): it still times, but never sets a PB or
  * a gold. Files in the data folder: speedrun/current.json (written at each split), speedrun/pb.json (PB split
  * times and best segments, game time), speedrun/splits.example.json (the built-in list, to copy and edit).
  * LiveSplit Server output is planned, not built. */
@@ -67,7 +68,6 @@ static int map_name_char(unsigned c)
     if (c == 0x7F) return ' ';
     if (c >= 0x81 && c <= 0x9A) return 'a' + (int)(c - 0x81);
     if (c >= 0xC1 && c <= 0xDA) return 'A' + (int)(c - 0xC1);
-    if (c == '>') return '.';
     if (c == ')') return '\'';
     if (c >= 0x20 && c < 0x7F && c != '"' && c != '\\') return (int)c;
     return -1;
@@ -383,11 +383,11 @@ static void on_event(const BofEvent *ev)
     if (s_mode == kModeOff) return;
     char e[16];
     switch (ev->kind) {
-    case kBofEv_NewGame:
-        if (s_start == kStartNewGame) start_run();
-        break;
-    case kBofEv_SlotLoaded:
-        if (s_start == kStartLoad && s_state != kBofTimer_Running) start_run();
+    case kBofEv_GameStarted:
+        /* New game: the first frame of the prologue after a name was entered (a new run every time).
+         * Load a save: the first frame of play after a save is loaded from the title, unless a run is going. */
+        if (ev->a && s_start == kStartNewGame) start_run();
+        else if (!ev->a && s_start == kStartLoad && s_state != kBofTimer_Running) start_run();
         break;
     case kBofEv_BattleEnd:
         if (ev->a > 0 && ev->b == kBofOutcome_Won) { snprintf(e, sizeof e, "boss:%02X", ev->a); on_split_event(e); }
@@ -397,7 +397,9 @@ static void on_event(const BofEvent *ev)
         on_split_event(e);
         break;
     case kBofEv_TimelineJump:
-        if (s_state == kBofTimer_Running && !s_practice) {
+        /* A console reset is part of a run (IGT goes on counting the frames after it); a save state or rewind
+         * is not. */
+        if (s_state == kBofTimer_Running && !s_practice && !ev->a) {
             s_practice = 1;
             if (s_log) fprintf(stderr, "[timer] timeline jump: this run is practice now\n");
             write_current();

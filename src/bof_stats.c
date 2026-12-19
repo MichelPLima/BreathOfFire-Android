@@ -17,7 +17,7 @@
  *   play time         emulated frames with a game in WRAM ("CAPCOM!!" at $7E:5002), real frames only.
  *
  * Per save: the game keeps three SRAM slots ($80:FC5C copies slot A into the game block $7E:5000, $80:FC8E
- * copies it back, $80:F6E6 clears it for a new game; the slot in play is $7E:FFFC). The stats shown for "this
+ * copies it back, $80:F6E6 clears it on the way to the title; the slot in play is $7E:FFFC). The stats shown for "this
  * save" are the ones stored with that slot when it was loaded, plus everything since. An in-game save stores
  * them with the slot, so reloading an older save brings back that save's numbers, like its gold. The global
  * totals count everything ever played and never go back. Nothing is written to SRAM.
@@ -72,6 +72,7 @@ static Record s_global, s_session, s_live;      /* live = the save in play */
 static Record s_slot[kBofStatsSlots];           /* as stored with each SRAM slot */
 static int s_slot_present[kBofStatsSlots];
 static int s_cur_slot = -1;
+static int s_title, s_title_named;              /* on the title after a boot; a name was entered there */
 static int s_enabled = 1;
 static int s_log;                               /* BOF_STATS_LOG: one stderr line per event (tests) */
 static int s_dirty;
@@ -89,6 +90,8 @@ static uint8_t s_prev_dead[kBattlers];
 static int s_hit_value, s_hit_age;              /* a hit waiting for its target; age < 0: none */
 static unsigned s_prev_map;
 static int s_fish_item = -1;
+static unsigned s_defeat_d;
+static int s_defeat_frame = -1;               /* last defeat seen (repeat filter; cleared on a timeline jump) */
 static uint8_t s_seen_battle[kBofStatsEnemyIds];   /* the loader runs twice per enemy: count each id once a battle */
 
 /* Timeline-jump detection: the low 8 KiB of WRAM and the game block as they were after the last real frame. */
@@ -293,7 +296,10 @@ uint32 BofStatsSlotLoad(CpuState *cpu, uint32 pc24)
     (void)pc24;
     if (!live()) return 0;
     const int slot = cpu->A & 0xFF;
-    if (slot < kBofStatsSlots) use_slot(slot);
+    if (slot < kBofStatsSlots) {
+        use_slot(slot);
+        if (s_title && s_title_named) memset(&s_live, 0, sizeof s_live);   /* a new game in this slot */
+    }
     if (s_log) fprintf(stderr, "[stats] slot %d loaded at frame %d\n", slot + 1, snes_frame_counter);
     emit(kBofEv_SlotLoaded, slot, 0, 0);
     return 0;
@@ -306,6 +312,7 @@ uint32 BofStatsSlotSave(CpuState *cpu, uint32 pc24)
     const int slot = cpu->A & 0xFF;
     if (slot < kBofStatsSlots) {
         s_cur_slot = slot;
+        if (s_title && s_title_named) memset(&s_live, 0, sizeof s_live);   /* a new game's first save */
         s_slot[slot] = s_live;
         s_slot_present[slot] = 1;
         stats_write();
@@ -315,15 +322,33 @@ uint32 BofStatsSlotSave(CpuState *cpu, uint32 pc24)
     return 0;
 }
 
+/* $80:F6E6 clears the game block on the way to the title (power-on and reset, checked headless: it is not the
+ * New Game choice). From here until play begins we are on the title: a name entered there
+ * ($011F = 3) means a new game, whose slot then starts with empty stats even if it held an older save. */
 uint32 BofStatsNewGame(CpuState *cpu, uint32 pc24)
 {
     (void)cpu; (void)pc24;
     if (!live()) return 0;
+    s_title = 1;
+    s_title_named = 0;
     use_slot(-1);
-    s_cur_slot = wram_slot();
-    if (s_log) fprintf(stderr, "[stats] new game at frame %d\n", snes_frame_counter);
-    emit(kBofEv_NewGame, 0, 0, 0);
+    if (s_log) fprintf(stderr, "[stats] title (game block cleared) at frame %d\n", snes_frame_counter);
+    emit(kBofEv_TitleBoot, 0, 0, 0);
     return 0;
+}
+
+static void title_frame(int in_game)
+{
+    if (!s_title) return;
+    if (g_ram[0x011F] == 3) s_title_named = 1;
+    /* The title's screens (name entry, options, file menu) run with $0088 = $26 and the map at 0; play runs with
+     * bit 5 clear (checked headless: $26 until the prologue loads, then $02). */
+    if (in_game && !(g_ram[0x0088] & 0x20)) {
+        s_title = 0;
+        if (s_log) fprintf(stderr, "[stats] game started (%s, slot %d) at frame %d\n", s_title_named ? "new game" : "loaded save",
+                           s_cur_slot + 1, snes_frame_counter);
+        emit(kBofEv_GameStarted, s_title_named, s_cur_slot, 0);
+    }
 }
 
 /* ---------------------------------------------------------------- battle hooks */
@@ -352,6 +377,10 @@ uint32 BofStatsEnemyDefeated(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
     if (!live() || !s_enabled) return 0;
+    /* A hook can run twice for one execution (the guest resumed mid-routine); one battler is defeated once. */
+    if (cpu->D == s_defeat_d && snes_frame_counter == s_defeat_frame) return 0;
+    if (s_in_battle && !s_battle_tracked) return 0;   /* the rest of a battle a save state dropped us into */
+    s_defeat_d = cpu->D; s_defeat_frame = snes_frame_counter;
     const int id = g_ram[(cpu->D + 0x0E) & 0xFFFF];
     add(kBofStat_Enemies, 1);
     s_global.kills[id]++; s_session.kills[id]++; s_live.kills[id]++;
@@ -430,6 +459,7 @@ static void resync(void)
     snapshot_battlers();
     s_prev_map = rd16(0x0C8E);
     s_step_window = 0;
+    s_defeat_frame = -1;
     s_step_map = rd16(0x0C8E); s_step_x = rd16(0x0C94); s_step_y = rd16(0x0C96);
     memset(s_seen_battle, 0, sizeof s_seen_battle);
     s_synced = 1;
@@ -517,6 +547,7 @@ void BofStatsAfterFrame(void)
         add(kBofStat_Frames, 1);
         if (++s_since_write >= kWriteEveryFrames && s_dirty) stats_write();
     }
+    title_frame(in_game);
     step_frame();
     const int battle = g_ram[0x0088] & 0x80;
     if (battle && !s_in_battle) {
@@ -556,13 +587,15 @@ void BofStatsOnReset(void)
      * closes. Only a real jump changes WRAM. */
     if (!s_shadow_valid) return;
     if (!memcmp(s_shadow, g_ram, 0x2000) && !memcmp(s_shadow + 0x2000, g_ram + 0x5000, 0x500)) return;
+    const int reset = snes_frame_counter == 0;   /* a console reset restarts the frame count; a state restores it */
     resync();
+    s_title = 0;
     if (BofStatsInGame()) {
         const int slot = wram_slot();
         if (slot != s_cur_slot && slot >= 0) use_slot(slot);
     }
-    if (s_log) fprintf(stderr, "[stats] timeline jump at frame %d\n", snes_frame_counter);
-    emit(kBofEv_TimelineJump, 0, 0, 0);
+    if (s_log) fprintf(stderr, "[stats] timeline jump (%s) at frame %d\n", reset ? "reset" : "state", snes_frame_counter);
+    emit(kBofEv_TimelineJump, reset, 0, 0);
     memcpy(s_shadow, g_ram, 0x2000);
     memcpy(s_shadow + 0x2000, g_ram + 0x5000, 0x500);
 }

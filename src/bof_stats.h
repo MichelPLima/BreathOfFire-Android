@@ -54,14 +54,15 @@ void BofStatsFormatTime(uint32_t frames, char *out, size_t cap);
 
 /* Events other features (speedrun timer, Field Guide) listen to. Delivered on live frames only. */
 typedef enum BofEventKind {
-    kBofEv_NewGame,        /* the game block was cleared for a new game */
+    kBofEv_TitleBoot,      /* the game block was cleared: power-on or reset, on the way to the title */
+    kBofEv_GameStarted,    /* play begins after the title: a = 1 for a new game, 0 for a loaded save; b = slot */
     kBofEv_SlotLoaded,     /* a = slot */
     kBofEv_SlotSaved,      /* a = slot */
     kBofEv_BattleStart,    /* a = script (0 = random), b = background */
     kBofEv_BattleEnd,      /* a = script, b = outcome (BofOutcome), c = formation (scripted only, else -1) */
     kBofEv_EnemyDefeated,  /* a = enemy id */
     kBofEv_MapChanged,     /* a = new map, b = old map */
-    kBofEv_TimelineJump,   /* a save state, rewind or reset moved WRAM under the game */
+    kBofEv_TimelineJump,   /* WRAM moved under the game: a = 1 for a console reset, 0 for a save state or rewind */
 } BofEventKind;
 typedef enum BofOutcome { kBofOutcome_Won, kBofOutcome_Fled, kBofOutcome_Wiped } BofOutcome;
 typedef struct BofEvent { BofEventKind kind; int a, b, c; uint32_t frame; } BofEvent;
