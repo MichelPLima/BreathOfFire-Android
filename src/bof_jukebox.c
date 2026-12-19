@@ -251,14 +251,71 @@ int BofJbSilent(const BofJb *jb)
 
 /* ==== the track list ============================================================================================ */
 
-/* Songs that play once (and end on silence): Sleep, Solution, Bonds, Holy, Fishing, Release (src/bof_music.c). */
+/* Songs that play once and end on silence: the six short jingles (src/bof_music.c) and three long story songs.
+ * Every other song's first track ends in a loop jump (checked against the ROM: parse_loop finds one in each). */
 int BofJbIsJingle(int song)
 {
-    return song == 0x1E || song == 0x27 || song == 0x28 || song == 0x31 || song == 0x36 || song == 0x37;
+    return song == 0x1E || song == 0x27 || song == 0x28 || song == 0x31 || song == 0x36 || song == 0x37 ||
+           song == 0x1F || song == 0x2C || song == 0x44;
 }
 
-/* Our own names: where the game plays each song. NAMES_PLACEHOLDER */
-static const char *const kSongNames[kLastSong - kFirstSong + 1] = { 0 };
+/* Our own names: where the game plays each song. "Seen" places were observed in the game (BOF_SOUND_LOG with a
+ * BOF_TP_LIST sweep of every door destination from an early save, the title from power-on, a won battle); the
+ * others come from the scenes traced in the game's code (docs/MUSIC.md). Songs not yet placed are "Story scene". */
+static const char *const kSongNames[kLastSong - kFirstSong + 1] = {
+    [0x10 - kFirstSong] = "World map I",                       /* seen: the world map, early game */
+    [0x11 - kFirstSong] = "World map II",
+    [0x12 - kFirstSong] = "World map III",
+    [0x13 - kFirstSong] = "Battle",                            /* seen */
+    [0x14 - kFirstSong] = "Battle, later lands",
+    [0x15 - kFirstSong] = "Boss battle",
+    [0x16 - kFirstSong] = "Great boss battle",
+    [0x17 - kFirstSong] = "Spring, Tantar, fairy forest",      /* seen */
+    [0x18 - kFirstSong] = "Winlan and Gust",                   /* seen */
+    [0x19 - kFirstSong] = "Prima",                             /* seen */
+    [0x1A - kFirstSong] = "Auria",                             /* seen */
+    [0x1B - kFirstSong] = "Inns and shops",                    /* seen: 27 inns, shops and pubs */
+    [0x1C - kFirstSong] = "Houses",                            /* seen: 138 houses and rooms */
+    [0x1D - kFirstSong] = "Castles",                           /* seen: Camlon, Winlan, Nanai, Nabal, Tunlan */
+    [0x1E - kFirstSong] = "Jingle 1",
+    [0x1F - kFirstSong] = "Story scene 1",
+    [0x20 - kFirstSong] = "Tock Top",
+    [0x21 - kFirstSong] = "Forests",                           /* seen */
+    [0x22 - kFirstSong] = "Caves",                             /* seen: 57 cave maps */
+    [0x23 - kFirstSong] = "Towers and keeps",                  /* seen: Karma Tower, Frog Keep */
+    [0x24 - kFirstSong] = "Temples and ruins",                 /* seen: Gaia temple, the stone robot */
+    [0x25 - kFirstSong] = "Towns in trouble",                  /* seen: Drogen, Romero */
+    [0x26 - kFirstSong] = "Victory",                           /* seen: after a won battle */
+    [0x27 - kFirstSong] = "Jingle 2",
+    [0x28 - kFirstSong] = "Jingle 3",
+    [0x29 - kFirstSong] = "Flying on Nina",
+    [0x2A - kFirstSong] = "Tock Top, set right",
+    [0x2B - kFirstSong] = "Nanai's pub",                       /* seen */
+    [0x2C - kFirstSong] = "Story scene 2",
+    [0x2D - kFirstSong] = "Story scene 3",
+    [0x2E - kFirstSong] = "Carmen and Cerl's castle",          /* seen */
+    [0x2F - kFirstSong] = "Opening",                           /* seen: Drogen chief's house, upstairs */
+    [0x31 - kFirstSong] = "Jingle 4",
+    [0x32 - kFirstSong] = "Title screen",                      /* seen: from power-on */
+    [0x33 - kFirstSong] = "Story scene 4",
+    [0x34 - kFirstSong] = "Wedding and party",
+    [0x35 - kFirstSong] = "Bleak",                             /* seen */
+    [0x36 - kFirstSong] = "Jingle 5",
+    [0x37 - kFirstSong] = "Jingle 6",
+    [0x38 - kFirstSong] = "Arad and the islands",              /* seen: Arad, Solitude Island */
+    [0x39 - kFirstSong] = "Sorrow; Camlon in ruins",           /* seen: Camlon ruined, Cerl's heart castle */
+    [0x3A - kFirstSong] = "Dragon temples and Wisdon",         /* seen */
+    [0x3B - kFirstSong] = "Zog's castle and the Obelisk",      /* seen */
+    [0x3C - kFirstSong] = "Scande",                            /* seen */
+    /* $3D: eight empty tracks, silent; not listed. */
+    [0x3E - kFirstSong] = "Story scene 5",
+    [0x3F - kFirstSong] = "Story scene 6",
+    [0x40 - kFirstSong] = "Emergency; the Dark Dragon ship",   /* seen: Dark Dragon port and ship, Gant */
+    [0x41 - kFirstSong] = "Dragon shrines",                    /* seen: every shrine (save points) */
+    [0x42 - kFirstSong] = "Tunlan",                            /* seen */
+    [0x43 - kFirstSong] = "Story scene 7",
+    [0x44 - kFirstSong] = "Story scene 8",
+};
 
 const char *BofJbSongName(int song)
 {
@@ -393,7 +450,7 @@ static int write_pcm(Out *o, const int16_t *in, int n)
     return m && fwrite(buf, 4, (size_t)m, stdout) != (size_t)m ? -1 : 0;
 }
 
-static int valid_track(int t) { return t >= kFirstSong && t <= kLastSong && t != kSilenceSong; }
+static int valid_track(int t) { return t >= kFirstSong && t <= kLastSong && BofJbSongName(t) != NULL; }
 
 /* One track's lifetime in the --jukebox stream. */
 typedef struct Play { int track, fading, ended; uint64_t fade_at, silent_run; int last_loops; } Play;
@@ -414,6 +471,12 @@ static int jukebox_mode(int argc, char **argv)
         else if (!strcmp(argv[i], "--data-dir") && i + 1 < argc) snesrecomp_set_data_dir(argv[++i]);
         else if (argv[i][0] != '-' && (strstr(argv[i], ".sfc") || strstr(argv[i], ".smc") || strstr(argv[i], ".SFC") || strstr(argv[i], ".SMC"))) rom_arg = argv[i];
     }
+    if (what && !strcmp(what, "list")) {                          /* the track list, one JSON object a line */
+        for (int t = kFirstSong; t <= kLastSong; ++t)
+            if (valid_track(t) && BofJbSongName(t))
+                printf("{\"track\":%d,\"name\":\"%s\",\"once\":%s}\n", t, BofJbSongName(t), BofJbIsJingle(t) ? "true" : "false");
+        return 0;
+    }
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stdin), _O_BINARY);
@@ -432,7 +495,7 @@ static int jukebox_mode(int argc, char **argv)
     if (all) { for (int s = kFirstSong; s <= kLastSong; ++s) if (valid_track(s) && BofJbSongName(s)) queue[queued++] = s; }
     else if (what) {
         const int t = atoi(what);
-        if (!valid_track(t)) { fprintf(stderr, "no track %s (tracks are 16-68, not 48)\n", what); BofJbFree(jb); return 1; }
+        if (!valid_track(t)) { fprintf(stderr, "no track %s (tracks are 16-68; --jukebox list shows them)\n", what); BofJbFree(jb); return 1; }
         queue[queued++] = t;
     }
     if (loops <= 0 && all) loops = 2;

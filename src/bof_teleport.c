@@ -12,8 +12,10 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int s_on, s_map, s_x, s_y, s_facing;
+static const char *s_list;          /* BOF_TP_LIST: more MAP,X,Y entries, ';'-separated, one per door */
 static void ArmTests(void);
 
 static void Disarm(void)
@@ -28,9 +30,13 @@ void BofTeleportOnMachineReady(void)
 {
     ArmTests();
     const char *e = getenv("BOF_TP");
+    /* BOF_TP_LIST=MAP,X,Y;MAP,X,Y;... (tests): each door the hero walks through goes to the next entry, so one run
+     * can visit many maps (with a script that reloads a state between doors). */
+    const char *list = getenv("BOF_TP_LIST");
+    if (list && *list) { e = list; s_list = list; }
     if (!e || !*e) return;
     s_facing = 0;
-    if (sscanf(e, "%x,%d,%d,%d", &s_map, &s_x, &s_y, &s_facing) < 3) {
+    if (s_list ? sscanf(e, "%x,%d,%d", &s_map, &s_x, &s_y) < 3 : sscanf(e, "%x,%d,%d,%d", &s_map, &s_x, &s_y, &s_facing) < 3) {
         fprintf(stderr, "[bof_tp] BOF_TP wants MAP,X,Y[,FACING]\n");
         return;
     }
@@ -88,9 +94,11 @@ uint32 BofTpFacing(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
     if (!s_on) return 0;
-    cpu->A = (uint16)((cpu->A & 0xFF00) | (s_facing & 3));
+    if (!s_list) cpu->A = (uint16)((cpu->A & 0xFF00) | (s_facing & 3));
+    fprintf(stderr, "[bof_tp] teleported to %03X (song before $%02X)\n", (unsigned)s_map, cpu->ram[0xFFFD]);
+    const char *next = s_list ? strchr(s_list, ';') : NULL;
+    if (next && sscanf(next + 1, "%x,%d,%d", &s_map, &s_x, &s_y) == 3) { s_list = next + 1; return 0; }
     s_on = 0;
     Disarm();
-    fprintf(stderr, "[bof_tp] teleported\n");
     return 0;
 }

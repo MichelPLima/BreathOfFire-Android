@@ -31,7 +31,7 @@ uint64_t BofJbPosition(const BofJb *jb);
 int BofJbSilent(const BofJb *jb);
 
 /* Song facts. */
-int BofJbIsJingle(int song);
+int BofJbIsJingle(int song);            /* plays once and ends on silence (jingles and three story songs) */
 /* Our own description of where the song plays (NULL for songs the jukebox does not list). */
 const char *BofJbSongName(int song);
 
