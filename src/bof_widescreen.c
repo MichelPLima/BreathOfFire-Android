@@ -57,6 +57,7 @@
 #include "widescreen_mod.h"
 #include "mod_hook.h"
 #include "display_aspect.h"
+#include "blur_borders.h"
 
 extern int snes_frame_counter;
 
@@ -565,9 +566,52 @@ static void FieldPolicy(const Ppu *ppu)
  * once row 0 decides to widen, row 0 is drawn again with its side areas:
  * the same line from the same registers, presentation only (the beam pass
  * already did the guest-visible sprite and status work). */
+/* Battles stay 4:3 (the battle ground is a 256-px picture with no art past
+ * its edges: $82:967B builds exactly 32 x 20 cells), so their side areas
+ * get a soft blur of the ground instead of black, beside the ground only:
+ * below it the game draws its menus on black across the whole width, as on
+ * the console. A battle line shows BG1 on the main screen scrolled to the
+ * battle screen ($300,$300 on the 64x32 map); the menu lines below turn BG1
+ * off with a mid-frame write. BOF_WS_BATTLE_BLUR=0 leaves them black. */
+static uint8_t s_battle_line[224];
+
+static int BattleLine(const struct Ppu *ppu)
+{
+    const int h = ppu->hScroll[0] & 0x3FF, v = ppu->vScroll[0] & 0x3FF;
+    return (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) && ppu->bgXsc[0] == 0x51 &&
+           (ppu->screenEnabled[0] & 1) && h >= 0x2F0 && h <= 0x310 && v >= 0x2F0 && v <= 0x310;
+}
+
+static void BattleSides(void)
+{
+    static int on = -1;
+    if (on < 0) on = !getenv("BOF_WS_BATTLE_BLUR") || atoi(getenv("BOF_WS_BATTLE_BLUR")) != 0;
+    const int budget = g_ppu->extraLeftRight;
+    if (!on || s_active || !budget || !g_ppu->renderBuffer || g_ram[0x0101] != 2) return;
+    int first = -1, last = -1, n = 0;
+    for (int y = 0; y < 224; y++)
+        if (s_battle_line[y]) { if (first < 0) first = y; last = y; n++; }
+    if (n < 64 || last - first + 1 != n) return;   /* one unbroken band of ground lines */
+    const int h = n, w = 256 + 2 * budget, stride = (int)(g_ppu->renderPitch / 4);
+    uint32_t *top = (uint32_t *)&g_ppu->renderBuffer[(size_t)first * g_ppu->renderPitch];
+    uint32_t small[kBlurH][kBlurW];
+    SnesBlurBorders_Compute(top + budget, stride, 256, h, small);
+    static uint32_t *big;
+    static int big_n;
+    if (big_n < w * h) { free(big); big = (uint32_t *)malloc(sizeof(uint32_t) * (size_t)(w * h)); big_n = big ? w * h : 0; }
+    if (!big) return;
+    SnesBlurBorders_Upsample(small, big, w, h);
+    for (int y = 0; y < h; y++) {
+        uint32_t *row = top + (size_t)y * (size_t)stride;
+        memcpy(row, big + (size_t)y * w, sizeof(uint32_t) * (size_t)budget);
+        memcpy(row + budget + 256, big + (size_t)y * w + budget + 256, sizeof(uint32_t) * (size_t)budget);
+    }
+}
+
 static void Observe(const struct Ppu *ppu, unsigned line, void *context)
 {
     (void)context;
+    if (line >= 1 && line <= 224) s_battle_line[line - 1] = (uint8_t)BattleLine(ppu);
     if (line != kObserveLine) return;
     FieldPolicy(ppu);
     if (s_active) ppu_renderRasterLine(g_ppu, (int)line);
@@ -692,6 +736,8 @@ void BofWideDrawPpuFrame(void)
             memset(row, 0, sizeof(uint32_t) * (size_t)budget);
             memset(row + budget + 256, 0, sizeof(uint32_t) * (size_t)budget);
         }
+    memset(s_battle_line, 0, sizeof s_battle_line);
     snes_beam_frame_driver_draw_ppu_frame_observed(Observe, NULL);
+    BattleSides();
     ShotMaybe();
 }
