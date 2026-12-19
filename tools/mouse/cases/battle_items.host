@@ -1,0 +1,23 @@
+# Battle item list ($0F01 = $18: column $0F0B, row*3 $0F0C, top item $0F0E; 3 visible rows).
+wait 10
+until 0F01 == 18 300
+until 0F0B == 02 400
+until 0F0C == 06 400
+wait 12
+dump i22
+until 0F0B == 00 400
+until 0F0C == 00 400
+wait 12
+dump i00
+until 0F0E == 06 400
+until 0F0C == 06 400
+wait 12
+dump wheel
+until 0F0B == 01 400
+until 0F0C == 00 400
+until 0F0E == 06 400
+wait 12
+dump i10
+until 0F01 != 18 400
+dump back
+quit

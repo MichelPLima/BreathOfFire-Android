@@ -1,0 +1,6 @@
+30 move 128 100
+31 click
+60 move 40 31
+61 click
+90 rclick
+120 wheel 3

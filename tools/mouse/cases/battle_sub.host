@@ -1,0 +1,19 @@
+# Battle: click Fight; action icons after it ($0F01 = $0C, $0F0C = 4, cursor $0F05); click the bag (3) for the item
+# sub-bar ($0F01 = $12, cursor $0F07, 3 icons); right click goes back to the action icons.
+wait 10
+until 0F01 == 08 300
+until 0F01 == 0C 400
+until 0F0C == 04 400
+until 0F05 == 02 400
+wait 12
+dump act2
+until 0F01 == 12 400
+until 0F07 == 02 400
+wait 12
+dump ibar2
+until 0F07 == 00 400
+wait 12
+dump ibar0
+until 0F01 == 0C 400
+dump back
+quit
