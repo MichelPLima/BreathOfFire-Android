@@ -38,15 +38,20 @@ def main(default_ini, out):
         }],
         "start": {
             "program": ["BreathOfFireSNESRecomp.exe"],
-            "args": ["--no-launcher", "--rom", "{input:game}"],
+            # Settings, option files and saves go to RecompLauncher's data folder, the one place its rules let a
+            # game write and the one an update never replaces (--data-dir moves every writable file there).
+            "args": ["--no-launcher", "--data-dir", "{data}", "--rom", "{input:game}"],
             "env": {"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "0"},
         },
         "config": [{
             "id": "main",
             "format": "ini",
-            "file": [{"path": "{install}/config.ini"}],
+            "file": [{"path": "{data}/config.ini"}],
             "new": new,
         }],
+        "saves": ["{data}/saves"],
+        "folders": {"saves": [{"path": "{data}/saves"}]},
+        "exit_codes": {"0": "ok"},
         "settings": [
             choice("window", "Window Mode", "Display", "Graphics/Fullscreen", "Alt+Enter also switches while playing.",
                    [("Windowed", "0"), ("Fullscreen", "1"), ("Exclusive Fullscreen", "2")], new.get("Graphics/Fullscreen", "0")),

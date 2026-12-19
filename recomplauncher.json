@@ -31,6 +31,8 @@
     ],
     "args": [
       "--no-launcher",
+      "--data-dir",
+      "{data}",
       "--rom",
       "{input:game}"
     ],
@@ -44,7 +46,7 @@
       "format": "ini",
       "file": [
         {
-          "path": "{install}/config.ini"
+          "path": "{data}/config.ini"
         }
       ],
       "new": {
@@ -85,6 +87,19 @@
       }
     }
   ],
+  "saves": [
+    "{data}/saves"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{data}/saves"
+      }
+    ]
+  },
+  "exit_codes": {
+    "0": "ok"
+  },
   "settings": [
     {
       "id": "window",
