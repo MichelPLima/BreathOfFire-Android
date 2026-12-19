@@ -343,12 +343,25 @@ static int FillChunk(const Ppu *ppu)
  * Slot: +$03 frame index*2, +$05/+$08 world x/y (px), +$07 bit 7 = column-major,
  * +$0A bit 7 = BG2, +$10 frame list (bank $A9), +$14/+$16 width/height
  * (column-major: columns, bytes per column; row-major: bytes per row, rows).
- * The draw paths are $F5BF (column-major) and $F6B2 (row-major). */
+ * The draw paths are $F5BF (column-major) and $F6B2 (row-major).
+ * Slot +$01 is its per-tick handler (table $81:FEAD by type). Two handlers wait
+ * for a trigger and draw nothing until it fires: $F56C (bit of $0CB0) and $F5A7
+ * (bit of $0DE6), the bit read as $81:9ACE[slot word +$0E] with 16-bit X. Until
+ * then the screen shows the map data, e.g. the Forest of Despair trap door
+ * (map $A0), so a waiting slot is skipped here too. */
+static int PatchShown(uint32_t s)
+{
+    const uint16_t h = W(s + 1);
+    if (h != 0xF56C && h != 0xF5A7) return 1;
+    const uint8_t bit = Rd(0x810000u | (uint16_t)(0x9ACE + W(s + 0x0E)));
+    return (bit & g_ram[h == 0xF56C ? 0x0CB0 : 0x0DE6]) != 0;
+}
+
 static int Patch(int layer, int x, int y, uint16_t *entry)
 {
     const unsigned wrap = s_world ? 0x1FFF : 0xFFFF;
     for (uint32_t s = 0x1500; s < 0x1580; s += 0x20) {
-        if (!g_ram[s] || ((g_ram[s + 0x0A] >> 7) != (unsigned)layer)) continue;
+        if (!g_ram[s] || ((g_ram[s + 0x0A] >> 7) != (unsigned)layer) || !PatchShown(s)) continue;
         const unsigned col = (((unsigned)x - W(s + 5)) & wrap) >> 3;
         const unsigned row = (((unsigned)y - W(s + 8)) & wrap) >> 3;
         const int cm = g_ram[s + 7] & 0x80;
@@ -560,6 +573,16 @@ static void FieldPolicy(const Ppu *ppu)
         /* BG3 (text boxes) stays inside 256, and BG2 unless it is proven map
          * or the world map's sea. */
         PpuSetWidescreenLayerClamp(g_ppu, (uint8_t)(0x0C | (second || fold || ring2 || prim ? 0 : 0x02)));
+        SpriteSides();
+    } else if (g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 7 && !(ppu->inidisp & 0x80) && !s_battle) {
+        /* A Mode 7 field room (the only one in the map sweep: Cort's Lab 2F, map $104).
+         * The PPU draws the plane wide with the game's own matrix; past the room the
+         * plane is empty, so the sides show the rest of the walls and then black. */
+        side = g_ppu->extraLeftRight;
+        PpuSetExtraSideSpace(g_ppu, side, side, 0);
+        s_side = side;
+        CullWindow(side);
+        PpuSetWidescreenLayerClamp(g_ppu, 0x0E);
         SpriteSides();
     }
     s_tile_layers = active && !prim ? 1 + second : 0;   /* the tile check reads layer 0 first */
