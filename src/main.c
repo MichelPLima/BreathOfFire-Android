@@ -48,7 +48,6 @@
 #include "bof_hud.h"
 #include "bof_statspanel.h"
 #include "bof_fieldguide.h"
-#include "bof_preview.h"
 #include "bof_palpack.h"
 #include "bof_progress.h"
 #include "achievements/snes_ra.h"
@@ -95,7 +94,6 @@ static void BofOnMachineReady(void)
     BofMenuInfoOnMachineReady();
     BofHudOnMachineReady();         /* after the modules whose HUD elements it registers */
     BofFieldGuideOnMachineReady();   /* after the stats: it listens to their events */
-    BofPreviewOnMachineReady();
     BofPalPackOnMachineReady();
 }
 
@@ -191,6 +189,10 @@ static const SnesDesktopHostGame kGameHost = {
     .turbo_changed       = BofFfAudioTurboChanged,
     /* Colour-blind filters: the host's COLOUR FILTER and FILTER STRENGTH rows, config.ini [Graphics]. */
     .color_filter_supported = 1,
+    /* Before/after preview: the host's SHADER, SMOOTHING and COLOUR FILTER rows shrink the menu to a strip and,
+     * on OpenGL, split the frozen picture (snesrecomp docs/SETTINGS_MENU.md, "Previewable rows"). */
+    .settings_preview    = 1,
+    .smoothing_supported = 1,
     /* The Esc menu's Jukebox page plays songs on a private sound chip while the game stays frozen. */
     .settings_menu_audio = BofJukeboxMenuAudio,
     /* Smooth motion (src/bof_motion.c): pictures between frames on screens faster than 60 Hz. */

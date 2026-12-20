@@ -5,13 +5,12 @@
  * ORIGINAL 16 colours, so a line only ever recolours the palette it was made from, whatever else the game loads
  * into that slot. docs/PALETTE_PACKS.md has the format and an example; no pack ships with the game.
  *
- * Display time only. The frame is drawn by the beam driver's replay loop (beam_frame_driver.c), which this file
- * repeats line for line with one addition: just before each line is drawn, every pack line whose slot holds the
- * hashed palette at that moment has its colours put in the PPU's colour memory, and right after the line (and
- * the widescreen observer, which may draw it again) they are taken out again; a colour the game's own mid-frame
- * write changed in between is left alone. After the frame the whole colour memory is put back to what it was
- * before the draw, byte for byte. So WRAM, CGRAM as the game, save states, rewind, run-ahead and netplay see it,
- * are never changed: only the pixels are. Run-ahead's hidden frames draw nothing and are left to the driver.
+ * Display time only, through the engine's display palette hook (PpuSetPictureLinePalette, snesrecomp
+ * docs/TITLE_UI_HOOKS.md "Display palette"): just before each visible line is drawn (the widescreen observer's
+ * second draw of a line included), every pack line whose slot holds the hashed palette at that moment has its
+ * colours swapped in for that line's draw only. The engine puts the game's colours back right after the line, so
+ * WRAM, CGRAM as the game, save states, rewind, run-ahead and netplay see it, are never changed: only the pixels
+ * are. Run-ahead's hidden frames are never called. The hook is set only while a pack with lines is loaded.
  *
  * Choice: palette_pack.txt beside the game ("off" or a pack name); launcher row "Palette pack" and in-game row
  * PALETTE PACK (applies at once). SAVE PALETTES writes packs/palettes-<frame>.txt: every palette on screen with
@@ -34,9 +33,7 @@
 #define _stricmp strcasecmp
 #endif
 
-#include "beam_frame_driver.h"
 #include "common_rtl.h"
-#include "common_cpu_infra.h"
 #include "host_paths.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
@@ -65,6 +62,8 @@ static int s_npacks, s_pick;
 static int s_log;
 static long s_dump_at = -1;
 
+static int line_palette(const Ppu *ppu, int line, uint16_t cgram[256], void *context);
+
 uint32_t BofPalPackHash(const uint16_t *pal16)
 {
     uint32_t h = 2166136261u;
@@ -89,6 +88,7 @@ static void load_pack(const char *name)
 {
     s_nlines = 0;
     s_slot_mask = 0;
+    PpuSetPictureLinePalette(NULL, NULL);
     if (!name || !strcmp(name, "off")) return;
     char path[1024];
     if (!pack_path(name, path, sizeof path)) return;
@@ -126,6 +126,7 @@ static void load_pack(const char *name)
         s_slot_mask |= (uint16_t)(1u << slot);
     }
     fclose(f);
+    if (s_nlines) PpuSetPictureLinePalette(line_palette, NULL);
     fprintf(stderr, "[palpack] pack %s: %d palette line%s%s\n", name, s_nlines, s_nlines == 1 ? "" : "s", bad ? " (some lines skipped)" : "");
 }
 
@@ -172,26 +173,15 @@ static void scan_packs(void)
             if (_stricmp(s_names[a], s_names[b]) > 0) { char t[64]; memcpy(t, s_names[a], 64); memcpy(s_names[a], s_names[b], 64); memcpy(s_names[b], t, 64); }
 }
 
-/* ---- the draw ---- */
+/* ---- the draw: the engine's display palette hook (PpuSetPictureLinePalette) ---- */
 
-static uint16_t s_written[256];    /* what we wrote into each colour this line */
-static uint16_t s_saved[256];      /* the game's colour under it */
-static uint8_t s_have[256];
-
-static void undo_line(Ppu *ppu)
+static int line_palette(const Ppu *ppu, int line, uint16_t cgram[256], void *context)
 {
-    for (int i = 0; i < 256; i++) {
-        if (!s_have[i]) continue;
-        if (ppu->cgram[i] == s_written[i]) ppu->cgram[i] = s_saved[i];   /* else the game wrote it since: keep that */
-        s_have[i] = 0;
-    }
-}
-
-static void apply_line(Ppu *ppu, int line)
-{
+    (void)ppu; (void)context;
+    int changed = 0;
     for (int slot = 0; slot < 16; slot++) {
         if (!(s_slot_mask & (1u << slot))) continue;
-        uint16_t *pal = &ppu->cgram[slot * 16];
+        uint16_t *pal = &cgram[slot * 16];
         const uint32_t h = BofPalPackHash(pal);
         for (int i = 0; i < s_nlines; i++) {
             PalLine *L = &s_lines[i];
@@ -200,41 +190,13 @@ static void apply_line(Ppu *ppu, int line)
                 L->logged = 1;
                 fprintf(stderr, "[palpack] slot %d hash %08X matched at frame %d line %d\n", slot, (unsigned)h, snes_frame_counter, line);
             }
-            for (int c = 0; c < 16; c++) {
-                if (L->keep & (1u << c)) continue;
-                const int ci = slot * 16 + c;
-                s_saved[ci] = pal[c];
-                s_written[ci] = L->col[c];
-                s_have[ci] = 1;
-                pal[c] = L->col[c];
-            }
+            for (int c = 0; c < 16; c++)
+                if (!(L->keep & (1u << c))) pal[c] = L->col[c];
+            changed = 1;
             break;   /* one line per slot and hash */
         }
     }
-}
-
-int BofPalPackActive(void) { return s_nlines > 0; }
-
-void BofPalPackDraw(SnesBeamRasterObserver *observer, void *context)
-{
-    if (!s_nlines || !g_ppu || !PpuPixelsRequested() || !ppu_rasterReplayReady()) {
-        snes_beam_frame_driver_draw_ppu_frame_observed(observer, context);
-        return;
-    }
-    static uint16_t before[256];
-    memcpy(before, g_ppu->cgram, sizeof before);
-    memset(s_have, 0, sizeof s_have);
-    /* beam_frame_driver.c snes_beam_frame_driver_draw_ppu_frame_observed, with the palette put in around each line. */
-    ppu_rasterRenderBegin(g_ppu);
-    for (int line = 1; line <= 224; line++) {
-        ppu_rasterApplyLine(g_ppu, line - 1);
-        apply_line(g_ppu, line);
-        if (!g_snes->disableRender || observer) ppu_renderRasterLine(g_ppu, line);
-        if (observer) observer(g_ppu, (unsigned)line, context);
-        undo_line(g_ppu);
-    }
-    ppu_rasterRenderEnd(g_ppu);
-    memcpy(g_ppu->cgram, before, sizeof before);   /* exactly as the game left it */
+    return changed;
 }
 
 /* ---- the palette file for authors ---- */
