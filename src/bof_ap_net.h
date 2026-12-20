@@ -19,6 +19,7 @@ typedef struct BofApNetConfig {
     char game[64];         /* "Breath of Fire" */
     char uuid[40];
     int version[3];        /* the Archipelago version this client speaks */
+    int deathlink;         /* start with the DeathLink tag */
 } BofApNetConfig;
 
 enum {
@@ -57,6 +58,17 @@ void BofApNetCheckLocations(const int64_t *ids, int n);
 void BofApNetGoal(void);
 /* The locations to scout after Connected (all of this game's locations in the player's ROM). */
 void BofApNetSetScoutList(const int64_t *ids, int n);
+
+/* 1 when the room has this location for our slot, 0 when it does not, -1 before the first Connected. */
+int BofApNetLocationInRoom(int64_t location);
+/* The slot's death_link option from slot_data: 1 / 0, -1 when unknown (not connected yet, or an older world). */
+int BofApNetSlotDeathLink(void);
+/* DeathLink: switch the tag (ConnectUpdate when connected), send our party's fall, and take one from someone
+ * else (1 with its source and cause, once each). */
+void BofApNetSetDeathLink(int on);
+int BofApNetDeathLink(void);
+void BofApNetSendDeath(const char *cause);
+int BofApNetTakeDeath(char *source, size_t scap, char *cause, size_t ccap);
 
 #ifdef __cplusplus
 }

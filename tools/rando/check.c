@@ -35,7 +35,7 @@ int main(int argc, char **argv)
     int fail = 0;
     if (n < 0 || counts[0] != 335 || counts[1] != 25 || counts[2] != 4) { printf("FAIL: location counts\n"); fail = 1; }
     /* --ap-locations: the Archipelago location set (every container, hidden and fishing option on), one line
-     * each, "kind flag vanilla", for comparing with the APWorld's reader (tools/apworld/bof/rom.py). */
+     * each, "kind flag vanilla", for comparing with the APWorld's table (tools/apworld/gen_data.py, tools/apworld/bof/data.py). */
     if (argc > 2 && !strcmp(argv[2], "--ap-locations")) {
         const BofRandoOptions all = { 1, 1, 1, 0 };
         for (int i = 0; i < n; i++)

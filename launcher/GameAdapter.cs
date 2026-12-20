@@ -15,13 +15,13 @@ using Companion.Launcher.Updates;
 /// language.txt and music.txt (NativeConfig), the music folder (Music page), languages\*.ips (Language page),
 /// retroachievements.token and saves\.
 /// </summary>
-public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, IControllerAwareGame, IGameSaves, IMusicPackGame, IJukeboxGame, ILanguageGame, IUpdatableGame
+public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, IControllerAwareGame, IGameSaves, IMusicPackGame, IJukeboxGame, ILanguageGame, IUpdatableGame, IGameTools
 {
     public const string GameId = "breath-of-fire";
     public const string FolderId = "game.folder", RomId = "rom.path";
     public const string TokenFile = "retroachievements.token", MusicFolder = "music", LanguagesFolder = "languages";
     public static readonly ProfileDescriptor Original = new("original", "USA", "original");
-    private static readonly string[] LauncherKeys = { FolderId, RomId };
+    private static readonly string[] LauncherKeys = { FolderId, RomId, ArchipelagoTools.ProgressionId };
 
     /// <summary>The game folder the launcher opened on.</summary>
     public string StartupFolder { get; }
@@ -81,6 +81,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
         };
         options.AddRange(NativeConfig.Options);
         options.Add(NativeConfig.PalettePack(folder));
+        options.Add(ArchipelagoTools.ProgressionOption);   /* launcher-only, for the player YAML; last on the Archipelago page */
         // Colours from the title logo: ember-black ground, fire orange, the lettering's purple. The logo itself is cut from
         // the player's own ROM the first time it is usable (see KeyArt); nothing of the game's art ships with the launcher.
         var theme = new LauncherTheme("#130D10", "#21161B", "#F08C2C", "#F6EEE6", "#B8A6A0")
@@ -126,6 +127,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
         var savedRom = Text(stored.Values, RomId);
         var ownRom = DefaultRom(folder);
         values[RomId] = OptionValue.From(savedRom is null || (!File.Exists(savedRom) && File.Exists(ownRom)) ? ownRom : savedRom);
+        if (Text(stored.Values, ArchipelagoTools.ProgressionId) is "on" or "off") values[ArchipelagoTools.ProgressionId] = stored.Values[ArchipelagoTools.ProgressionId].Clone();
         var nativeRevision = "none";
         readProblem = null;
         if (Usable(folder))

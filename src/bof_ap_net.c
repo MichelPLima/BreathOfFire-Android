@@ -7,8 +7,11 @@
  *
  * Protocol (Archipelago "network protocol.md"): RoomInfo -> GetDataPackage (the room's games) -> Connect
  * (items_handling 7: the server sends every item, our own included, so it is the only source of truth) ->
- * Connected -> LocationScouts (every location this game has in the player's ROM) and LocationChecks (all the
- * game has found so far) -> ReceivedItems as they come. ReceivedItems with index 0 replaces the list; an index
+ * Connected -> LocationScouts and LocationChecks (all the game has found so far) for the locations the room has
+ * (Connected's missing_locations + checked_locations: a room made by another version of the world may have a few
+ * more or fewer, and the server refuses a scout of a location it does not know) -> ReceivedItems as they come.
+ * DeathLink: the "DeathLink" tag in Connect (and ConnectUpdate when the player switches it), a Bounce with that
+ * tag when the party falls, and every Bounced with it from someone else kept for the game. ReceivedItems with index 0 replaces the list; an index
  * that does not follow the list asks for Sync. Any failure drops the socket and reconnects with a growing wait
  * (1 s .. 30 s); ConnectionRefused stops until the next start. */
 #include "bof_ap_net.h"
@@ -52,6 +55,12 @@ static int64_t *s_checked;    static int s_checked_n, s_checked_cap;   /* every 
 static int64_t *s_unsent;     static int s_unsent_n, s_unsent_cap;    /* reported, not yet sent */
 static int64_t *s_scout_ids;  static int s_scout_ids_n;
 static int s_goal, s_goal_sent;
+static int64_t *s_room_locs;  static int s_room_locs_n;              /* the room's locations for our slot */
+static int s_room_known;
+static int s_deathlink, s_tags_dirty, s_slot_deathlink = -1;
+static char s_death_out[160]; static int s_death_out_pending;        /* cause of our party's fall, to send */
+static char s_death_in_source[64], s_death_in_cause[160]; static int s_death_in_pending;
+static double s_death_last_sent;
 
 static char s_games[64][64]; static int s_games_n;                  /* games named in the data packages */
 static NameEntry *s_names;    static int s_names_n, s_names_cap;     /* item names, all games */
@@ -149,6 +158,13 @@ static int send_location_list(Conn *c, const char *cmd, const int64_t *ids, int 
     return send_doc(c, d);
 }
 
+static yyjson_mut_val *tags_value(yyjson_mut_doc *d)
+{
+    yyjson_mut_val *t = yyjson_mut_arr(d);
+    if (s_deathlink) yyjson_mut_arr_add_str(d, t, "DeathLink");
+    return t;
+}
+
 static int send_goal(Conn *c)
 {
     yyjson_mut_val *o;
@@ -189,7 +205,10 @@ static int handle_room_info(Conn *c, yyjson_val *p)
     yyjson_mut_obj_add_str(d, ver, "class", "Version");
     yyjson_mut_obj_add_val(d, o, "version", ver);
     yyjson_mut_obj_add_int(d, o, "items_handling", 7);
-    yyjson_mut_obj_add_val(d, o, "tags", yyjson_mut_arr(d));
+    EnterCriticalSection(&s_lock);
+    yyjson_mut_obj_add_val(d, o, "tags", tags_value(d));
+    s_tags_dirty = 0;
+    LeaveCriticalSection(&s_lock);
     yyjson_mut_obj_add_bool(d, o, "slot_data", true);
     if (!send_doc(c, d)) return 0;
     set_status(kBofApNet_Room, "Joining room %s as %s", s_seed, s_cfg.slot);
@@ -246,20 +265,40 @@ static int handle_connected(Conn *c, yyjson_val *p)
     s_slot = (int)jint(yyjson_obj_get(p, "slot"));
     s_team = (int)jint(yyjson_obj_get(p, "team"));
     read_players(p);
+    free(s_room_locs);
+    s_room_locs_n = 0;
+    yyjson_val *miss = yyjson_obj_get(p, "missing_locations"), *done = yyjson_obj_get(p, "checked_locations");
+    const size_t total = yyjson_arr_size(miss) + yyjson_arr_size(done);
+    s_room_locs = total ? (int64_t *)malloc(sizeof(int64_t) * total) : NULL;
+    {
+        size_t i, max;
+        yyjson_val *v;
+        if (s_room_locs) {
+            yyjson_arr_foreach(miss, i, max, v) s_room_locs[s_room_locs_n++] = jint(v);
+            yyjson_arr_foreach(done, i, max, v) s_room_locs[s_room_locs_n++] = jint(v);
+        }
+    }
+    s_room_known = 1;
+    yyjson_val *dl = yyjson_obj_get(yyjson_obj_get(p, "slot_data"), "death_link");
+    s_slot_deathlink = yyjson_is_bool(dl) ? (int)yyjson_get_bool(dl) : yyjson_is_int(dl) ? (int)(jint(dl) != 0) : -1;
     /* everything ever reported goes out again: the server ignores repeats */
     const int n = s_checked_n;
     int64_t *all = n ? (int64_t *)malloc(sizeof(int64_t) * (size_t)n) : NULL;
     if (all) memcpy(all, s_checked, sizeof(int64_t) * (size_t)n);
     s_unsent_n = 0;
     const int goal = s_goal;
-    const int sn = s_scout_ids_n;
-    int64_t *scout = sn ? (int64_t *)malloc(sizeof(int64_t) * (size_t)sn) : NULL;
-    if (scout) memcpy(scout, s_scout_ids, sizeof(int64_t) * (size_t)sn);
+    int sn = 0;
+    int64_t *scout = s_scout_ids_n ? (int64_t *)malloc(sizeof(int64_t) * (size_t)s_scout_ids_n) : NULL;
+    for (int i = 0; scout && i < s_scout_ids_n; i++)
+        for (int k = 0; k < s_room_locs_n; k++) if (s_room_locs[k] == s_scout_ids[i]) { scout[sn++] = s_scout_ids[i]; break; }
+    int an = 0;   /* only what the room knows */
+    for (int i = 0; all && i < n; i++)
+        for (int k = 0; k < s_room_locs_n; k++) if (s_room_locs[k] == all[i]) { all[an++] = all[i]; break; }
     LeaveCriticalSection(&s_lock);
     set_status(kBofApNet_Connected, "Connected as %s (slot %d)", s_cfg.slot, s_slot);
     int ok = 1;
     if (scout) ok &= send_location_list(c, "LocationScouts", scout, sn, 0);
-    if (all) ok &= send_location_list(c, "LocationChecks", all, n, -1);
+    if (all) ok &= send_location_list(c, "LocationChecks", all, an, -1);
     if (goal) { ok &= send_goal(c); s_goal_sent = 1; }
     free(all); free(scout);
     return ok;
@@ -309,6 +348,30 @@ static void handle_location_info(yyjson_val *p)
     fprintf(stderr, "[ap] scouted %d locations\n", n);
 }
 
+static void handle_bounced(yyjson_val *p)
+{
+    int death = 0;
+    size_t i, max;
+    yyjson_val *v;
+    yyjson_arr_foreach(yyjson_obj_get(p, "tags"), i, max, v) if (yyjson_get_str(v) && !strcmp(yyjson_get_str(v), "DeathLink")) death = 1;
+    if (!death) return;
+    yyjson_val *data = yyjson_obj_get(p, "data");
+    const char *source = yyjson_get_str(yyjson_obj_get(data, "source"));
+    const char *cause = yyjson_get_str(yyjson_obj_get(data, "cause"));
+    yyjson_val *tv = yyjson_obj_get(data, "time");
+    const double t = yyjson_is_num(tv) ? yyjson_get_num(tv) : 0;
+    EnterCriticalSection(&s_lock);
+    /* our own Bounce comes back to us too: same source name and time */
+    const int own = source && !strcmp(source, s_cfg.slot) && t == s_death_last_sent;
+    if (s_deathlink && !own) {
+        snprintf(s_death_in_source, sizeof s_death_in_source, "%s", source ? source : "someone");
+        snprintf(s_death_in_cause, sizeof s_death_in_cause, "%s", cause ? cause : "");
+        s_death_in_pending = 1;
+    }
+    LeaveCriticalSection(&s_lock);
+    fprintf(stderr, "[ap] DeathLink from %s%s%s\n", source ? source : "?", own ? " (our own)" : "", s_deathlink ? "" : " (DeathLink off: ignored)");
+}
+
 static int handle_message(Conn *c, const char *text, size_t n)
 {
     yyjson_doc *doc = yyjson_read(text, n, 0);
@@ -325,6 +388,7 @@ static int handle_message(Conn *c, const char *text, size_t n)
         else if (!strcmp(cmd, "Connected")) ok &= handle_connected(c, p);
         else if (!strcmp(cmd, "ReceivedItems")) ok &= handle_received(c, p);
         else if (!strcmp(cmd, "LocationInfo")) handle_location_info(p);
+        else if (!strcmp(cmd, "Bounced")) handle_bounced(p);
         else if (!strcmp(cmd, "ConnectionRefused")) {
             char why[96] = "";
             size_t j, jm;
@@ -379,10 +443,45 @@ static int flush_out(Conn *c)
     if (ids) { memcpy(ids, s_unsent, sizeof(int64_t) * (size_t)n); s_unsent_n = 0; }
     const int goal = s_state == kBofApNet_Connected && s_goal && !s_goal_sent;
     if (goal) s_goal_sent = 1;
+    const int connected = s_state == kBofApNet_Connected;
+    const int tags = connected && s_tags_dirty;
+    const int death = connected && s_death_out_pending && s_deathlink;
+    char cause[160];
+    snprintf(cause, sizeof cause, "%s", s_death_out);
+    if (connected) s_death_out_pending = 0;
     LeaveCriticalSection(&s_lock);
     int ok = 1;
     if (ids) { ok &= send_location_list(c, "LocationChecks", ids, n, -1); free(ids); }
     if (goal) ok &= send_goal(c);
+    if (tags) {
+        yyjson_mut_val *o;
+        yyjson_mut_doc *d = packet("ConnectUpdate", &o);
+        EnterCriticalSection(&s_lock);
+        yyjson_mut_obj_add_val(d, o, "tags", tags_value(d));
+        s_tags_dirty = 0;
+        LeaveCriticalSection(&s_lock);
+        ok &= send_doc(c, d);
+    }
+    if (death) {
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        const double t = (double)(((uint64_t)ft.dwHighDateTime << 32 | ft.dwLowDateTime) - 116444736000000000ull) / 1e7;
+        yyjson_mut_val *o;
+        yyjson_mut_doc *d = packet("Bounce", &o);
+        yyjson_mut_val *tg = yyjson_mut_arr(d);
+        yyjson_mut_arr_add_str(d, tg, "DeathLink");
+        yyjson_mut_obj_add_val(d, o, "tags", tg);
+        yyjson_mut_val *data = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_real(d, data, "time", t);
+        yyjson_mut_obj_add_strcpy(d, data, "source", s_cfg.slot);
+        yyjson_mut_obj_add_strcpy(d, data, "cause", cause);
+        yyjson_mut_obj_add_val(d, o, "data", data);
+        EnterCriticalSection(&s_lock);
+        s_death_last_sent = t;
+        LeaveCriticalSection(&s_lock);
+        ok &= send_doc(c, d);
+        fprintf(stderr, "[ap] DeathLink sent: %s\n", cause);
+    }
     return ok;
 }
 
@@ -441,7 +540,11 @@ static DWORD WINAPI worker(LPVOID arg)
         free(c.msg);
         EnterCriticalSection(&s_lock);
         const int refused = s_state == kBofApNet_Refused;
-        if (!refused) { s_state = kBofApNet_Connecting; s_slot = 0; }
+        const int was_connected = s_state == kBofApNet_Connected;
+        if (!refused) {
+            s_state = kBofApNet_Connecting; s_slot = 0;
+            if (was_connected) snprintf(s_status, sizeof s_status, "Connection lost; reconnecting");
+        }
         s_goal_sent = 0;
         LeaveCriticalSection(&s_lock);
         if (refused) break;
@@ -464,6 +567,7 @@ void BofApNetStart(const BofApNetConfig *cfg)
     ensure_init();
     if (s_thread) return;
     s_cfg = *cfg;
+    s_deathlink = cfg->deathlink;
     s_stop = 0;
     s_state = kBofApNet_Connecting;
     s_thread = CreateThread(NULL, 0, worker, NULL, 0, NULL);
@@ -618,6 +722,69 @@ void BofApNetSetScoutList(const int64_t *ids, int n)
     LeaveCriticalSection(&s_lock);
 }
 
+int BofApNetLocationInRoom(int64_t location)
+{
+    if (!s_thread) return -1;
+    int r = -1;
+    EnterCriticalSection(&s_lock);
+    if (s_room_known) {
+        r = 0;
+        for (int k = 0; k < s_room_locs_n; k++) if (s_room_locs[k] == location) { r = 1; break; }
+    }
+    LeaveCriticalSection(&s_lock);
+    return r;
+}
+
+int BofApNetSlotDeathLink(void)
+{
+    if (!s_thread) return -1;
+    EnterCriticalSection(&s_lock);
+    const int r = s_room_known ? s_slot_deathlink : -1;
+    LeaveCriticalSection(&s_lock);
+    return r;
+}
+
+void BofApNetSetDeathLink(int on)
+{
+    if (!s_thread) return;
+    EnterCriticalSection(&s_lock);
+    if (s_deathlink != !!on) { s_deathlink = !!on; s_tags_dirty = 1; }
+    if (!on) s_death_in_pending = 0;
+    LeaveCriticalSection(&s_lock);
+}
+
+int BofApNetDeathLink(void)
+{
+    if (!s_thread) return 0;
+    EnterCriticalSection(&s_lock);
+    const int r = s_deathlink;
+    LeaveCriticalSection(&s_lock);
+    return r;
+}
+
+void BofApNetSendDeath(const char *cause)
+{
+    if (!s_thread) return;
+    EnterCriticalSection(&s_lock);
+    snprintf(s_death_out, sizeof s_death_out, "%s", cause ? cause : "");
+    s_death_out_pending = s_deathlink;
+    LeaveCriticalSection(&s_lock);
+}
+
+int BofApNetTakeDeath(char *source, size_t scap, char *cause, size_t ccap)
+{
+    if (!s_thread) return 0;
+    EnterCriticalSection(&s_lock);
+    const int r = s_death_in_pending;
+    if (r) {
+        snprintf(source, scap, "%s", s_death_in_source);
+        snprintf(cause, ccap, "%s", s_death_in_cause);
+        s_death_in_pending = 0;
+    }
+    LeaveCriticalSection(&s_lock);
+    return r;
+}
+
 #else /* !BOF_ARCHIPELAGO: a build without the client */
 
 void BofApNetStart(const BofApNetConfig *cfg) { (void)cfg; fprintf(stderr, "[ap] this build has no Archipelago client\n"); }
@@ -634,5 +801,11 @@ int BofApNetPlayerGameIs(int player, const char *game) { (void)player; (void)gam
 void BofApNetCheckLocations(const int64_t *ids, int n) { (void)ids; (void)n; }
 void BofApNetGoal(void) {}
 void BofApNetSetScoutList(const int64_t *ids, int n) { (void)ids; (void)n; }
+int BofApNetLocationInRoom(int64_t location) { (void)location; return -1; }
+int BofApNetSlotDeathLink(void) { return -1; }
+void BofApNetSetDeathLink(int on) { (void)on; }
+int BofApNetDeathLink(void) { return 0; }
+void BofApNetSendDeath(const char *cause) { (void)cause; }
+int BofApNetTakeDeath(char *source, size_t scap, char *cause, size_t ccap) { (void)source; (void)scap; (void)cause; (void)ccap; return 0; }
 
 #endif
