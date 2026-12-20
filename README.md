@@ -83,6 +83,24 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 - **Bug fixes** for known original-game bugs: Nina's EXP curve and the high-ATK damage wrap-around
   ([docs/BUGFIXES.md](docs/BUGFIXES.md)).
 
+### Definitive Edition switches (all off by default)
+Inspired by the **Breath of Fire Definitive Edition** fan hack, reimplemented as switches on the original
+game. Its rewritten story and dialogue are not included; place and character names stay original. Details
+in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
+- **Definitive names:** full item, gear and enemy names (Antidote, Moontear, MultiVit...) instead of the
+  original abbreviations, and gear named with a type icon (sword, bow, shield, helmet...) plus a word,
+  drawn in the game's own font.
+- **Definitive balance:** the hack's battle math, the Breath of Fire 3/4 style element weaknesses and
+  resistances, Wisdom scaling for spells, new spell lists and AP costs, dragon form and breath costs,
+  two-hit weapons, the reworked accessories, enemy stats, and the hack's shop, flea market and chest stock.
+  Stats update the moment you flip it, and turning it off gives back the original numbers.
+- **Definitive field changes:** the Prima and Ocean Floor warps, the woods for Karn fusions, the ripple
+  effect on Arad and Prima interiors, the Camlon rubble and the Scande shortcut.
+- **Karn fusion order:** the hack's fusion order (Debo and Shin swapped), damage multipliers included.
+- **Continue after the ending:** after the credits you are back in Drogen with your party, levels, items and
+  gold instead of the title screen.
+- **Shared EXP: Definitive pool** and **party rotate with L and R**, as extra choices of the existing options.
+
 ### Randomizer and multiworld
 - **Randomizer:** a seeded "safe shuffle" of chests, hidden spots, fishing catches and shop stock. Key
   items never move, so every seed can be finished ([docs/RANDOMIZER.md](docs/RANDOMIZER.md)).
@@ -105,20 +123,6 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 ### The Companion launcher
 - Every setting above, key and button rebinding, shaders, music and translation management, the jukebox,
   and **built-in updates** that keep your folder, saves, settings, music and languages.
-
-## In development (not in a release yet)
-
-Inspired by the **Breath of Fire Definitive Edition** fan hack, reimplemented as optional switches on the
-original game. Its rewritten story and dialogue are not included; the original script stays.
-
-- **Definitive item, gear and enemy names** (done, in testing): full names such as Antidote, Moontear and
-  MultiVit instead of the original abbreviations, and gear named with a type icon (sword, bow, shield,
-  helmet...) plus a word. Item lists, the battle item list and the selected-item box show the full name
-  next to the count, drawn in the game's own font.
-- **Definitive gameplay:** equipment and enemy rebalance, the Breath of Fire 3/4 element weakness system,
-  spell and Wisdom scaling, dragon form changes, new two-hit and ultimate weapons, accessory changes,
-  travel shortcuts and warps, and more, each as its own switch.
-- **New Game+:** continue after the ending with Kaiser/Infinity Ryu.
 
 ## ROM identity
 
