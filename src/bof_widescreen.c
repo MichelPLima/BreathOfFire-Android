@@ -363,14 +363,33 @@ static int Patch(int layer, int x, int y, uint16_t *entry)
     const unsigned wrap = s_world ? 0x1FFF : 0xFFFF;
     for (uint32_t s = 0x1500; s < 0x1580; s += 0x20) {
         if (!g_ram[s] || ((g_ram[s + 0x0A] >> 7) != (unsigned)layer) || !PatchShown(s)) continue;
-        const unsigned col = (((unsigned)x - W(s + 5)) & wrap) >> 3;
-        const unsigned row = (((unsigned)y - W(s + 8)) & wrap) >> 3;
+        /* Where the patch is drawn: its tilemap address +$12 ($F630: the draw starts there), not +$05/+$08,
+         * which only clip it against the camera. The bridge handlers move +$12 and the width while +$05 stays:
+         * $F4B8 builds a bridge leftward (+$12 - 1, width + 1), $F4A0 retracts one (+$12 + 1, width - 1).
+         * Reading it from +$05 put the growing bridge's first columns at the far end (a stub in the side). The
+         * tilemap is 64x32, so the world position is the one with that cell nearest +$05/+$08. */
+        const unsigned off = (W(s + 0x12) - PPU_bgTilemapAdr(g_ppu, layer)) & 0x7FF;
+        const unsigned tc = ((off >> 10) & 1) * 32 + (off & 31), tr = (off >> 5) & 31;
+        const unsigned px = W(s + 5), py = W(s + 8);
+        const unsigned x0 = px + ((((tc * 8 - px) & 511) + 256) & 511) - 256;
+        const unsigned y0 = py + ((((tr * 8 - py) & 255) + 128) & 255) - 128;
+        const unsigned col = (((unsigned)x - x0) & wrap) >> 3;
+        const unsigned row = (((unsigned)y - y0) & wrap) >> 3;
         const int cm = g_ram[s + 7] & 0x80;
         const unsigned w = cm ? g_ram[s + 0x14] : g_ram[s + 0x14] >> 1u;
         const unsigned h = cm ? g_ram[s + 0x16] >> 1u : g_ram[s + 0x16];
         if (col >= w || row >= h) continue;
-        const uint16_t data = Rd16(0xA90000 | (uint16_t)(W(s + 0x10) + g_ram[s + 3]));
-        *entry = Rd16(0xA90000 | (uint16_t)(data + 2 * (cm ? col * h + row : row * w + col)));
+        /* +$0D bit 7 (column-major only, $F7E0/$F87A): the frame holds just (+$0D & $7F) columns and
+         * repeats across the width, every repeat from the list's first frame. The bridges of map $080
+         * are 16 columns drawn from a 4-column frame; reading past it showed the map data after it. */
+        const unsigned period = cm && (g_ram[s + 0x0D] & 0x80) ? g_ram[s + 0x0D] & 0x7Fu : 0;
+        unsigned c = col;
+        uint16_t data = Rd16(0xA90000 | (uint16_t)(W(s + 0x10) + g_ram[s + 3]));
+        if (period && col >= period) {
+            c = col % period;
+            data = Rd16(0xA90000 | W(s + 0x10));
+        }
+        *entry = Rd16(0xA90000 | (uint16_t)(data + 2 * (cm ? c * h + row : row * w + c)));
         return 1;
     }
     return 0;
