@@ -55,3 +55,6 @@ third_party/slang-shaders/
 
 # Release output (scripts/package_release.sh)
 dist/
+
+__pycache__/
+*.pyc
