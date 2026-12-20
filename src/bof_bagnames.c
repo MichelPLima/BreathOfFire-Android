@@ -22,6 +22,7 @@
 #include "snes/ppu.h"
 #include "bof_hud.h"
 #include "bof_defx.h"
+#include "bof_denames.h"
 
 static uint8_t rd(uint32_t a)
 {
@@ -106,6 +107,24 @@ static void glyph_tiles(const Ppu *ppu, unsigned top, unsigned bot, Glyph *g)
 }
 static void glyph(const Ppu *ppu, int c, Glyph *g) { glyph_tiles(ppu, s_top[c], s_bot[c], g); }
 
+/* A Definitive gear icon (a name's first character) from the art the generator read out of DE's font. */
+static int icon_glyph(int c, Glyph *g)
+{
+    for (int i = 0; i < kBofDeIconCount; i++) {
+        if (kBofDeIcons[i].code != c) continue;
+        g->x0 = 8; g->x1 = 0;
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 8; x++) {
+                const uint8_t v = (uint8_t)((kBofDeIcons[i].rows[y] >> (14 - 2 * x)) & 3);
+                g->px[y][x] = v;
+                if (v != 3 && v != 0) { if (x < g->x0) g->x0 = x; if (x + 1 > g->x1) g->x1 = x + 1; }
+            }
+        if (g->x1 <= g->x0) { g->x0 = 0; g->x1 = 8; }
+        return 1;
+    }
+    return 0;
+}
+
 static uint32_t rgb(const Ppu *ppu, int pal, int idx)
 {
     const uint16_t c = ppu->cgram[(pal * 16 + idx) & 0xFF];
@@ -138,7 +157,9 @@ static int find_name(const uint8_t *shown, int n, uint8_t out[9])
         for (unsigned id = 0; id < count; id++) {
             uint8_t nm[8];
             name_of(t, (int)id, nm);
-            if (memcmp(nm, shown, (size_t)n)) continue;
+            int same = 1;   /* compared as shown: an icon code reads as the original font's glyph for it */
+            for (int k = 0; k < n && same; k++) same = char_of(s_top[nm[k]], s_bot[nm[k]]) == shown[k];
+            if (!same) continue;
             if (found && memcmp(nm, best, 8)) return 0;
             memcpy(best, nm, 8);
             found = 1;
@@ -166,8 +187,12 @@ static int draw_cell(const Ppu *ppu, uint32_t *px, int stride, int w, int h, int
                      const uint8_t *name, int digit)
 {
     Glyph g[11];
-    int n = 0, width = 0;
-    for (int k = 0; name[k] && n < 8; k++) { glyph(ppu, name[k], &g[n]); width += g[n].x1 - g[n].x0 + 1; n++; }
+    int n = 0, width = 0, icon = 0;
+    for (int k = 0; name[k] && n < 8; k++) {
+        if (k > 0 || !(icon = icon_glyph(name[k], &g[n]))) glyph(ppu, name[k], &g[n]);
+        width += g[n].x1 - g[n].x0 + 1 + (k == 0 && icon);   /* a pixel more air after an icon */
+        n++;
+    }
     const int name_n = n;
     int count_w = 0;
     if (digit >= 0) {
@@ -189,7 +214,7 @@ static int draw_cell(const Ppu *ppu, uint32_t *px, int stride, int w, int h, int
                 const uint8_t v = g[i].px[y][gx];
                 if (v != 3 && v != 0) put(px, stride, w, h, ox + sx + x + gx - g[i].x0, sy + y, rgb(ppu, pal, v));
             }
-        x += g[i].x1 - g[i].x0 + (i + 1 < name_n ? gap : 1);
+        x += g[i].x1 - g[i].x0 + (i + 1 < name_n ? gap : 1) + (i == 0 && icon);
     }
     return 1;
 }
@@ -253,12 +278,70 @@ static int scan_layer(const Ppu *ppu, int L, uint32_t *px, int stride, int w, in
     return drawn;
 }
 
+/* Gear names in running text (a chest, a battle reward, a shop): the game prints a gear name's icon code with the
+ * original font's glyph for it, a thin capital. Wherever a whole Definitive gear name stands in a text layer, with no
+ * letter right after it, that one glyph is painted over with the icon; the rest of the text is left as it is. */
+static uint32_t layer_rgb(const Ppu *ppu, int layer, int pal, int idx)
+{
+    if (layer < 2) return rgb(ppu, pal, idx);
+    const uint16_t c = ppu->cgram[(pal * 4 + idx) & 0xFF];   /* BG3 in mode 1: 2bpp, 4 colours a palette */
+    const uint32_t r5 = c & 31u, g5 = (c >> 5) & 31u, b5 = (c >> 10) & 31u;
+    return 0xFF000000u | (r5 << 3 | r5 >> 2) << 16 | (g5 << 3 | g5 >> 2) << 8 | (b5 << 3 | b5 >> 2);
+}
+
+static int paint_icons(const Ppu *ppu, int L, uint32_t *px, int stride, int w, int h, int pillar)
+{
+    const int hs = ppu->hScroll[L] & 0x3FF, vs = ppu->vScroll[L] & 0x3FF, c0 = hs >> 3, r0 = vs >> 3;
+#define AT(c, r) (map_entry(ppu, L, c0 + (c), r0 + (r)) & 0x3FF)
+    int drawn = 0;
+    for (int row = 0; row + 1 < 28; row++)
+        for (int col = 0; col < 32; col++) {
+            const int code = char_of(AT(col, row), AT(col, row + 1));
+            int icon = -1;
+            for (int i = 0; i < kBofDeIconCount; i++)
+                if (char_of(s_top[kBofDeIcons[i].code], s_bot[kBofDeIcons[i].code]) == code) { icon = i; break; }
+            if (icon < 0) continue;
+            int match = 0;
+            for (int t = 1; t < 3 && !match; t++)   /* weapons, armour */
+                for (unsigned id = 0; id < kTabs[t].count && !match; id++) {
+                    uint8_t nm[8];
+                    name_of(t, (int)id, nm);
+                    if (nm[0] != kBofDeIcons[icon].code) continue;
+                    int len = 8;
+                    while (len > 1 && nm[len - 1] == 0x7F) len--;
+                    if (len < 3) continue;
+                    int same = 1;
+                    for (int k = 1; k < len && same; k++)
+                        same = char_of(AT(col + k, row), AT(col + k, row + 1)) == char_of(s_top[nm[k]], s_bot[nm[k]]);
+                    if (!same) continue;
+                    const int after = char_of(AT(col + len, row), AT(col + len, row + 1));
+                    match = !((after >= 0xC1 && after <= 0xDA) || (after >= 0x81 && after <= 0x9A));
+                }
+            if (!match) continue;
+            const int sx = col * 8 - (hs & 7), sy = row * 8 - (vs & 7);
+            if (sx < 0 || sx + 8 > 256 || sy < 0 || sy + 16 > 224) continue;
+            const int pal = (map_entry(ppu, L, c0 + col, r0 + row + 1) >> 10) & 7;
+            const uint32_t bg = layer_rgb(ppu, L, pal, 3);
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 8; x++) {
+                    const uint8_t v = (uint8_t)((kBofDeIcons[icon].rows[y] >> (14 - 2 * x)) & 3);
+                    put(px, stride, w, h, pillar + sx + x, sy + y, (v == 3 || v == 0) ? bg : layer_rgb(ppu, L, pal, v));
+                }
+            drawn = 1;
+        }
+#undef AT
+    return drawn;
+}
+
 int BofBagNamesDraw(uint32_t *px, int stride, int w, int h, int pillar)
 {
     const Ppu *ppu = g_ppu;
     if (!ppu || !BofDefxNamesOn() || !BofHudPictureVisible() || (ppu->bgmode & 7) != 1) return 0;
     if (!s_table_ok) load_table();
     int drawn = 0;
+    /* Icons in running text first (BG1-BG3); list cells, redrawn whole, then paint over their own. */
+    for (int L = 0; L < 3; L++)
+        if (ppu->screenEnabled[0] & (1 << L)) drawn |= paint_icons(ppu, L, px, stride, w, h, pillar);
     for (int L = 0; L < 2; L++)   /* the lists are on BG1 in the field menu and on BG2 in battle */
         if (ppu->screenEnabled[0] & (1 << L)) drawn |= scan_layer(ppu, L, px, stride, w, h, pillar);
     return drawn;
