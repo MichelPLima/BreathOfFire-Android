@@ -48,6 +48,7 @@
 #include "bof_definitive.h"
 #include "bof_denames.h"
 #include "bof_defx.h"
+#include "bof_stats.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -139,12 +140,122 @@ unsigned BofDeBalanceAtkMul(void)
 }
 
 static int s_twohit;   /* the two-hit weapons' turn: 1 after the extra action was queued (the hack's $7E:54D6) */
+static int s_recalc;   /* the members' stats are recalculated at the next field frame */
+static int s_no_recalc;   /* test only (BOF_DE_RECALC=0): leave the stats to the game, to compare with its own recalc */
+static int s_was_on = -1;
 
 void BofDeBalanceApply(void)
 {
     apply_ops(on());
     apply_data(on());
     s_twohit = 0;
+    /* Flipped: gear and caps changed under the members. At start-up with the switch on: a save state loaded from
+     * the command line comes before the first frame and sends no load event. */
+    if (s_was_on < 0 ? on() : s_was_on != on()) s_recalc = 1;
+    s_was_on = on();
+}
+
+/* ---- stat recalc ----------------------------------------------------------------------------------------- */
+
+/* The game recalculates a member's ATK, DEF, ACT, INT, FATE and weight only when something changes them (equipping,
+ * the end of a battle, an inn, a status cure): $80:DDB8. When the switch flips, or a save or save state is loaded
+ * with it on, the members still carry the numbers of the other rules. This is $80:DDB8 in C, run for all eight
+ * member blocks (as the end of a battle does, $90:F967) at the next field frame. It reads the live operands
+ * (the caps and the Wisdom ring's INT that this switch and the uncap switch set) and the cartridge image (the
+ * gear records), so it gives what the game's own routine would. Nothing else is written. */
+static uint16 op_or(uint32 pc, uint16 stock) { uint16 v; return snes_mod_operand_get(pc, &v) ? v : stock; }
+
+static const uint8 *gear_record(uint16 w)   /* $80:DBE1 through the base/stride table at $81:92F2 */
+{
+    const uint8 *t = rom_at(0x8192F2u + ((w >> 12) & 3u) * 4u);
+    const unsigned base = t[0] | t[1] << 8, stride = t[2];
+    return rom_at(0xA70000u + ((base + (w & 0xFFu) * stride) & 0xFFFFu));
+}
+
+static uint16 cap16(unsigned v, uint32 cmp_pc, uint32 lda_pc)   /* CMP #$0200; BCC; LDA #$01FF */
+{
+    return v >= op_or(cmp_pc, 0x0200) ? op_or(lda_pc, 0x01FF) : (uint16)v;
+}
+static uint8 sat8(unsigned v) { return v > 255 ? 255 : (uint8)v; }
+
+static uint16 atk_part(const uint8 *b, uint16 atk)   /* $80:DE34 (+ the Aries hook at $DE6C) */
+{
+    const uint16 wpn = rd16(b, 0x68);
+    const int n_sash = (rd16(b, 0x44) == 0x0127) + (rd16(b, 0x46) == 0x0127);
+    const int n_ring = (rd16(b, 0x44) == 0x013C) + (rd16(b, 0x46) == 0x013C);
+    if (wpn) atk = cap16(atk + gear_record(wpn)[0x0F], 0x80DE74u, 0x80DE79u);
+    atk = cap16(atk + 10u * n_sash, 0x80DE98u, 0x80DE9Du);
+    atk = cap16(atk + 10u * n_ring, 0x80DE98u, 0x80DE9Du);
+    if (rd16(b, 0x6C) == 0x2114) atk = cap16(atk + 10u, 0x80DE98u, 0x80DE9Du);
+    if (on() && rd16(b, 0x6A) == 0x210D) {   /* BofDeAries */
+        const uint16 cap = op_or(0x80DE79u, 511);
+        atk = (uint16)(atk + 10u > cap ? cap : atk + 10u);
+    }
+    return atk;
+}
+
+static void recalc_block(uint8 *r, uint16 d)
+{
+    uint8 *b = &r[d];
+    /* $DE19 */
+    uint8 act = b[0x5A], fate = b[0x5C], wt = 0, intl = b[0x59];
+    uint16 atk = atk_part(b, b[0x57]);
+    /* $DEE3 */
+    uint16 def = b[0x58];
+    for (int o = 0x6A; o <= 0x6E; o += 2) { const uint16 w = rd16(b, (uint16)o); if (w) def = cap16(def + gear_record(w)[0x0F], 0x80DF19u, 0x80DF1Eu); }
+    def = cap16(def + 10u * ((rd16(b, 0x44) == 0x2186) + (rd16(b, 0x46) == 0x2186)), 0x80DF19u, 0x80DF1Eu);
+    /* $DEAF */
+    for (int o = 0x68; o <= 0x6E; o += 2) { const uint16 w = rd16(b, (uint16)o); if (w) wt = sat8(wt + gear_record(w)[0x0E]); }
+    /* $DDDD */
+    act = act >= wt ? (uint8)(act - wt) : 0;
+    if (rd16(b, 0x44) == 0x0131) act = sat8(act + 10u);
+    if (rd16(b, 0x46) == 0x0131) act = sat8(act + 10u);
+    /* $DF3F */
+    static const uint16 kAct[2] = { 0x2142, 0x2145 };
+    for (int k = 0; k < 2; k++) {
+        if (rd16(b, 0x44) == kAct[k]) act = sat8(act + 20u);
+        if (rd16(b, 0x46) == kAct[k]) act = sat8(act + 20u);
+    }
+    /* $DF9F */
+    if (rd16(b, 0x6C) == 0x210F) fate = sat8(fate + 20u);
+    if (rd16(b, 0x44) == 0x2145) fate = sat8(fate + 20u);
+    if (rd16(b, 0x46) == 0x2145) fate = sat8(fate + 20u);
+    /* $DF6F */
+    const uint8 ring1 = (uint8)op_or(0x80DF72u, 8), ring2 = (uint8)op_or(0x80DF7Au, 8);
+    if (rd16(b, 0x44) == 0x214C) intl = sat8(intl + (unsigned)ring1);
+    if (rd16(b, 0x46) == 0x214C) intl = sat8(intl + (unsigned)ring1);
+    if (rd16(b, 0x44) == 0x218C) intl = sat8(intl + (unsigned)ring2);
+    if (rd16(b, 0x46) == 0x218C) intl = sat8(intl + (unsigned)ring2);
+    /* $DFE0 */
+    if (b[0x49] & 0x10) fate = 1;
+    if (b[0x49] & 0x40) {
+        const uint8 phase = r[0x5023];
+        if (phase >= 2 && phase < 5) { atk = 5; def = 1; }
+        else { atk = cap16((unsigned)atk_part(b, b[0x57]) * 2u, 0x80E024u, 0x80E029u); def = 10; }
+    }
+    b[0x5D] = (uint8)atk; b[0x5E] = (uint8)(atk >> 8);
+    b[0x5F] = (uint8)def; b[0x60] = (uint8)(def >> 8);
+    b[0x61] = intl; b[0x62] = act; b[0x63] = fate; b[0x64] = wt;
+    /* $DE02 */
+    b[0x5B] = (uint8)((uint8)((intl >> 1) + (intl >> 2)) + (act >> 2));
+}
+
+static void recalc_all(uint8 *r)
+{
+    for (uint16 d = 0x1000; d < 0x1500; d += 0xA0) {   /* $81:903F: all eight blocks, as $90:F967 */
+        if (s_log) fprintf(stderr, "[de-balance] recalc %04X: ATK %u DEF %u INT %u ACT %u FATE %u", d,
+                           rd16(r, (uint16)(d + 0x5D)), rd16(r, (uint16)(d + 0x5F)), r[d + 0x61], r[d + 0x62], r[d + 0x63]);
+        recalc_block(r, d);
+        if (s_log) fprintf(stderr, " -> ATK %u DEF %u INT %u ACT %u FATE %u\n",
+                           rd16(r, (uint16)(d + 0x5D)), rd16(r, (uint16)(d + 0x5F)), r[d + 0x61], r[d + 0x62], r[d + 0x63]);
+    }
+}
+
+/* A save loaded from the title, or a save state / rewind, while the switch is on: its stats may be the original's. */
+static void on_event(const BofEvent *ev)
+{
+    if ((ev->kind == kBofEv_SlotLoaded || ev->kind == kBofEv_TimelineJump || ev->kind == kBofEv_GameStarted) && on())
+        s_recalc = 1;
 }
 
 /* ---- elements -------------------------------------------------------------------------------------------- */
@@ -360,8 +471,13 @@ uint32 BofDeTwoHit(CpuState *cpu, uint32 pc24)
 /* $87:A77A, every field frame: the two-hit turn starts over. */
 uint32 BofDeTwoHitReset(CpuState *cpu, uint32 pc24)
 {
-    (void)cpu; (void)pc24;
+    (void)pc24;
     s_twohit = 0;
+    if (s_recalc && cpu->ram[0x0C89] == 0 && BofStatsInGame() && !s_no_recalc) {   /* a quiet point: the field, a game loaded */
+        s_recalc = 0;
+        if (s_log) fprintf(stderr, "[de-balance] stat recalc at frame %d (switch %s)\n", snes_frame_counter, on() ? "on" : "off");
+        recalc_all(cpu->ram);
+    }
     return 0;
 }
 
@@ -508,6 +624,7 @@ static void arm(uint32 pc)
 void BofDeBalanceOnMachineReady(void)
 {
     s_log = getenv("BOF_DE_BALANCE_LOG") != NULL;
+    s_no_recalc = getenv("BOF_DE_RECALC") && !strcmp(getenv("BOF_DE_RECALC"), "0");
     /* Armed once; every hook returns 0 while the switch is off, so flipping it in the menu applies at once. */
     static const uint32 kHooks[] = {
         0x84DE9Au, 0x84D2C1u, 0x84D13Eu, 0x84D139u, 0x84D1F1u, 0x84D21Du, 0x84D523u, 0x84D0E1u, 0x83D4A1u,
@@ -517,4 +634,5 @@ void BofDeBalanceOnMachineReady(void)
     };
     for (size_t i = 0; i < sizeof kHooks / sizeof kHooks[0]; i++) arm(kHooks[i]);
     BofDeBalanceApply();
+    BofStatsListen(on_event);
 }

@@ -97,7 +97,7 @@ static uint8_t s_seen_battle[kBofStatsEnemyIds];   /* the loader runs twice per 
 static uint64_t s_loads_seen;                  /* RtlStateLoadCount() as of the last load handled */
 static int s_frames_since_jump;
 
-static BofEventListener s_listeners[4];
+static BofEventListener s_listeners[8];
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -115,12 +115,12 @@ static int wram_slot(void) { const int s = g_ram[0x1FFFC]; return s < kBofStatsS
 static void emit(BofEventKind kind, int a, int b, int c)
 {
     BofEvent ev = { kind, a, b, c, (uint32_t)snes_frame_counter };
-    for (int i = 0; i < 4; i++) if (s_listeners[i]) s_listeners[i](&ev);
+    for (int i = 0; i < 8; i++) if (s_listeners[i]) s_listeners[i](&ev);
 }
 
 void BofStatsListen(BofEventListener fn)
 {
-    for (int i = 0; i < 4; i++) if (!s_listeners[i] || s_listeners[i] == fn) { s_listeners[i] = fn; return; }
+    for (int i = 0; i < 8; i++) if (!s_listeners[i] || s_listeners[i] == fn) { s_listeners[i] = fn; return; }
 }
 
 static void add(BofStatId id, uint32_t n)
