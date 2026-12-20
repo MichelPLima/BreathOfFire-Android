@@ -297,10 +297,99 @@ try
     // ---- saves
     Check(adapter.SaveSources(profile).Single() == Path.Combine(game, "saves"), "saves\\ (with each translation's saves\\<code>\\)");
 
+    // ---- jukebox (launcher 0.13.0): the game's own --jukebox stdin mode, played through the pipe
+    var jukebox = (IJukeboxGame)adapter;
+    Check(jukebox.JukeboxTracks.Count == MusicTracks.All.Count && jukebox.JukeboxTracks.All(t => t.Number is >= 16 and <= 68), "jukebox offers the game's songs 16-68");
+    Check(jukebox.JukeboxProcess(profile) is null == (jukebox.JukeboxUnavailableReason(profile) is not null), "jukebox: a process exactly when there is no reason not to");
+    if (!haveRom) Check(jukebox.JukeboxProcess(profile) is null && jukebox.JukeboxUnavailableReason(profile)!.Contains("ROM"), "jukebox waits for the ROM");
+    if (exe is not null && haveRom)
+    {
+        var start = jukebox.JukeboxProcess(profile);
+        Check(start is not null && start.ArgumentList.Contains("--jukebox") && start.Environment["SDL_AUDIODRIVER"] == "dummy", "jukebox process once the ROM checks out");
+        (int Code, byte[] Pcm, List<string> Err) Run(IEnumerable<string> args, string input, Func<List<string>, bool>? quitWhen = null)
+        {
+            var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var arg in args) info.ArgumentList.Add(arg);
+            info.Environment["SDL_VIDEODRIVER"] = "dummy"; info.Environment["SDL_AUDIODRIVER"] = "dummy";
+            using var process = Process.Start(info)!;
+            var err = new List<string>();
+            process.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (err) err.Add(e.Data); };
+            process.BeginErrorReadLine();
+            var pcm = new MemoryStream();
+            var reader = Task.Run(() => process.StandardOutput.BaseStream.CopyTo(pcm));
+            process.StandardInput.Write(input); process.StandardInput.Flush();
+            var until = DateTime.UtcNow.AddSeconds(120);
+            while (!process.HasExited && DateTime.UtcNow < until)
+            {
+                lock (err) if (quitWhen?.Invoke(err) == true) { try { process.StandardInput.WriteLine("quit"); process.StandardInput.Close(); } catch (IOException) { } quitWhen = null; }
+                Thread.Sleep(20);
+            }
+            if (!process.WaitForExit(10_000)) { process.Kill(true); throw new Exception("FAIL: jukebox process did not end"); }
+            reader.Wait(10_000);
+            process.WaitForExit();
+            lock (err) return (process.ExitCode, pcm.ToArray(), err.ToList());
+        }
+        static bool Loud(byte[] pcm) { for (var i = 0; i + 1 < pcm.Length; i += 2) if (Math.Abs(BitConverter.ToInt16(pcm, i)) > 256) return true; return false; }
+
+        var jingle = Run(new[] { "--jukebox", "--rom", rom! }, "rate 48000\nplay 30\n");
+        Check(jingle.Code == 0 && jingle.Err.Contains("{\"ended\":30}") && jingle.Pcm.Length % 4 == 0 && Loud(jingle.Pcm), "jukebox: a jingle plays, sends ended, exits 0");
+        var song = Run(new[] { "--jukebox", "--rom", rom! }, "rate 32000\nplay 16\n", err => err.Contains("{\"loop\":16,\"n\":1}"));
+        Check(song.Code == 0 && song.Err.Contains("{\"loop\":16,\"n\":1}") && Loud(song.Pcm) && song.Pcm.Length > 4 * 32000 * 10, "jukebox: a song loops (loop event), quit ends it with 0");
+        var missing = Run(new[] { "--jukebox", "--rom", Path.Combine(root, "no-such.sfc") }, "rate 32000\nplay 16\n");
+        Check(missing.Code == 2 && missing.Err.LastOrDefault()?.Contains("No ROM") == true, "jukebox refuses without a ROM: exit 2, reason last");
+        var other = Path.Combine(root, "other.sfc"); File.WriteAllBytes(other, new byte[RomCheck.Size]);
+        var wrong = Run(new[] { "--jukebox", "--rom", other }, "rate 32000\nplay 16\n");
+        Check(wrong.Code == 2 && wrong.Err.LastOrDefault()?.Contains("not the Breath of Fire (USA) ROM") == true, "jukebox refuses another ROM: exit 2, reason last");
+    }
+    else skipped.Add("jukebox pipe (set BOF_EXE and BOF_ROM)");
+
+    // ---- updates (launcher 0.13.0): player files the package did not ship follow the player, with no hook of ours
+    {
+        var parent = Path.Combine(root, "Games", "Breath of Fire");
+        var old = Path.Combine(parent, "v0.2.2");
+        Directory.CreateDirectory(Path.Combine(old, "diagnostics"));
+        Directory.CreateDirectory(Path.Combine(old, "saves"));
+        File.WriteAllText(Path.Combine(old, "diagnostics", "on.txt"), "on\n");
+        File.WriteAllText(Path.Combine(old, "config.ini"), "[Graphics]\nWindowScale = 4\n");
+        File.WriteAllText(Path.Combine(old, "text_speed.txt"), "instant\n");
+        File.WriteAllBytes(Path.Combine(old, "saves", "bof.srm"), new byte[] { 1, 2, 3 });
+        File.WriteAllText(Path.Combine(old, "config.default.ini"), "old default\n");
+        File.WriteAllText(Path.Combine(old, "old-only.dll"), "old program file");
+        File.WriteAllText(Path.Combine(old, "Breath of Fire Companion.exe"), "old launcher");
+        File.WriteAllText(Path.Combine(old, GameProcess.ExeName), "old game");
+        var zip = Path.Combine(root, "breathoffire-0.3.0-windows-x64.zip");
+        using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            foreach (var (name, text) in new[] { ("Breath of Fire Companion.exe", "new launcher"), (GameProcess.ExeName, "new game"), ("config.default.ini", "new default\n") })
+                using (var writer = new StreamWriter(archive.CreateEntry("breathoffire-0.3.0/" + name).Open())) writer.Write(text);
+        var release = new Companion.Launcher.Updates.UpdateRelease(Companion.Launcher.Updates.SemanticVersion.Parse("0.3.0"), "v0.3.0", "0.3.0", "",
+            new Companion.Launcher.Updates.UpdateAsset(Path.GetFileName(zip), new Uri(zip), new FileInfo(zip).Length, null), null, null, false);
+        var work = Path.Combine(parent, ".companion-update-test");
+        Directory.CreateDirectory(work);
+        var result = Companion.Launcher.Updates.UpdateInstaller.Install(new InstallAt(adapter, old, "0.2.2", Path.Combine(root, "data", "upd")), release, zip, work,
+            new Companion.Launcher.Updates.UpdateInstallOptions { ShortcutDirectories = Array.Empty<string>() });
+        var next = result.NewDirectory;
+        Check(Path.GetFileName(next) == "v0.3.0" && Directory.Exists(old), "update installs beside the old version (kept for rollback)");
+        Check(File.ReadAllText(Path.Combine(next, "diagnostics", "on.txt")) == "on\n", "update carries diagnostics\\on.txt");
+        Check(File.Exists(Path.Combine(next, "config.ini")) && File.Exists(Path.Combine(next, "text_speed.txt")) && File.ReadAllBytes(Path.Combine(next, "saves", "bof.srm")).Length == 3,
+            "update carries config.ini, option files and saves\\");
+        Check(File.ReadAllText(Path.Combine(next, "config.default.ini")) == "new default\n" && File.ReadAllText(Path.Combine(next, GameProcess.ExeName)) == "new game", "files the release ships stay as shipped");
+        Check(!File.Exists(Path.Combine(next, "old-only.dll")), "a hand-unzipped install's program files stay behind");
+    }
+
     Console.WriteLine(JsonSerializer.Serialize(new { passed = true, checks, skipped }));
     return 0;
 }
 finally
 {
     try { Directory.Delete(root, true); } catch (IOException) { }
+}
+/// <summary>The adapter's own update hooks, installed from a test folder instead of the running launcher's.</summary>
+sealed class InstallAt(Companion.Launcher.Updates.IUpdatableGame game, string install, string version, string data) : Companion.Launcher.Updates.IUpdatableGame
+{
+    public Companion.Launcher.Updates.UpdateSource UpdateSource => game.UpdateSource;
+    public string UpdateDataDirectory => data;
+    public string? CurrentVersion => version;
+    public string InstallDirectory => install;
+    public void MigrateInstall(Companion.Launcher.Updates.UpdateMigrationContext context) => game.MigrateInstall(context);
+    public bool CarryPlayerFiles => game.CarryPlayerFiles;
 }

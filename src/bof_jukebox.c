@@ -355,19 +355,19 @@ static uint8_t *load_rom(const char *given, size_t *size, char *err, size_t errc
     else if (!snesrecomp_rom_cache_read(path, sizeof path) || !path[0])
         snesrecomp_install_dir_path(SNESRECOMP_ROM_FILE, path, sizeof path);
     FILE *f = path[0] ? fopen(path, "rb") : NULL;
-    if (!f) { snprintf(err, errcap, "no ROM: pass --rom <your Breath of Fire (USA) ROM>"); return NULL; }
+    if (!f) { snprintf(err, errcap, "No ROM: choose your Breath of Fire (USA) ROM first (--rom <file>)."); return NULL; }
     fseek(f, 0, SEEK_END);
     const long n = ftell(f);
     fseek(f, 0, SEEK_SET);
     uint8_t *rom = n > 0 && n < 16 * 1024 * 1024 ? (uint8_t *)malloc((size_t)n) : NULL;
-    if (!rom || fread(rom, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(rom); snprintf(err, errcap, "the ROM could not be read"); return NULL; }
+    if (!rom || fread(rom, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(rom); snprintf(err, errcap, "The ROM could not be read."); return NULL; }
     fclose(f);
     size_t skip = n % 1024 == 512 ? 512 : 0;
     char want[16];
     snprintf(want, sizeof want, "%08x", (unsigned)crc32_of(rom + skip, (size_t)n - skip));
     if (SNESRECOMP_ROM_EXPECTED_CRC32[0] && strcmp(want, SNESRECOMP_ROM_EXPECTED_CRC32)) {
         free(rom);
-        snprintf(err, errcap, "not the supported ROM (Breath of Fire, USA): CRC32 %s, expected %s", want, SNESRECOMP_ROM_EXPECTED_CRC32);
+        snprintf(err, errcap, "This is not the Breath of Fire (USA) ROM (CRC32 %s, expected %s).", want, SNESRECOMP_ROM_EXPECTED_CRC32);
         return NULL;
     }
     *size = (size_t)n;
