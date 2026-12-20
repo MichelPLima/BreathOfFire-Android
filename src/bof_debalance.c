@@ -320,7 +320,12 @@ uint32 BofDeElemParty(CpuState *cpu, uint32 pc24)
         const uint8 id = r[(uint16)(y + 0x0E)], fl = r[(uint16)(y + 0x48)], form = r[(uint16)(y + 0x7A)] >> 4;
         unsigned row = id;
         if (id == 0 && (fl & 0x08)) row = 11 + form;
-        else if (id == 5 && (fl & 0x20)) row = 20 + form;
+        else if (id == 5 && (fl & 0x20)) {
+            /* The hack's rows are in its fusion order (row 20 = Debo, its first). With the original order, battle
+             * form 0 is Shin and 1 is Debo, so their rows are exchanged: the row follows the fusion. */
+            row = 20 + form;
+            if (!BofDeFusionOn() && form < 2) row = 21 - form;
+        }
         if (row < 24) {
             const uint8 code = kBofDePartyElement[row][lowest_bit(e)];
             if (s_log) fprintf(stderr, "[de-balance] party element f=%d row %u el=%02X code=%02X dmg %u", snes_frame_counter, row, e, code, rd16(r, 0x0F14));

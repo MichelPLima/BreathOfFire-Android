@@ -28,6 +28,8 @@
  * (Karn, Ox, Gobi) and the second Shin (Karn, Bo, Gobi). The form in $7E:5030 (high nibble 1-4) keeps its number;
  * everything that names a fusion by that number changes together:
  *  - the names in the fusion records ($8B:97BD, $8B:97CC: 8 bytes each);
+ *  - the damage multiplier of a fused attacker ($81:F3B6, word by battle form 0-3, read at $84:DDF8: Shin $1B4,
+ *    Debo $200), as the hack swaps it;
  *  - data the battle and the field read by form: the members each fusion takes in battle ($81:EFF6 + 3n), the
  *    battle tables at $81:F05B, $81:F063 (sprite), $81:F0CE, $81:F0D5, $81:F0F7, the field palettes ($81:F40E) and
  *    sprite sets ($81:F43F), and the event scripts' form masks ($81:F821; the hack leaves this one, so a script that
@@ -204,6 +206,7 @@ static const Pair kFusionData[] = {
     { 0x81EFF6u, 0x81EFF9u, 1 }, { 0x81F05Bu, 0x81F05Du, 1 }, { 0x81F063u, 0x81F064u, 1 }, { 0x81F0CEu, 0x81F0CFu, 1 },
     { 0x81F0D5u, 0x81F0D6u, 1 }, { 0x81F0F7u, 0x81F0F8u, 1 }, { 0x81F40Eu, 0x81F410u, 2 }, { 0x81F43Fu, 0x81F440u, 1 },
     { 0x81F821u, 0x81F822u, 1 }, { 0x8B97BDu, 0x8B97CCu, 8 },
+    { 0x81F3B6u, 0x81F3B8u, 2 },   /* the fused attacker's damage multiplier ($84:DDF8, word by battle form): $1B4 / $200 */
 };
 typedef struct Operand { uint32 pc; uint16 value; } Operand;
 static const Operand kFusionOperands[] = {
