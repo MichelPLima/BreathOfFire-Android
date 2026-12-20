@@ -14,6 +14,10 @@
  *                        makes to each of ATK, DEF, ACT, INT and FATE, drawn between each stat's name and value in
  *                        the screen's own stat window. An accessory goes in the Etc. slot the game's slot
  *                        cursor offers (the last one picked); once it asks which slot, the one under its cursor.
+ *   Effect lines  (on)   the item menu's "?" help: for an accessory whose effect the game's code applies but its help
+ *                        never states, one gold line in a strip on top of the help box. Only effects read from
+ *                        the code (and the field ones also seen in game); any other accessory gets no line. Vanilla
+ *                        values: switches that change an accessory elsewhere are not reflected.
  *
  * Where the data comes from (verified by disassembly and headless RAM dumps, docs/research/design-game-data.md):
  *   screens        src/bof_mouse.c's table ($0F02/$0F03/$0F0C, the menu state machine at direct page $0F00).
@@ -29,14 +33,17 @@
  *   equip screen   $0F02 = $20: the list ($0F03 = 4, $0F0E = 3) is the bag, index $0F12 + $0F10*3 + $0F0F; the
  *                  member's block is the word $0F0C. Choosing an accessory asks which slot ($0F03 = $0A): the item
  *                  word waits at $0F14 and $0F04 is the slot under the cursor (0 the left Etc. = +$44, 1 = +$46).
+ *   item help      $0F0C = $D2, $0F02 = $0C while the "?" box is up ($0A: the "?" list); the item is bag slot
+ *                  $0F12 + $0F10*3 + $0F0F (storage $5040 when $0F0E = 5). Box frame y 145-212, x 18-237; the
+ *                  game's text uses the rows down to y 192.
  *   magic list     $0F02 = $22, $0F03 = 6: block $0F0C; index = $0F12 + $0F10*3 + $0F0F into the character's list
  *                  ($8B:AF80[id] - $80 = X; count $8B:AF7F,X; ids $8B:AF80,X), learned when level >= spell +$0E
  *                  (Bo and Ox know their whole list), as the battle menu decides at $83:CA6C. Spell record
  *                  $8B:900C + id*17: +8 bit 0 all targets ($83:B1C3), bit 5 can target the fallen ($83:92A3), bit 7
  *                  field, bit 6 battle; +$0A element ($40 fire, $20 ice).
  *
- * Options: menu_compare.txt, menu_exp.txt, menu_spell.txt, menu_owned.txt, menu_equip.txt (on/off), Companion Launcher rows and
- * in-game rows. Tests: BOF_MENU_LOG=1 logs what each panel shows; BOF_MENU=on|off overrides all five. */
+ * Options: menu_compare.txt, menu_exp.txt, menu_spell.txt, menu_owned.txt, menu_equip.txt, menu_acchelp.txt (on/off), Companion Launcher rows and
+ * in-game rows. Tests: BOF_MENU_LOG=1 logs what each panel shows; BOF_MENU=on|off overrides all six. */
 #include "bof_menuinfo.h"
 #include "bof_rando.h"
 
@@ -52,7 +59,7 @@
 #include "bof_hud.h"
 #include "bof_mouse.h"
 
-enum { kCompare, kExpNext, kSpell, kOwned, kEquip, kOptions };
+enum { kCompare, kExpNext, kSpell, kOwned, kEquip, kAccHelp, kOptions };
 
 typedef struct Option { const char *file, *label, *help; int value; } Option;
 static Option s_opt[kOptions] = {
@@ -69,6 +76,9 @@ static Option s_opt[kOptions] = {
     { "menu_equip.txt", "EQUIP: COMPARE GEAR",
       "On the Equip screen, with the cursor on gear the member can wear, shows how ATK, DEF, ACT, INT and FATE "
       "would change, beside each stat. Applies at once.", 1 },
+    { "menu_acchelp.txt", "HELP: EFFECT LINES",
+      "In the item menu's ? help, adds the effect the game gives an accessory but never states (e.g. ATK +10). Only "
+      "effects checked in the game's code. Applies at once.", 1 },
 };
 static int s_log;
 
@@ -477,6 +487,51 @@ static void draw_equip(const Canvas *c, int phase)
     }
 }
 
+/* ---------------------------------------------------------------- accessory effect lines */
+
+/* Each verified in the code that applies it; the stat ones also by equipping them (tools/test/inventory_tests.sh). */
+static const struct { uint16_t item; const char *line; } kAccEffect[] = {
+    { 0x0127, "EFFECT: ATK +10" },             /* Sash     $80:DE51, the ATK part of the recalc */
+    { 0x013C, "EFFECT: ATK +10" },             /* Ring     $80:DE5A */
+    { 0x0131, "EFFECT: ACT +10" },             /* Clog     $80:DDE6 */
+    { 0x2186, "EFFECT: DEF +10" },             /* SkullRG  $80:DEF4 */
+    { 0x2142, "EFFECT: ACT +20" },             /* WindBR   $80:DF3F */
+    { 0x2145, "EFFECT: ACT +20  FATE +20" },   /* DarkBR   $80:DF47, $80:DFB1 */
+    { 0x214C, "EFFECT: INT +8" },              /* MagicRG  $80:DF6F */
+    { 0x218C, "EFFECT: INT +8" },              /* SmartRG  $80:DF77 (the Wisdom Ring; vanilla value) */
+    { 0x2141, "EFFECT: +1 HP EACH STEP" },     /* LoveBR   $87:A721: the wearer's HP +1 a field step, up to max */
+    { 0x214F, "ON THE LEAD: ENCOUNTERS /2" },  /* SilverBR $8A:E063: worn by the first member, the field */
+    { 0x2167, "ON THE LEAD: ENCOUNTERS /2" },  /*   encounter value is halved ($8A:E044 LSR); MystSF the same */
+};
+
+static int s_last_help = -1;
+
+static void draw_item_help(const Canvas *c)
+{
+    if (!s_opt[kAccHelp].value) return;
+    const int idx = g_ram[0x0F12] + g_ram[0x0F10] * 3 + g_ram[0x0F0F];
+    const unsigned base = g_ram[0x0F0E] == 5 ? 0x5040 : 0x5140, slots = g_ram[0x0F0E] == 5 ? 127 : 64;
+    if (idx >= (int)slots) return;
+    const uint16_t w = rd16(base + idx * 2);
+    if (!((w >> 8) & 0x0F)) return;
+    const char *line = NULL;
+    for (size_t i = 0; i < sizeof kAccEffect / sizeof kAccEffect[0]; i++)
+        if ((kAccEffect[i].item & 0x30FF) == (w & 0x30FF)) line = kAccEffect[i].line;
+    if (!line) return;
+    /* A strip on top of the help box: inside it, the game's third row and its page arrow fill the bottom. */
+    box(c, 18, 131, 220, 14);
+    text(c, 24, 134, line, kGold);
+    if (s_log && (int)w != s_last_help) {
+        s_last_help = w;
+        fprintf(stderr, "[menuinfo] help item %04X -> %s\n", w, line);
+    }
+}
+
+static int item_help_open(void)
+{
+    return !(g_ram[0x0088] & 0x80) && g_ram[0x0F0C] == 0xD2 && g_ram[0x0F02] == 0x0C;
+}
+
 int BofMenuInfoDraw(uint32_t *px, int stride, int w, int h, int pillar)
 {
     if (!BofHudPictureVisible()) return 0;
@@ -484,6 +539,11 @@ int BofMenuInfoDraw(uint32_t *px, int stride, int w, int h, int pillar)
     if (eq) {
         Canvas c = { px, stride, w, h, 2 * pillar };
         draw_equip(&c, eq);
+        return 1;
+    }
+    if (item_help_open()) {
+        Canvas c = { px, stride, w, h, 2 * pillar };
+        draw_item_help(&c);
         return 1;
     }
     const char *scr = BofMouseScreenName();
