@@ -174,6 +174,17 @@ else()
     target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c)   # stubs: AP rows say "not in this build"
 endif()
 
+# bof.apworld (the Archipelago world, tools/apworld/bof packed as Archipelago's custom_worlds takes it):
+# `cmake --build build --target apworld` writes build/archipelago/bof.apworld. Releases pack it too
+# (scripts/package_release.sh).
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_custom_target(apworld
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/apworld/build_apworld.py --out ${CMAKE_BINARY_DIR}/archipelago/bof.apworld
+        COMMENT "Packing bof.apworld"
+        VERBATIM)
+endif()
+
 # The desktop host: launcher flow, ROM resolution, config.ini + [KeyMap],
 # window + SDL/OpenGL presenters, audio, gamepads, the save-state browser and
 # rewind filmstrip, the pacing clock, crash handlers and the post-mortem
