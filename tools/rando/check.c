@@ -34,6 +34,14 @@ int main(int argc, char **argv)
     printf("locations: %d (chests %d, hidden %d, fishing %d), key items held: %d\n", n, counts[0], counts[1], counts[2], keys);
     int fail = 0;
     if (n < 0 || counts[0] != 335 || counts[1] != 25 || counts[2] != 4) { printf("FAIL: location counts\n"); fail = 1; }
+    /* --ap-locations: the Archipelago location set (every container, hidden and fishing option on), one line
+     * each, "kind flag vanilla", for comparing with the APWorld's reader (tools/apworld/bof/rom.py). */
+    if (argc > 2 && !strcmp(argv[2], "--ap-locations")) {
+        const BofRandoOptions all = { 1, 1, 1, 0 };
+        for (int i = 0; i < n; i++)
+            if (BofRandoEligible(&locs[i], &all)) printf("%d %d %04X\n", locs[i].kind, locs[i].flag, locs[i].vanilla);
+        return fail;
+    }
 
     static const BofRandoOptions presets[] = { { 1, 0, 1, 0 }, { 0, 0, 1, 0 }, { 1, 1, 1, 0 }, { 0, 1, 0, 0 }, { 1, 0, 0, 0 } };
     static const char *const pname[] = { "standard", "chests", "everything", "fish-only+chests", "no-traps" };

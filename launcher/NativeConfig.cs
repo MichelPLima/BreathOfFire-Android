@@ -9,7 +9,7 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), preview_split.txt (src/bof_preview.c), palette_pack.txt (src/bof_palpack.c), fieldguide_key.txt, bestiary.txt and fieldguide_window.txt (src/bof_fieldguide.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), preview_split.txt (src/bof_preview.c), palette_pack.txt (src/bof_palpack.c), fieldguide_key.txt, bestiary.txt and fieldguide_window.txt (src/bof_fieldguide.c) randomizer.ini (src/bof_rando.c) and archipelago.ini (src/bof_ap.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
@@ -267,6 +267,38 @@ public static class NativeConfig
             Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "Shops"),
     };
 
+    // ---------------------------------------------------------------- Archipelago (src/bof_ap.c): archipelago.ini [Archipelago]
+
+    public const string ArchipelagoFile = "archipelago.ini";
+    private const string ApSection = "Archipelago";
+    /// <summary>Shown in the password row when one is stored: the password itself is never read back into the window.</summary>
+    public const string ApPasswordStored = "(saved)";
+
+    private static readonly (OptionDefinition Option, string Key)[] Ap =
+    {
+        (new("ap.enabled", "Archipelago", "Archipelago", OptionKind.Choice, OptionValue.From("off"),
+            "On connects the game to an Archipelago multiworld room when it starts. Chests, drawers, hidden spots and the Dragon-gear fishing spots then hold items for every player in the room, and the room sends you yours while you walk the field. The randomizer and achievements are off while it is on; each room keeps its own saves in saves/ap.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "Enabled"),
+        (new("ap.host", "Archipelago", "Server", OptionKind.Text, OptionValue.From("archipelago.gg"),
+            "The room's server address, as the room page shows it (for example archipelago.gg). Secure (wss) is tried first."), "Host"),
+        (new("ap.port", "Archipelago", "Port", OptionKind.Text, OptionValue.From("38281"),
+            "The room's port: the number after the colon in the room's address."), "Port"),
+        (new("ap.slot", "Archipelago", "Slot name", OptionKind.Text, OptionValue.From(""),
+            "Your name in the room: the name in your player settings file."), "Slot"),
+        (new("ap.password", "Archipelago", "Password", OptionKind.Text, OptionValue.From(""),
+            "Only when the room has one. It is stored encrypted for your Windows account and never shown again; clear the row to remove it."), "PasswordProtected"),
+    };
+
+    /// <summary>Port text as the game reads it: digits only, 1-65535, else the default.</summary>
+    public static string PortText(string text) =>
+        int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is > 0 and < 65536 ? port.ToString(CultureInfo.InvariantCulture) : "38281";
+
+    private static string OneLine(string text, int max)
+    {
+        var kept = new string(text.Where(ch => ch >= ' ' && ch != (char)0x7F).ToArray()).Trim();
+        return kept.Length > max ? kept[..max] : kept;
+    }
+
     // ---------------------------------------------------------------- keys kept in lists and in keybinds.ini
 
     public const string KeybindsFile = "keybinds.ini";
@@ -299,7 +331,7 @@ public static class NativeConfig
 
     private static IEnumerable<OptionDefinition> KeyOptions => LoadSlots.Concat(SaveSlots).Concat(PadKeyOptions);
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Concat(Rando.Select(r => r.Option)).Concat(KeyOptions);
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Concat(Rando.Select(r => r.Option)).Concat(Ap.Select(a => a.Option)).Concat(KeyOptions);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -347,6 +379,15 @@ public static class NativeConfig
                 : OptionValue.From(raw is not null && option.Choices!.FirstOrDefault(c => c.Value.Equals(raw, StringComparison.OrdinalIgnoreCase)) is { } c ? c.Value : option.DefaultValue.GetString()!);
         }
         revision += "+" + randoRevision;
+        var (ap, apRevision) = new NativeFileStore(Path.Combine(gameFolder, ArchipelagoFile)).ReadIni();
+        foreach (var (option, key) in Ap)
+        {
+            var raw = ap?.Get(ApSection, key)?.Trim();
+            values[option.Id] = option.Id == "ap.password" ? OptionValue.From(string.IsNullOrEmpty(raw) ? "" : ApPasswordStored)
+                : option.Kind == OptionKind.Text ? OptionValue.From(string.IsNullOrEmpty(raw) ? option.DefaultValue.GetString()! : raw)
+                : OptionValue.From(raw is not null && option.Choices!.FirstOrDefault(c => c.Value.Equals(raw, StringComparison.OrdinalIgnoreCase)) is { } c ? c.Value : option.DefaultValue.GetString()!);
+        }
+        revision += "+" + apRevision;
         return (values, revision);
     }
 
@@ -414,6 +455,31 @@ public static class NativeConfig
             foreach (var (option, key) in Rando)
                 if (bytes is null || Changed(option.Id))
                     document.Set(RandoSection, key, SeedText(after[option.Id].GetString()!));
+            edits.Add(new(store.FilePath, bytes, revision, document.ToBytes()));
+        }
+        if (Ap.Any(a => Changed(a.Option.Id)))
+        {
+            var store = new NativeFileStore(Path.Combine(gameFolder, ArchipelagoFile));
+            var (bytes, revision) = store.Read();
+            var document = IniDocument.FromBytes(bytes ?? Encoding.UTF8.GetBytes("# Archipelago settings (Breath of Fire Companion writes this file)\n[" + ApSection + "]\n"));
+            foreach (var (option, key) in Ap)
+            {
+                if (bytes is not null && !Changed(option.Id)) continue;
+                var text = after[option.Id].GetString()!;
+                if (option.Id == "ap.password")
+                {
+                    if (text == ApPasswordStored) continue;   /* unchanged: keep what is stored */
+                    document.Set(ApSection, key, text.Length == 0 ? "" : Dpapi.Protect(OneLine(text, 127)));
+                    continue;
+                }
+                document.Set(ApSection, key, option.Id switch
+                {
+                    "ap.port" => PortText(text),
+                    "ap.host" => OneLine(text, 255),
+                    "ap.slot" => OneLine(text, 63),
+                    _ => text,
+                });
+            }
             edits.Add(new(store.FilePath, bytes, revision, document.ToBytes()));
         }
         return edits;

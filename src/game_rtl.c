@@ -40,6 +40,7 @@
 #include "bof_lang.h"
 #include "bof_playtest.h"
 #include "bof_rando.h"
+#include "bof_ap.h"
 #include "bof_widescreen.h"
 #include "bof_fieldguide.h"
 
@@ -47,7 +48,7 @@ void GameRunOneFrame(void)
 {
     /* Run-ahead's speculative frames are rewound afterwards, but C state is not: the playtest recorder logs real
      * frames only. */
-    if (!RtlSpeculativeFrame()) { BofPlaytestBeforeFrame(); BofRandoBeforeFrame(); }
+    if (!RtlSpeculativeFrame()) { BofPlaytestBeforeFrame(); BofRandoBeforeFrame(); BofApBeforeFrame(); }
     snes_beam_frame_driver_run_frame();
 }
 
@@ -80,6 +81,7 @@ static void GameInitialize(void)
     BofLangApply();
     /* The randomizer (src/bof_rando.c) after the language, so it reads the tables the player will play. */
     BofRandoApply();
+    BofApApply();
     BofPlaytestInitialize();
 }
 
@@ -92,7 +94,13 @@ void GameSessionReset(void)
     snes_beam_frame_driver_reset();
 }
 
-static bool FgPreflight(const void *data, size_t size) { return BofFieldGuideStatePreflight(data, size) != 0; }
+/* The Archipelago chunk (src/bof_ap.c) follows the Field Guide's: the preflight checks the rest without it. */
+static bool FgPreflight(const void *data, size_t size)
+{
+    return BofFieldGuideStatePreflight(data, size - BofApStateTail(data, size)) != 0;
+}
+static void StateSaveExtra(struct SaveLoadInfo *sli) { BofFieldGuideStateSave(sli); BofApStateSave(sli); }
+static void StateLoadExtra(struct SaveLoadInfo *sli, uint32_t version) { BofFieldGuideStateLoad(sli, version); BofApStateLoad(sli); }
 
 const RtlGameInfo kGameInfo = {
     .title = "breathoffire",
@@ -103,8 +111,8 @@ const RtlGameInfo kGameInfo = {
     .session_reset = &GameSessionReset,
     .hardware_reset = &GameSessionReset,
     /* The beam driver's chunk, then the Field Guide's map (src/bof_fieldguide.c). */
-    .state_save_extra = &BofFieldGuideStateSave,
-    .state_load_extra = &BofFieldGuideStateLoad,
+    .state_save_extra = &StateSaveExtra,     /* then the Archipelago received-item index */
+    .state_load_extra = &StateLoadExtra,
     .on_state_loaded = &snes_beam_frame_driver_state_loaded,
     .snapshot_guard_identity = &snes_beam_frame_driver_state_identity,
     .snapshot_preflight = &FgPreflight,

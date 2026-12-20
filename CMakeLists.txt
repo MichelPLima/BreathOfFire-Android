@@ -53,6 +53,7 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_gamedata.c
     src/bof_playtest.c
     src/bof_progress.c
+    src/bof_give.c
     src/bof_widescreen.c
     src/bof_stats.c
     src/bof_timer.c
@@ -153,6 +154,20 @@ target_compile_definitions(BreathOfFireSNESRecomp PRIVATE
     SNES_GAME_TITLE="Breath of Fire"
 )
 snesrecomp_target_sdl(BreathOfFireSNESRecomp)
+
+# Archipelago client (src/bof_ap.c, src/bof_ap_net.c): libcurl + yyjson, fetched pinned (cmake/archipelago.cmake).
+option(BOF_ARCHIPELAGO "Build the Archipelago multiworld client" ON)
+if(BOF_ARCHIPELAGO)
+    include(cmake/archipelago.cmake)
+    target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c)
+    target_link_libraries(BreathOfFireSNESRecomp PRIVATE CURL::libcurl_static bof_yyjson)
+    target_compile_definitions(BreathOfFireSNESRecomp PRIVATE BOF_ARCHIPELAGO=1)
+    if(WIN32)
+        target_link_libraries(BreathOfFireSNESRecomp PRIVATE crypt32)   # DPAPI for the stored password
+    endif()
+else()
+    target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c)   # stubs: AP rows say "not in this build"
+endif()
 
 # The desktop host: launcher flow, ROM resolution, config.ini + [KeyMap],
 # window + SDL/OpenGL presenters, audio, gamepads, the save-state browser and

@@ -34,6 +34,7 @@
 #include "bof_assist.h"
 #include "bof_teleport.h"
 #include "bof_rando.h"
+#include "bof_ap.h"
 #include "bof_gamedata.h"
 #include "bof_widescreen.h"
 #include "bof_stats.h"
@@ -73,7 +74,8 @@ static void BofOnMachineReady(void)
     /* RetroAchievements' User-Agent product token (letters only; the window title has a space). */
     SnesRa_SetClientName("BreathOfFireRecomp");
     BofLangOnMachineReady();
-    BofRandoOnMachineReady();   /* after the language: its seed folder sits under the language's */
+    BofRandoOnMachineReady();
+    BofApOnMachineReady();      /* after the randomizer: its save folder wins when both are set */
     BofMusicOnMachineReady();
     BofTextOnMachineReady();
     BofRunOnMachineReady();
@@ -110,6 +112,7 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
 
 static void BofOnShutdown(void)
 {
+    BofApOnShutdown();
     BofStatsOnShutdown();
     BofTimerOnShutdown();
     BofTtsOnShutdown();
