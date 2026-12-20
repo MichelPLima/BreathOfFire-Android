@@ -89,8 +89,35 @@ It differs from the hack in three ways:
 - The hack *toggles* flags `$C6`, `$C9` and `$CA`. Here they are set.
 - The hack's cleanup loop runs one party block past the end of the party. Here it covers the party only. It also
   clears the leader's scene offset (`+$83`), which the ending leaves set; otherwise the leader cannot move.
-- The hack gives Ryu a "Kaiser" form by setting a bit (`$1049` bit 6) that its own battle code reads. In the
-  original game that bit is a status effect, so it is not set.
+- **Kaiser** (see below) is kept in its own byte instead of the hack's status bit, so none of that status's side
+  effects come with it.
+
+**Kaiser.** The hack's ending sets `$1049` bit 6, Ryu's status bit 6 (the original's "zombie"), and the hack turns
+that status into Ryu's Kaiser form. It is not a new dragon or a new sprite: "Kaiser" and "Infinity" are only the
+hack's names for the Rudra and Agni dragons. What the hack changes for Ryu with the bit set:
+- **Stats.** The zombie step of the stat recalculation (`$80:DFF6`) becomes INT 255, ACT 255, ATK and DEF doubled
+  (cap 999), with no night penalty. MAG follows (253).
+- **Colours.** Ryu's two status palettes are recoloured: gold hair in the field (`$8F:DB40`) and in battle
+  (`$8F:DE00`), instead of the original's grey zombie palettes.
+- **Sleep and silence** do not land on him (`$84:D040` and `$84:D06E` call `$B4:9E90`/`$B4:9EA0`).
+- **It stays:** the inn, the cure items and the Light bangle keep the bit.
+
+Everything else that reads the bit is the original's zombie code, which the hack leaves alone. So in the hack Kaiser
+Ryu also has a red name in battle, his whole dragon list is greyed out and cannot be chosen, Fort and Protect skip
+him, and a Remedy, a revive or the zombie cure removes Kaiser.
+
+Here, with the switch on, the ending writes `$7E:53C0` = `$4B` ('K') instead of the status bit. That byte sits in
+the game block between the member records and `$53F2`. Nothing in the game reads or writes it, a new game clears
+it, and it travels with the battery save and save states. With the switch on and the byte set, Ryu gets the stats
+(`$80:DFEF`), the gold palettes (`$84:EB0E` field, `$83:B4B1` battle, and the party rotate) and the sleep and
+silence immunity. None of the zombie side effects come with it: his name stays white, his dragons stay usable, and
+no item or spell can remove Kaiser. With the switch off the byte is ignored and Ryu's stats are the original's.
+
+Checked headless (Kaiser set, chapter-5 party): after the ending's warp Ryu has ATK 226 / DEF 218 (x2), INT 255,
+ACT 255 and MAG 253, with gold hair in Drogen. In battle he has gold hair, a white name and the full dragon list
+(SnoDr chosen). Switch off: blue hair and ATK 113 / DEF 109. Over 30,000 frames of auto-battle against enemies
+that silence, Ryu was silenced 0 times with Kaiser and 5 times without it (the other members 1-6 times each, in
+both runs).
 
 **Stats:** the playtime statistics keep counting the same game, because no new game starts. A new game is only
 counted when the title screen clears the game block.
@@ -122,7 +149,7 @@ back when it is turned off.
 - **Wisdom.** Every spell and breath is multiplied by about 1 + 0.625 x INT / 256 of the caster (`$84:D1F1`), and
   every magic hit takes the x220/256 cut that the original gives only to a defending target (`$84:D21D`).
 - **Spells.** The hack's AP costs, learn levels, elements and effects. Kyrie becomes a holy attack on undead.
-  Might and the ATK items add 50% / 25% of ATK (cap 999), zombies included. Exalt, AP drain and Combust use the
+  Might and the ATK items add 50% / 25% of ATK (cap 999), zombies included. Mogu's battle slot is Magic, not Dig. Exalt, AP drain and Combust use the
   hack's amounts, and status spells land twice as often.
 - **Spell lists.** Bo, Nina, Ox, Mogu and Deis get the hack's lists (they fit the original's space at
   `$8B:AF90`-`$AFD9`). Bo and Ox learn their spells by level instead of knowing them from the start, and the
@@ -194,9 +221,14 @@ Headless runs from a chapter-5 party, the switch off and on:
   253 on (all enemies); Rudra 0 / 320 off, 12 / 380 on. With 4 AP, one SnoDr breath left 1 AP, the next turned
   Ryu back (AP 0); off, the AP did not move.
 
-Not checked in a running game: Might (spell `$04` is only on Mogu's list, and his battle command offers Dig, not
-his list), the Ivory charm's death immunity (no test battle has an enemy that casts instant death), and the
-level-up spell message.
+- **Might.** The hack points Mogu's entry in the battle ability table (`$83:CB8B`, entry 6) at the magic command,
+  so Mogu casts from his new list (Flee, ATK-Up, 9.5) instead of digging. The port does the same (`$83:CBF3`):
+  on, his slot opens the list; off, it is Dig. Mogu's ATK-Up on Ryu: ATK 112 became 168 (x1.5), and 800 became
+  999 (cap); Mogu's AP went 68 to 62.
+- **Ivory charm and instant death.** Deis's Rub (Shock) aimed at Ryu, 40 casts each: on, 0 deaths with the charm
+  and 32 without it; off, 23 deaths with the charm and 23 without it.
+- **Level-up spell message.** Ox (who never gets one in the original) levelled 4 to 5: on, "Heal, has been
+  learned!"; off, no message.
 
 ## New choices of existing options
 

@@ -11,6 +11,10 @@ void BofDefinitiveOnMachineReady(void);
 int BofDeFieldOn(void);    /* Definitive field changes: Prima is warp slot 15 */
 int BofDeFusionOn(void);   /* Karn fusion order: Definitive */
 int BofDeBalanceOn(void);  /* Definitive balance (src/bof_debalance.c) */
+int BofDeKaiserSet(const uint8_t *ram);                  /* Kaiser unlocked: $7E:53C0 == 'K' (set by the ending) */
+int BofDeKaiser(const uint8_t *ram, uint16_t blk);       /* blk is Ryu's block, Kaiser unlocked, the switch on */
+void BofDeKaiserStats(uint8_t *blk);                     /* Kaiser's ATK/DEF x2 (cap 999), INT/ACT 255 */
+const uint8_t *BofDeKaiserFieldPalette(const uint8_t *ram, uint16_t blk);   /* 32 bytes, or NULL */
 uint32 BofDeWarpVisit(CpuState *cpu, uint32 pc24);
 uint32 BofDeWarpVisitPrima(CpuState *cpu, uint32 pc24);
 uint32 BofDeWarpName(CpuState *cpu, uint32 pc24);
@@ -22,6 +26,11 @@ uint32 BofDeRipple(CpuState *cpu, uint32 pc24);
 uint32 BofDeFlagSet(CpuState *cpu, uint32 pc24);
 uint32 BofDeFusionNeeds(CpuState *cpu, uint32 pc24);
 uint32 BofDeEndingWarp(CpuState *cpu, uint32 pc24);
+uint32 BofDeKaiserRecalc(CpuState *cpu, uint32 pc24);
+uint32 BofDeKaiserFieldPal(CpuState *cpu, uint32 pc24);
+uint32 BofDeKaiserBattlePal(CpuState *cpu, uint32 pc24);
+uint32 BofDeKaiserSleep(CpuState *cpu, uint32 pc24);
+uint32 BofDeKaiserSilence(CpuState *cpu, uint32 pc24);
 uint32 BofDeObjectProbe(CpuState *cpu, uint32 pc24);
 uint32 BofDeBFlagProbe(CpuState *cpu, uint32 pc24);
 

@@ -17,3 +17,5 @@ extern const BofDeWord kBofDeFlea[];    /* key: the bank-$81 address of the word
 extern const int kBofDeFleaCount;
 extern const BofDeWord kBofDeChest[];   /* key: the chest record offset X ($8A:A000 + X + 4 is its item word) */
 extern const int kBofDeChestCount;
+extern const uint8_t kBofDeKaiserField[32];    /* Ryu's Kaiser palettes ("Continue after the ending") */
+extern const uint8_t kBofDeKaiserBattle[32];

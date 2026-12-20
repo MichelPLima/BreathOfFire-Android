@@ -43,17 +43,28 @@
  * toggles them), every member but the leader is back in the party ($48 bit 6 clear), +$83/$84 of all eight blocks are
  * cleared (the hack skips the leader's, which the ending leaves set and which then freezes him),
  * $0C89, $1082 and $0DE1 are cleared and $0CAE = 1, and the warp goes to Drogen (map $01) at $0E88,$C4BC instead,
- * with the party, levels, items and gold as they were. Nothing is saved: the player saves as usual. The hack also
- * gives Ryu its "Kaiser" form there ($1049 bit 6, read by its own battle code); on the original game that bit is a
- * status, so it is not set.
+ * with the party, levels, items and gold as they were. Nothing is saved: the player saves as usual.
+ *  Kaiser: the hack also sets $1049 bit 6 there (the leader's, Ryu's, status bit 6: "zombie" in the original) and
+ *  turns that status into Ryu's Kaiser form. Its zombie stat rule ($80:DFF6) becomes INT 255, ACT 255, ATK and DEF
+ *  x2 (cap 999), with no night penalty; Ryu's two status palettes ($8F:DB40 field, $8F:DE00 battle) are recoloured
+ *  gold; the bit makes him immune to sleep and silence ($B4:9E90/9EA0 from $84:D040/D06E) and survives the inn and
+ *  cures ($80:CD74, $94:FC08/FC15, the Light bangle). Everything else that reads the bit is the original's zombie
+ *  code, so in the hack Kaiser Ryu also has a red name in battle and his whole dragon list greyed out.
+ *  Here the bit stays a status. "Kaiser" is one byte of the game block, $7E:53C0 = 'K' ($4B): nothing in the game
+ *  reads or writes $53C0-$53F1 (between the eight member records and $53F2), new games clear it ($80:F6E6), and it
+ *  travels with the battery save and save states. With this switch on and the byte set, Ryu (id 0) gets the stats
+ *  ($80:DFEF here, and the C recalc in src/bof_debalance.c), the gold palettes ($84:EB0E field, $83:B4B1 battle,
+ *  and the party rotate's copy in src/bof_defx.c) and the sleep/silence immunity (exactly the hack's: the rest of
+ *  those handlers still runs). None of the zombie side effects: his name stays white and his dragons stay usable.
  *
  * DEFINITIVE BALANCE (de_balance.txt): the hack's battle math, spells, enemy stats, gear and its effects, dragons,
  * and its gear in shops, chests and the flea market: src/bof_debalance.c.
  *
  * Diagnostics only (BOF_DE_PROBE): every object that loads with its type/flag, every object flag test.
- * mod_hooks and mod_operands in recomp/bank00, 02, 04, 05, 07, 0a, 0b, 0f.cfg. */
+ * mod_hooks and mod_operands in recomp/bank00, 02, 03, 04, 05, 07, 0a, 0b, 0f.cfg. */
 #include "bof_definitive.h"
 #include "bof_debalance.h"
+#include "bof_debalance_data.h"
 #include "bof_defx.h"
 
 #include <stdio.h>
@@ -100,6 +111,15 @@ static int on(int k) { return s_opt[k].value == 1; }
 int BofDeFieldOn(void) { return on(kField); }
 int BofDeBalanceOn(void) { return on(kBalance); }
 int BofDeFusionOn(void) { return on(kFusion); }
+
+enum { kKaiserAt = 0x53C0, kKaiserMark = 0x4B };   /* 'K' */
+int BofDeKaiserSet(const uint8 *r) { return r[kKaiserAt] == kKaiserMark; }
+/* Ryu's member block (any of the eight), Kaiser unlocked, the switch on. */
+int BofDeKaiser(const uint8 *r, uint16 blk)
+{
+    return on(kNgPlus) && blk >= 0x1000 && blk < 0x1500 && (blk - 0x1000) % 0xA0 == 0 && r[blk] != 0 &&
+           r[blk + 0x0E] == 0 && BofDeKaiserSet(r);
+}
 
 static uint16 map_now(const uint8 *r) { return (uint16)(r[0x0C8E] | r[0x0C8F] << 8); }
 static uint32 at(uint32 pc24, uint16 pc) { return (pc24 & 0xFF0000u) | pc; }
@@ -260,11 +280,75 @@ uint32 BofDeEndingWarp(CpuState *cpu, uint32 pc24)
     }
     r[0x0C89] = 0; r[0x1082] = 0; r[0x0DE1] = 0;
     r[0x0CAE] = 1; r[0x0CAF] = 0;
+    r[kKaiserAt] = kKaiserMark;       /* the hack: $1049 |= $40 */
+    BofDeBalanceRequestRecalc();      /* Kaiser's stats before the first menu, not only after the next battle */
     cpu->A = 0x0001;
     cpu->X = 0x0E88;
     cpu->Y = 0xC4BC;
     fprintf(stderr, "[de] continue after the ending: Drogen at frame %d\n", snes_frame_counter);
     return at(pc24, 0xFDA9);
+}
+
+/* ---- Kaiser (Ryu after the ending) ----------------------------------------------------------------------- */
+
+/* Ryu's stats as the hack's rewritten zombie rule gives them, from the ATK and DEF just calculated the usual way. */
+void BofDeKaiserStats(uint8 *b)
+{
+    unsigned atk = (unsigned)(b[0x5D] | b[0x5E] << 8) * 2u, def = (unsigned)(b[0x5F] | b[0x60] << 8) * 2u;
+    if (atk > 999) atk = 999;
+    if (def > 999) def = 999;
+    b[0x5D] = (uint8)atk; b[0x5E] = (uint8)(atk >> 8);
+    b[0x5F] = (uint8)def; b[0x60] = (uint8)(def >> 8);
+    b[0x61] = 0xFF; b[0x62] = 0xFF;   /* INT, ACT */
+}
+
+/* $80:DFEF LDA $49 (D = the member block, 8-bit A): the stat recalc's zombie step. On for Kaiser Ryu: his stats, then
+ * the step's RTL ($E035); MAG follows from INT and ACT as usual. */
+uint32 BofDeKaiserRecalc(CpuState *cpu, uint32 pc24)
+{
+    if (!BofDeKaiser(cpu->ram, cpu->D)) return 0;
+    BofDeKaiserStats(&cpu->ram[cpu->D]);
+    return at(pc24, 0xE035);
+}
+
+static void kaiser_palette(uint8 *r, unsigned at_, const uint8 *pal)
+{
+    for (unsigned i = 0; i < 32; i++) { r[(0x0500 + at_ + i) & 0xFFFF] = pal[i]; r[(0x0700 + at_ + i) & 0xFFFF] = pal[i]; }
+}
+
+/* For src/bof_defx.c (party rotate), which loads the field palettes itself: Kaiser's, or NULL. */
+const uint8 *BofDeKaiserFieldPalette(const uint8 *r, uint16 blk)
+{
+    return BofDeKaiser(r, blk) ? kBofDeKaiserField : NULL;
+}
+
+/* $84:EB0E SEP #$20, after a member's field palette was copied to $0500/$0700 + slot * 32 (Y is past its end). */
+uint32 BofDeKaiserFieldPal(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (BofDeKaiser(cpu->ram, cpu->D)) kaiser_palette(cpu->ram, (uint16)(cpu->Y - 32), kBofDeKaiserField);
+    return 0;
+}
+
+/* $83:B4B1 SEP #$20, after a battler's palette was copied (Y is past its end). Ryu in his own form only: a dragon
+ * keeps its palette. */
+uint32 BofDeKaiserBattlePal(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (BofDeKaiser(cpu->ram, cpu->D) && !(cpu->ram[(uint16)(cpu->D + 0x48)] & 0x08))
+        kaiser_palette(cpu->ram, (uint16)(cpu->Y - 32), kBofDeKaiserBattle);
+    return 0;
+}
+
+/* $84:D040 AND #$3F; ORA #$40; STA $0074,Y (sleep lands on Y) and $84:D06E ORA #$80; STA $0074,Y (silence): Kaiser
+ * is immune. As in the hack only the status store is skipped; the rest of each handler runs. */
+uint32 BofDeKaiserSleep(CpuState *cpu, uint32 pc24)
+{
+    return BofDeKaiser(cpu->ram, cpu->Y) ? at(pc24, 0xD047) : 0;
+}
+uint32 BofDeKaiserSilence(CpuState *cpu, uint32 pc24)
+{
+    return BofDeKaiser(cpu->ram, cpu->Y) ? at(pc24, 0xD073) : 0;
 }
 
 /* ---- Diagnostics ----------------------------------------------------------------------------------------- */
@@ -321,6 +405,7 @@ static void opt_set(void *ud, int value)
     if (o == &s_opt[kField]) apply_field();
     if (o == &s_opt[kFusion]) apply_fusion();
     if (o == &s_opt[kBalance]) { BofDeBalanceApply(); BofDefxApplyCaps(); }
+    if (o == &s_opt[kNgPlus]) BofDeBalanceRequestRecalc();   /* Kaiser's stats on or off */
     char path[1024];
     if (!snesrecomp_exe_dir_path(o->file, path, sizeof path)) return;
     FILE *f = fopen(path, "wb");
@@ -339,7 +424,8 @@ void BofDefinitiveOnMachineReady(void)
     for (int i = 0; i < kOptions; i++) load(&s_opt[i]);
     /* Every hook returns 0 while its switch is off; armed once, so a switch flipped in the menu applies at once. */
     static const uint32 kHooks[] = { 0x80D474u, 0x80D484u, 0x80CE25u, 0x87CE7Bu, 0x8798CEu, 0x8798E3u, 0x87C9D2u,
-                                     0x8FEB2Du, 0x8BF96Au, 0x8AE2B0u, 0x85FDA1u };
+                                     0x8FEB2Du, 0x8BF96Au, 0x8AE2B0u, 0x85FDA1u, 0x80DFEFu, 0x84EB0Eu,
+                                     0x83B4B1u, 0x84D040u, 0x84D06Eu };
     for (size_t i = 0; i < sizeof kHooks / sizeof kHooks[0]; i++) arm(kHooks[i]);
     s_probe = getenv("BOF_DE_PROBE") != NULL;
     if (s_probe) { arm(0x82A00Cu); arm(0x84E2B3u); }

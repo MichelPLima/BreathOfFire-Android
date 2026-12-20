@@ -98,7 +98,8 @@ in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
   effect on Arad and Prima interiors, the Camlon rubble and the Scande shortcut.
 - **Karn fusion order:** the hack's fusion order (Debo and Shin swapped), damage multipliers included.
 - **Continue after the ending:** after the credits you are back in Drogen with your party, levels, items and
-  gold instead of the title screen.
+  gold instead of the title screen, and Ryu has his Kaiser form: gold hair, doubled ATK and DEF, INT and ACT 255,
+  and no sleep or silence.
 - **Shared EXP: Definitive pool** and **party rotate with L and R**, as extra choices of the existing options.
 
 ### Randomizer and multiworld

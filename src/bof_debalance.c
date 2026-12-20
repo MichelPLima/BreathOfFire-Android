@@ -228,7 +228,8 @@ static void recalc_block(uint8 *r, uint16 d)
     if (rd16(b, 0x46) == 0x218C) intl = sat8(intl + (unsigned)ring2);
     /* $DFE0 */
     if (b[0x49] & 0x10) fate = 1;
-    if (b[0x49] & 0x40) {
+    const int kaiser = BofDeKaiser(r, d);   /* $DFEF, BofDeKaiserRecalc (src/bof_definitive.c): replaces the zombie step */
+    if ((b[0x49] & 0x40) && !kaiser) {
         const uint8 phase = r[0x5023];
         if (phase >= 2 && phase < 5) { atk = 5; def = 1; }
         else { atk = cap16((unsigned)atk_part(b, b[0x57]) * 2u, 0x80E024u, 0x80E029u); def = 10; }
@@ -236,6 +237,7 @@ static void recalc_block(uint8 *r, uint16 d)
     b[0x5D] = (uint8)atk; b[0x5E] = (uint8)(atk >> 8);
     b[0x5F] = (uint8)def; b[0x60] = (uint8)(def >> 8);
     b[0x61] = intl; b[0x62] = act; b[0x63] = fate; b[0x64] = wt;
+    if (kaiser) { BofDeKaiserStats(b); intl = b[0x61]; act = b[0x62]; }
     /* $DE02 */
     b[0x5B] = (uint8)((uint8)((intl >> 1) + (intl >> 2)) + (act >> 2));
 }
@@ -415,6 +417,19 @@ uint32 BofDeMight(CpuState *cpu, uint32 pc24)
     return at(pc24, 0xD104);
 }
 
+/* $83:CBF3, Mogu's entry of the battle ability-slot table at $83:CB8B (by id: Ryu dragons, Gobi the fish, Karn
+ * fusions, Mogu Dig, the others magic). The hack points Mogu's entry (and Gobi's) at the magic one, $CBA1 (LDY #$004E;
+ * LDA #$00; RTS), so Mogu casts from his new list, Might among it. On: that, and this routine's RTS ($CC2C). Gobi
+ * keeps his fish here (his list is left out, see the header). */
+uint32 BofDeMoguMagic(CpuState *cpu, uint32 pc24)
+{
+    if (!on()) return 0;
+    cpu->Y = 0x004E;
+    cpu->A = (uint16)(cpu->A & 0xFF00);
+    cpu->_flag_Z = 1; cpu->_flag_N = 0;
+    return at(pc24, 0xCC2C);
+}
+
 /* $83:D4A1, the level-up message's spell lookup (Y = the member's block): the original names a spell only for Nina
  * and Deis, from level tables at $8B:BDEC. On, as the hack: for everyone but Karn, the first spell of the member's
  * list ($8B:AF80) learned at exactly this level; its index goes to $08 and the message at $D4D9, else $D4B2. */
@@ -487,6 +502,8 @@ uint32 BofDeTwoHitReset(CpuState *cpu, uint32 pc24)
 
 /* src/main.c, at a frame boundary before the frame runs: the pending stat recalc, once a game is loaded and no
  * battle is on (battle buffs live in the same bytes; the end of the battle recalculates everyone anyway). */
+void BofDeBalanceRequestRecalc(void) { s_recalc = 1; }
+
 void BofDeBalanceBeforeFrame(void)
 {
     if (!s_recalc || s_no_recalc || !BofStatsInGame() || g_ram[0x0C89] || (g_ram[0x0088] & 0x80)) return;
@@ -644,7 +661,7 @@ void BofDeBalanceOnMachineReady(void)
     static const uint32 kHooks[] = {
         0x84DE9Au, 0x84D2C1u, 0x84D13Eu, 0x84D139u, 0x84D1F1u, 0x84D21Du, 0x84D523u, 0x84D0E1u, 0x83D4A1u,
         0x80DE6Cu, 0x83AA0Eu, 0x87A77Au, 0x84D784u, 0x84CDEEu, 0x80E0D9u, 0x87CBB5u, 0x94F6D5u, 0x83CABBu,
-        0x84D296u, 0x84D2CDu, 0x84D574u, 0x87A71Au, 0x83D614u, 0x84D79Bu, 0x87ED24u,
+        0x84D296u, 0x84D2CDu, 0x84D574u, 0x87A71Au, 0x83D614u, 0x84D79Bu, 0x87ED24u, 0x83CBF3u,
         0x87F637u, 0x87F753u, 0x87940Fu,   /* shared with the randomizer (src/bof_rando.c) */
     };
     for (size_t i = 0; i < sizeof kHooks / sizeof kHooks[0]; i++) arm(kHooks[i]);

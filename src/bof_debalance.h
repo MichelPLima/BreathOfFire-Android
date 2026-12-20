@@ -9,6 +9,7 @@
 void BofDeBalanceOnMachineReady(void);
 void BofDeBalanceApply(void);          /* after the switch changes: data, operands */
 void BofDeBalanceBeforeFrame(void);    /* src/main.c: the members' stat recalc the switch asked for */
+void BofDeBalanceRequestRecalc(void);  /* recalculate the members' stats at the next frame out of battle */
 void BofDeBalanceNames(void);          /* after the Definitive names change: the hack-only gear names */
 int BofDeBalanceOp(uint32 pc24, uint16 *value);   /* the Definitive value of an operand the switch owns, while on */
 unsigned BofDeBalanceAtkMul(void);     /* the physical ATK multiplier in force: 65 on, 100 off */
@@ -23,6 +24,7 @@ uint32 BofDeMagicCut(CpuState *cpu, uint32 pc24);
 uint32 BofDeKeepFlag(CpuState *cpu, uint32 pc24);
 uint32 BofDeMight(CpuState *cpu, uint32 pc24);
 uint32 BofDeLearnMsg(CpuState *cpu, uint32 pc24);
+uint32 BofDeMoguMagic(CpuState *cpu, uint32 pc24);
 uint32 BofDeAries(CpuState *cpu, uint32 pc24);
 uint32 BofDeTwoHit(CpuState *cpu, uint32 pc24);
 uint32 BofDeTwoHitReset(CpuState *cpu, uint32 pc24);
