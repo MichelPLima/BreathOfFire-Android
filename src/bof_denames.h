@@ -9,3 +9,6 @@ extern const int kBofDeNameCount;
 typedef struct BofDeIcon { uint8_t code; uint16_t rows[16]; } BofDeIcon;
 extern const BofDeIcon kBofDeIcons[];
 extern const int kBofDeIconCount;
+/* Gear slots only the Definitive Edition fills (names start with their type icon); used by the balance switch. */
+extern const BofDeName kBofDeGearNames[];
+extern const int kBofDeGearNameCount;

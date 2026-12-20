@@ -7,7 +7,10 @@ only slots the original game names) and enemies 0-129 ($8B:A000 + 31n). Money it
 those are spelled with the original font's letters instead (FIX below). Gear names start with a type icon (sword, bow,
 helmet...), a character of DE's font; the icon glyphs are written too (kBofDeIcons: 16 rows of 8 2-bit pixels, read
 from DE's font block, which the original also uses: VRAM tile t is 2bpp tile t at $A4:C740, or t-$10 from $100 on).
-The recomp draws them; the original font is not changed."""
+The recomp draws them; the original font is not changed.
+Gear slots the original leaves unnamed (and never hands out) but the hack fills are written to kBofDeGearNames: the
+"Definitive balance" switch puts them in shops and chests, and names them (with the icon while these names are on,
+without it otherwise). Two of them the hack itself leaves garbled (armour 57, 58: a name with gaps); they are left out."""
 import sys
 rom = bytearray(open(sys.argv[1], 'rb').read()); van = bytes(rom)
 p = open(sys.argv[2], 'rb').read(); assert p[:5] == b'PATCH'; i = 5
@@ -25,12 +28,15 @@ def enc(s):
     return bytes(out + b'\0' * (8 - len(out)))
 FIX = {('item', 60): 'HeroRing', ('item', 105): 'Driller', ('enemy', 6): 'St.Quina', ('enemy', 14): 'St.Nail',
        ('enemy', 15): 'St.Elmo', ('enemy', 78): 'BleebKng', ('enemy', 103): 'LilOhmu'}
-rows = []
+rows = []; gear = []
 for kind, base, stride, lo, hi in (('item', 0xA7F200, 14, 8, 128), ('weapon', 0xA7E200, 16, 0, 96),
                                    ('armour', 0xA7E800, 16, 0, 160), ('enemy', 0x8BA000, 31, 0, 130)):
     for k in range(lo, hi):
         a = off(base + k * stride)
-        if kind in ('weapon', 'armour') and van[a] in (0, 0x7F): continue   # a slot only DE fills
+        if kind in ('weapon', 'armour') and van[a] in (0, 0x7F):   # a slot only DE fills
+            nm = bytes(rom[a:a + 8]).rstrip(b'\0')
+            if nm and b'\0' not in nm: gear.append((base + k * stride, bytes(rom[a:a + 8])))
+            continue
         new = enc(FIX[(kind, k)]) if (kind, k) in FIX else bytes(rom[a:a + 8])
         if new != van[a:a + 8]: rows.append((base + k * stride, new))
 ICONS = [0x5B, 0x5C, 0x5E, 0x5F, 0xAF, 0xB9, 0xBA, 0xBC, 0xBD, 0xBF, 0xC0, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC]
@@ -47,7 +53,10 @@ with open(sys.argv[3], 'w', newline='\n') as f:
     f.write('#include "bof_denames.h"\n\nconst BofDeName kBofDeNames[] = {\n')
     for a, b in rows: f.write('    { 0x%06X, { %s } },\n' % (a, ', '.join('0x%02X' % x for x in b)))
     f.write('};\nconst int kBofDeNameCount = %d;\n' % len(rows))
+    f.write('\nconst BofDeName kBofDeGearNames[] = {\n')
+    for a, b in gear: f.write('    { 0x%06X, { %s } },\n' % (a, ', '.join('0x%02X' % x for x in b)))
+    f.write('};\nconst int kBofDeGearNameCount = %d;\n' % len(gear))
     f.write('\nconst BofDeIcon kBofDeIcons[] = {\n')
     for c, r in icons: f.write('    { 0x%02X, { %s } },\n' % (c, ', '.join('0x%04X' % x for x in r)))
     f.write('};\nconst int kBofDeIconCount = %d;\n' % len(icons))
-print(len(rows), 'names')
+print(len(rows), 'names,', len(gear), 'Definitive-only gear names')
