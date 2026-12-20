@@ -61,7 +61,7 @@ extern void MkDir(const char *path);   /* desktop host */
 enum { kIdBase = 0xB0F0000, kKindChest = 0, kKindHidden = 1, kKindFish = 2 };
 static const char kGame[] = "Breath of Fire";
 static const uint16_t kStandIn = 0x003F;    /* Paper, quantity 0: the message for another game's item */
-enum { kGoalScript = 0x33 };                /* the last Goddess phase */
+static int s_goal_script = 0x33;            /* the last Goddess phase; BOF_AP_GOAL_SCRIPT=hex (tests only) */
 
 typedef struct ApLoc { int64_t id; uint8_t kind; uint16_t key; uint16_t vanilla; uint32_t pc24; unsigned chest_x; } ApLoc;
 
@@ -150,6 +150,7 @@ static void read_config(void)
     if ((e = getenv("BOF_AP_HOST")) && *e) snprintf(s_cfg.host, sizeof s_cfg.host, "%s", e);
     if ((e = getenv("BOF_AP_PORT")) && atoi(e) > 0) s_cfg.port = atoi(e);
     if ((e = getenv("BOF_AP_SLOT")) && *e) snprintf(s_cfg.slot, sizeof s_cfg.slot, "%s", e);
+    if ((e = getenv("BOF_AP_GOAL_SCRIPT")) && *e) s_goal_script = (int)strtol(e, NULL, 16);
     if ((e = getenv("BOF_AP_PASSWORD"))) snprintf(s_cfg.password, sizeof s_cfg.password, "%s", e);
     if (s_cfg.enabled && !s_cfg.slot[0]) { fprintf(stderr, "[ap] no slot name set; Archipelago off\n"); s_cfg.enabled = 0; }
 }
@@ -416,7 +417,7 @@ static void on_event(const BofEvent *ev)
     case kBofEv_SlotSaved:   slot_write(ev->a); break;
     case kBofEv_TimelineJump: memset(s_sent, 0, sizeof s_sent); break;
     case kBofEv_BattleEnd:
-        if (ev->a == kGoalScript && ev->b == kBofOutcome_Won && !s_goal) {
+        if (ev->a == s_goal_script && ev->b == kBofOutcome_Won && !s_goal) {
             s_goal = 1;
             BofApNetGoal();
             toast("Goal complete");
