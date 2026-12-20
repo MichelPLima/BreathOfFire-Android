@@ -220,32 +220,11 @@ static void flush_page(void)
     s_len = 0;
 }
 
-/* The hooks can run twice for one execution of their instruction (seen in battle text, where the guest is
- * resumed mid-routine: "aacqquirredd"). Every real glyph or code has moved one of the text pointers -- main
- * text [$02] (DP+2), dictionary [$05], variable buffer [$18] -- so a call whose direct page and pointers are
- * those of the previous call is the same instruction again, and is skipped. */
-static int repeat_of_last(const CpuState *cpu, int kind)
-{
-    static uint8_t last[12];
-    static uint16_t last_d;
-    static int last_kind = -1, last_frame = -1;
-    uint8_t key[12];
-    const unsigned d = cpu->D;
-    for (int i = 0; i < 4; i++) key[i] = g_ram[(d + 2 + i) & 0xFFFF];        /* $02-$05 */
-    for (int i = 0; i < 2; i++) key[4 + i] = g_ram[(d + 5 + i) & 0xFFFF];    /* $05-$06 */
-    for (int i = 0; i < 3; i++) key[6 + i] = g_ram[(d + 0x18 + i) & 0xFFFF]; /* $18-$1A */
-    key[9] = g_ram[(d + 0x0B) & 0xFFFF];
-    key[10] = (uint8_t)cpu->A; key[11] = (uint8_t)cpu->X;
-    const int same = kind == last_kind && d == last_d && last_frame == snes_frame_counter && !memcmp(key, last, sizeof key);
-    memcpy(last, key, sizeof key); last_d = (uint16_t)d; last_kind = kind; last_frame = snes_frame_counter;
-    if (same) { static int n; if (n++ < 3) fprintf(stderr, "[tts] hook ran twice for one instruction at frame %d; skipped\n", snes_frame_counter); }
-    return same;
-}
-
+/* The engine runs a mod_hook once per execution of its instruction, so every call is one glyph or code. */
 uint32 BofTtsGlyph(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (!(s_on || s_captions) || !snesrecomp_host_frame_is_live() || repeat_of_last(cpu, 0)) return 0;
+    if (!(s_on || s_captions) || !snesrecomp_host_frame_is_live()) return 0;
     const unsigned c = cpu->A & 0xFF;
     const int ch = map_char(c);
     if (ch >= 0) put(ch);
@@ -256,7 +235,7 @@ uint32 BofTtsGlyph(CpuState *cpu, uint32 pc24)
 uint32 BofTtsCode(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (!(s_on || s_captions) || !snesrecomp_host_frame_is_live() || repeat_of_last(cpu, 1)) return 0;
+    if (!(s_on || s_captions) || !snesrecomp_host_frame_is_live()) return 0;
     switch ((cpu->X & 0xFF) >> 1) {
     case 0x02: put(' '); break;                 /* new line */
     case 0x01: case 0x04: flush_page(); break;  /* end of message, end of page */

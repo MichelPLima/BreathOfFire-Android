@@ -22,9 +22,11 @@
  * them with the slot, so reloading an older save brings back that save's numbers, like its gold. The global
  * totals count everything ever played and never go back. Nothing is written to SRAM.
  *
- * Save states, rewind and reset move WRAM under us: on such a jump the observer re-reads the battle state
- * without counting anything (no phantom hits, kills or battle ends), counting goes on, and if the state is of
- * another save slot the stats switch to that slot's saved ones.
+ * Save states, rewind and reset move WRAM under us. The host reports every load (on_state_loaded) and the console
+ * reset is an on_reset with the frame counter back at 0; on either the observer re-reads the battle state without
+ * counting anything (no phantom hits, kills or battle ends), counting goes on, and if the state is of another save
+ * slot the stats switch to that slot's saved ones. The engine runs a mod_hook once per execution, so the hooks
+ * count every call.
  *
  * File: saves/save.stats (saves/<lang>/save.stats for a translation, beside its own saves), key=value text,
  * written to a temporary file and renamed, the previous one kept as .bak. Written at every battle end, every
@@ -90,13 +92,10 @@ static uint8_t s_prev_dead[kBattlers];
 static int s_hit_value, s_hit_age;              /* a hit waiting for its target; age < 0: none */
 static unsigned s_prev_map;
 static int s_fish_item = -1;
-static unsigned s_defeat_d;
-static int s_defeat_frame = -1;               /* last defeat seen (repeat filter; cleared on a timeline jump) */
 static uint8_t s_seen_battle[kBofStatsEnemyIds];   /* the loader runs twice per enemy: count each id once a battle */
 
-/* Timeline-jump detection: the low 8 KiB of WRAM and the game block as they were after the last real frame. */
-static uint8_t s_shadow[0x2000 + 0x500];
-static int s_shadow_valid;
+static uint64_t s_loads_seen;                  /* RtlStateLoadCount() as of the last load handled */
+static int s_frames_since_jump;
 
 static BofEventListener s_listeners[4];
 
@@ -377,10 +376,7 @@ uint32 BofStatsEnemyDefeated(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
     if (!live() || !s_enabled) return 0;
-    /* A hook can run twice for one execution (the guest resumed mid-routine); one battler is defeated once. */
-    if (cpu->D == s_defeat_d && snes_frame_counter == s_defeat_frame) return 0;
     if (s_in_battle && !s_battle_tracked) return 0;   /* the rest of a battle a save state dropped us into */
-    s_defeat_d = cpu->D; s_defeat_frame = snes_frame_counter;
     const int id = g_ram[(cpu->D + 0x0E) & 0xFFFF];
     add(kBofStat_Enemies, 1);
     s_global.kills[id]++; s_session.kills[id]++; s_live.kills[id]++;
@@ -459,7 +455,6 @@ static void resync(void)
     snapshot_battlers();
     s_prev_map = rd16(0x0C8E);
     s_step_window = 0;
-    s_defeat_frame = -1;
     s_step_map = rd16(0x0C8E); s_step_x = rd16(0x0C94); s_step_y = rd16(0x0C96);
     memset(s_seen_battle, 0, sizeof s_seen_battle);
     s_synced = 1;
@@ -576,28 +571,36 @@ void BofStatsAfterFrame(void)
         if (in_game) emit(kBofEv_MapChanged, (int)map, (int)s_prev_map, 0);
         s_prev_map = map;
     }
-    memcpy(s_shadow, g_ram, 0x2000);
-    memcpy(s_shadow + 0x2000, g_ram + 0x5000, 0x500);
-    s_shadow_valid = 1;
+    s_frames_since_jump++;
 }
 
-void BofStatsOnReset(void)
+static void timeline_jump(int reset)
 {
-    /* The host calls this after a save-state load, rewind or reset, and also when a menu that froze the game
-     * closes. Only a real jump changes WRAM. */
-    if (!s_shadow_valid) return;
-    if (!memcmp(s_shadow, g_ram, 0x2000) && !memcmp(s_shadow + 0x2000, g_ram + 0x5000, 0x500)) return;
-    const int reset = snes_frame_counter == 0;   /* a console reset restarts the frame count; a state restores it */
     resync();
     s_title = 0;
+    s_frames_since_jump = 0;
     if (BofStatsInGame()) {
         const int slot = wram_slot();
         if (slot != s_cur_slot && slot >= 0) use_slot(slot);
     }
     if (s_log) fprintf(stderr, "[stats] timeline jump (%s) at frame %d\n", reset ? "reset" : "state", snes_frame_counter);
     emit(kBofEv_TimelineJump, reset, 0, 0);
-    memcpy(s_shadow, g_ram, 0x2000);
-    memcpy(s_shadow + 0x2000, g_ram + 0x5000, 0x500);
+}
+
+void BofStatsOnReset(void)
+{
+    /* The host calls this after a console reset, after a load (then on_state_loaded follows) and whenever a panel
+     * that froze the game closes. Only a reset restarts the frame counter. */
+    if (RtlStateLoadCount() != s_loads_seen) return;
+    if (snes_frame_counter == 0 && s_frames_since_jump > 0) timeline_jump(1);
+}
+
+void BofStatsOnStateLoaded(int source)
+{
+    (void)source;
+    s_loads_seen = RtlStateLoadCount();
+    if (!s_synced) return;   /* loaded before the first frame (--load-state): the first frame reads it all */
+    timeline_jump(0);
 }
 
 void BofStatsOnShutdown(void)

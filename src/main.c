@@ -121,6 +121,7 @@ static const SnesDesktopHostGame kGameHost = {
     /* Lifetime stats and the speedrun timer (src/bof_stats.c, src/bof_timer.c), TTS worker shutdown. */
     .after_run_frame     = BofAfterRunFrame,
     .on_reset            = BofStatsOnReset,
+    .on_state_loaded     = BofStatsOnStateLoaded,
     /* HUD test shots (src/bof_hud.c, BOF_HUD_SHOT). */
     .end_sim_frame       = BofHudEndSimFrame,
     .on_shutdown         = BofOnShutdown,
