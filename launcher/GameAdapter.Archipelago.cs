@@ -16,7 +16,7 @@ public sealed partial class GameAdapter
         new LauncherTool("ap-install", ApInstallTitle,
             "Adds Breath of Fire to your Archipelago install, so it can generate rooms with it. Only the computer that generates needs this.", InstallAsync, RequiresCleanDraft: false, Section: ApSection) { After = "ap.enabled" },
         new LauncherTool("ap-yaml", ApYamlTitle,
-            "Writes your player file for generating a room: your Slot name, DeathLink and the progression choice from this page.", SaveYamlAsync, RequiresCleanDraft: false, Section: ApSection) { After = ArchipelagoTools.ProgressionId },
+            "Writes your player file for generating a room: your Slot name, DeathLink, the key items and the progression choice from this page.", SaveYamlAsync, RequiresCleanDraft: false, Section: ApSection) { After = ArchipelagoTools.ProgressionId },
         new LauncherTool("ap-test", ApTestTitle,
             "Tries the Server, Port, Slot name and Password below on the room now, without starting the game.", TestConnectionAsync, RequiresCleanDraft: false, Section: ApSection) { After = "ap.password" },
     };
@@ -96,7 +96,8 @@ public sealed partial class GameAdapter
     }
 
     public static string YamlFor(IReadOnlyDictionary<string, JsonElement> values) =>
-        ArchipelagoTools.BuildYaml(Value(values, "ap.slot"), Value(values, ArchipelagoTools.ProgressionId) == "on", Value(values, "ap.deathlink") == "on");
+        ArchipelagoTools.BuildYaml(Value(values, "ap.slot"), Value(values, ArchipelagoTools.KeyItemsId) != "vanilla",
+            Value(values, ArchipelagoTools.ProgressionId) != "off", Value(values, "ap.deathlink") == "on");
 
     private Task<LauncherToolResult> SaveYamlAsync(LauncherToolContext context)
     {

@@ -138,6 +138,19 @@ int BofRandoLocate(const uint8_t *rom, size_t size, BofRandoLoc *out, int cap)
     return n;
 }
 
+int BofRandoIsApKeyLocation(const BofRandoLoc *l)
+{
+    static const struct { uint8_t kind; uint16_t flag; } kKeyLocs[] = {
+        { kBofLocChest, 71 }, { kBofLocChest, 136 }, { kBofLocChest, 172 }, { kBofLocChest, 265 },
+        { kBofLocChest, 473 }, { kBofLocChest, 481 }, { kBofLocChest, 488 },
+        { kBofLocHidden, 0 }, { kBofLocHidden, 1 }, { kBofLocHidden, 9 }, { kBofLocHidden, 11 },
+        { kBofLocFish, 0x07 }, { kBofLocFish, 0x09 }, { kBofLocFish, 0x0B },
+    };
+    for (size_t i = 0; i < sizeof kKeyLocs / sizeof kKeyLocs[0]; i++)
+        if (kKeyLocs[i].kind == l->kind && kKeyLocs[i].flag == l->flag) return 1;
+    return 0;
+}
+
 int BofRandoEligible(const BofRandoLoc *l, const BofRandoOptions *opt)
 {
     if (BofRandoIsKey(l->vanilla)) return 0;

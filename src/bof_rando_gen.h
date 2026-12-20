@@ -55,6 +55,12 @@ void BofRandoHash8(uint64_t key, char out[9]);
 /* Does this location take part with these options? */
 int BofRandoEligible(const BofRandoLoc *loc, const BofRandoOptions *opt);
 
+/* Archipelago only: the spots that hold a key item the APWorld can shuffle (its key_items option): chests 71 (I.Ore),
+ * 136 (Tablet), 172 (Bolster), 265 (Ring), 473 (Fife), 481 (Sphere), 488 (Key); hidden spots 0 (Statue), 1 (Maestro),
+ * 9 (Rod5), 11 (Pass); fishing spots 7, 9 and 0x0B (DragonAR, DragonSD, DragonHT). tools/apworld/gen_data.py
+ * KEY_LOCATIONS has the same list. */
+int BofRandoIsApKeyLocation(const BofRandoLoc *loc);
+
 /* Fill out_words[i] with the item word for locs[i] (the vanilla word for a location that does not take part).
  * Returns the number of locations that take part. */
 int BofRandoGenerate(const BofRandoLoc *locs, int n, const BofRandoOptions *opt, uint64_t key,

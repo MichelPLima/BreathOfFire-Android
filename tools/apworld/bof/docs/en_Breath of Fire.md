@@ -7,23 +7,25 @@ one for you.
 
 ## What is randomized?
 
-The items in 336 places: every chest (trapped chests, drawers and pots too), every hidden search spot, and the
-Master Rod fishing spot. Locations are named by place, for example "Drogen - Chief's House Chest" or
+The items in 350 places: every chest (trapped chests, drawers and pots too), every hidden search spot, and the
+four fishing spots. Locations are named by place, for example "Drogen - Chief's House Chest" or
 "Camlon Castle - 3F Trapped Chest 2".
 
-Key items, story items, rods, bait, shop stock and the Dragon gear the Dragon Palace and the Agni fight need
-(DragonSD, DragonHT, DragonAR) stay where the game puts them, so every seed is finished the way the game was made.
+With `key_items: shuffled` (the default) the key items found in those places are in the pool too: Iron Ore, Tablet,
+Ring Cave Key, Ring, Fife, Statue, Sphere, Maestro, Bolster, Rod 5, Pass, and the Dragon Sword, Helmet and Armor.
+The logic follows the story, so every seed can be finished. A key item that arrives before the story reaches its
+place waits and joins your bag at that point. NPC gifts, trades, party members and shop stock stay where the game
+puts them. `key_items: vanilla` leaves the key items in place.
 
 ## What is the goal?
 
-Defeat the Goddess.
+Defeat the Goddess. That needs the Ring, the Dragon Sword, the Dragon Armor and the Dragon Helmet.
 
 ## Can other games' progression items be in Breath of Fire?
 
-Only with `progression_in_world` on (off by default). Every location counts as reachable from the start, so such
-an item can sit deep in the late game. Places that close for good during the story (Nanai, the Stone Robot, the
-Dark Dragon ship, the dreams, the Pagoda, Scande, the Obelisk, and to be safe Camlon castle, Karma Tower and
-Tuntar's chests) never hold one.
+Yes, with `progression_in_world` on (the default); the logic knows how far into the story each location is.
+Places that close for good during the story (Nanai, the Stone Robot, the Dark Dragon ship, the dreams, the Pagoda,
+Scande, the Obelisk, Karma Tower and Tuntar's chests) never hold one.
 
 ## What does another world's item look like?
 

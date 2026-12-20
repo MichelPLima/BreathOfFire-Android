@@ -106,9 +106,10 @@ in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
 - **Randomizer:** a seeded "safe shuffle" of chests, hidden spots, fishing catches and shop stock. Key
   items never move, so every seed can be finished ([docs/RANDOMIZER.md](docs/RANDOMIZER.md)).
 - **Archipelago multiworld:** play Breath of Fire in an Archipelago game with other players. The client is
-  built in, and 336 containers, hidden spots and a fishing spot are in the pool, with real names and DeathLink.
-  The world (`archipelago\bof.apworld`, which the Companion installs) generates without a ROM; key items stay
-  put, so every seed can be finished ([docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md)).
+  built in, and 350 containers, hidden spots and fishing spots are in the pool, with real names and DeathLink.
+  The world (`archipelago\bof.apworld`, which the Companion installs) generates without a ROM; key items (Tablet,
+  Fife, Pass, the Dragon gear and more) are shuffled with story logic, so every seed can be finished
+  ([docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md)).
 
 ### Music and sound
 - **Music packs:** MSU-1-style audio tracks in place of the sound chip's songs ([docs/MUSIC.md](docs/MUSIC.md)).

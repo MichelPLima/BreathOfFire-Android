@@ -34,12 +34,16 @@ int main(int argc, char **argv)
     printf("locations: %d (chests %d, hidden %d, fishing %d), key items held: %d\n", n, counts[0], counts[1], counts[2], keys);
     int fail = 0;
     if (n < 0 || counts[0] != 335 || counts[1] != 25 || counts[2] != 4) { printf("FAIL: location counts\n"); fail = 1; }
-    /* --ap-locations: the Archipelago location set (every container, hidden and fishing option on), one line
-     * each, "kind flag vanilla", for comparing with the APWorld's table (tools/apworld/gen_data.py, tools/apworld/bof/data.py). */
+    /* --ap-locations: the Archipelago location set (every container, hidden and fishing option on, plus the key-item
+     * spots, marked "key"), one line each, "kind flag vanilla [key]", for comparing with the APWorld's table
+     * (tools/apworld/gen_data.py, tools/apworld/bof/data.py). */
     if (argc > 2 && !strcmp(argv[2], "--ap-locations")) {
         const BofRandoOptions all = { 1, 1, 1, 0 };
-        for (int i = 0; i < n; i++)
-            if (BofRandoEligible(&locs[i], &all)) printf("%d %d %04X\n", locs[i].kind, locs[i].flag, locs[i].vanilla);
+        for (int i = 0; i < n; i++) {
+            const int key = BofRandoIsApKeyLocation(&locs[i]);
+            if (key || BofRandoEligible(&locs[i], &all))
+                printf("%d %d %04X%s\n", locs[i].kind, locs[i].flag, locs[i].vanilla, key ? " key" : "");
+        }
         return fail;
     }
 

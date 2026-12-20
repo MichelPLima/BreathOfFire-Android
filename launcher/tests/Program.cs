@@ -170,7 +170,8 @@ try
 
     // ---- Archipelago: DeathLink in archipelago.ini; the progression choice only in the launcher's settings, for the YAML
     snapshot = adapter.ReadSettings(profile);
-    Check(snapshot.Values["ap.deathlink"].GetString() == "off" && snapshot.Values[ArchipelagoTools.ProgressionId].GetString() == "off", "DeathLink and progression off by default");
+    Check(snapshot.Values["ap.deathlink"].GetString() == "off" && snapshot.Values[ArchipelagoTools.ProgressionId].GetString() == "on"
+        && snapshot.Values[ArchipelagoTools.KeyItemsId].GetString() == "shuffled", "DeathLink off, progression on and key items shuffled by default");
     values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
     values["ap.deathlink"] = OptionValue.From("on");
     adapter.ApplySettings(profile, values, snapshot.Revision);
@@ -180,20 +181,24 @@ try
     Check(adapter.ReadSettings(profile).Values["ap.deathlink"].GetString() == "off", "DeathLink changed by the game reads back");
     snapshot = adapter.ReadSettings(profile);
     values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
-    values[ArchipelagoTools.ProgressionId] = OptionValue.From("on");
+    values[ArchipelagoTools.ProgressionId] = OptionValue.From("off");
+    values[ArchipelagoTools.KeyItemsId] = OptionValue.From("vanilla");
     var apBefore = File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile));
     adapter.ApplySettings(profile, values, snapshot.Revision);
     Check(File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile)) == apBefore && !apBefore.Contains("progression", StringComparison.OrdinalIgnoreCase)
-        && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(Path.Combine(adapter.ProfileDirectory(profile), "settings.json")), "\"ap.progression\":\\s*\"on\""),
-        "progression kept in the launcher's settings.json only");
-    Check(new GameAdapter(Path.Combine(root, "data"), game).ReadSettings(profile).Values[ArchipelagoTools.ProgressionId].GetString() == "on", "progression read back by a new launcher");
+        && !apBefore.Contains("keyitems", StringComparison.OrdinalIgnoreCase) && !apBefore.Contains("key_items", StringComparison.OrdinalIgnoreCase)
+        && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(Path.Combine(adapter.ProfileDirectory(profile), "settings.json")), "\"ap.progression\":\\s*\"off\"")
+        && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(Path.Combine(adapter.ProfileDirectory(profile), "settings.json")), "\"ap.keyitems\":\\s*\"vanilla\""),
+        "progression and key items kept in the launcher's settings.json only");
+    var reread = new GameAdapter(Path.Combine(root, "data"), game).ReadSettings(profile).Values;
+    Check(reread[ArchipelagoTools.ProgressionId].GetString() == "off" && reread[ArchipelagoTools.KeyItemsId].GetString() == "vanilla", "progression and key items read back by a new launcher");
 
     // ---- Archipelago: the player YAML
     var yamlValues = new Dictionary<string, JsonElement> { ["ap.slot"] = OptionValue.From(" Ryu's 1 "), ["ap.deathlink"] = OptionValue.From("on"), [ArchipelagoTools.ProgressionId] = OptionValue.From("off") };
     Check(GameAdapter.YamlFor(yamlValues) == "# Breath of Fire player options, saved by Breath of Fire Companion.\n"
         + "# To play: generate a room with this file (Archipelago Launcher, Generate), or send it to whoever generates the room.\n"
         + "name: 'Ryu''s 1'\ndescription: Breath of Fire player options saved by Breath of Fire Companion\ngame: Breath of Fire\nrequires:\n"
-        + "  version: 0.6.8 # Version of Archipelago required for this yaml to work as expected.\n\nBreath of Fire:\n  progression_in_world: 'false'\n  death_link: 'true'\n",
+        + "  version: 0.6.8 # Version of Archipelago required for this yaml to work as expected.\n\nBreath of Fire:\n  key_items: shuffled\n  progression_in_world: 'false'\n  death_link: 'true'\n",
         "player YAML: quoted name, booleans as Archipelago writes them");
     Check(ArchipelagoTools.SlotProblem("") is not null && ArchipelagoTools.SlotProblem(new string('a', 17)) is not null && ArchipelagoTools.SlotProblem("Ryu{number}") is not null
         && ArchipelagoTools.SlotProblem("Who?") is not null && ArchipelagoTools.SlotProblem("Archipelago") is not null && ArchipelagoTools.SlotProblem(new string('a', 16)) is null,

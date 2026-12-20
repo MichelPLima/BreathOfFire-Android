@@ -9,9 +9,10 @@
  * Locations (ids 0xB0F0000 + kind << 12 + key; the APWorld's data.py has the same numbers): every chest, trapped
  * chest and drawer/pot (kind 0, key = chest flag), hidden spot (kind 1, key = hidden flag) and the fishing spots
  * (kind 2, key = event flag), as read from the player's ROM by the randomizer's own locator (src/bof_rando_gen.c),
- * minus key items and anything but quantity one. The room decides which of them are Archipelago's (Connected:
- * missing + checked locations); until it has answered, everything but the fishing spots of the DragonSD, DragonHT
- * and DragonAR (which the goal needs, and which world 0.2.0 leaves in place) is. A location that is not the room's
+ * minus key items and anything but quantity one, plus the spots of the key items the world can shuffle
+ * (BofRandoIsApKeyLocation: Tablet, Fife, Sphere, ... and the Dragon gear's fishing spots). The room decides which of
+ * them are Archipelago's (Connected: missing + checked locations); until it has answered, everything but the key-item
+ * spots is (they are the room's only when its key_items option shuffles them). A location that is not the room's
  * keeps its own item. A location is checked when the game sets its flag ($7E:5400 chests, $54D0 hidden, $5480
  * events); the flags are compared every 30 frames.
  *
@@ -28,6 +29,14 @@
  * The received-item index belongs to the save: saves/ap/<seed>-<slot>/slotN.ap.json beside the battery save
  * (written when the game saves, read when it loads), and a chunk in every save state. A new game starts at 0.
  * Loading an older save gives back what arrived after it, because its inventory went back too.
+ *
+ * Key items from the server wait for their story point: one that arrives before the game could have given it in its
+ * own place (kKeyItems: the Tablet before Romero's soil is purified, the Sphere before the guildmaster drops the chests,
+ * ...) is kept aside, said so, and put in the bag the moment the story flag is set, so a key item never opens a place
+ * ahead of the story the game expects. The ones kept aside are a bit mask saved with the received index.
+ * After Zog the game takes the SkyKey with the other keys ($85:F1CB-F1EC); if the weather was never restored (event
+ * flag $B2 clear, its only setter is the SkyKey at the Spyre's machine), the SkyKey is given back, so the Spring pond
+ * the logic counts on stays reachable.
  *
  * Goal: the last Goddess phase (battle script $33) won, from the stats observer (src/bof_stats.c). */
 #include "bof_ap.h"
@@ -93,6 +102,24 @@ static int s_index;                  /* items of the server's list already in th
 static int s_goal;
 static int s_scouts_applied;
 static int s_quiet_scan = 1;         /* the next scan re-reports what was found before (load, connect): no toasts */
+static uint32_t s_held;              /* kKeyItems received before their story point (bit i = kKeyItems[i]) */
+
+/* The key items the world can shuffle (tools/apworld/bof/__init__.py KEY_ITEMS) and the event flag at which the game
+ * could first have given each in its own place (-1: whenever it arrives). */
+static const struct { uint16_t word; int16_t flag; const char *when; } kKeyItems[] = {
+    { 0x0154, 0x3F, "once Nina has joined" },                      /* I.Ore: Aura Cave */
+    { 0x013B, 0x46, "once Romero's soil is purified" },            /* Tablet: Romero chief's chest */
+    { 0x0155, 0x5C, "once the Stone Robot has moved" },            /* Key: Tantar chief's basement */
+    { 0x013C, 0x5C, "once the Stone Robot has moved" },            /* Ring: Ring Cave */
+    { 0x015F, 0x73, "once the Sandworm is defeated" },             /* Fife: Arad chief's house */
+    { 0x0157, 0x8F, "once Nabal Fortress is done" },               /* Statue: Prima guild 2F */
+    { 0x015B, 0x97, "once the guildmaster drops his chests" },     /* Sphere: Prima guild */
+    { 0x016F, -1, NULL }, { 0x016E, -1, NULL }, { 0x0153, -1, NULL }, { 0x0160, -1, NULL },   /* Maestro Bolster Rod5 Pass */
+    { 0x1105, 0x1D, "once Nina returns as an adult" },             /* DragonSD: fishing, Great Bird */
+    { 0x218A, 0x1D, "once Nina returns as an adult" },             /* DragonHT */
+    { 0x218B, 0xB2, "once the weather is restored" },              /* DragonAR: the Spring pond */
+};
+enum { kKeyItemCount = sizeof kKeyItems / sizeof kKeyItems[0] };
 
 /* ---------------------------------------------------------------- settings */
 
@@ -600,12 +627,61 @@ static int give(uint16_t word)
     return 0;
 }
 
+static int event_flag(int n) { return (g_ram[0x5480 + n / 8] >> (n & 7)) & 1; }
+
+static int bag_holds(uint16_t word)
+{
+    for (int s = 0; s <= 0x3E; s++) {
+        const uint16_t have = (uint16_t)(g_ram[0x5140 + 2 * s] | g_ram[0x5141 + 2 * s] << 8);
+        if ((have & 0x0F00) && (have & 0x30FF) == (word & 0x30FF)) return 1;
+    }
+    return 0;
+}
+
+static int key_index(uint16_t word)
+{
+    for (int i = 0; i < kKeyItemCount; i++) if (kKeyItems[i].word == ((word & 0x30FF) | 0x0100)) return i;
+    return -1;
+}
+
+/* The key items kept aside whose story point has come: into the bag, one a frame (a full bag waits). */
+static int release_held(void)
+{
+    static uint32_t full_until;
+    for (int i = 0; i < kKeyItemCount; i++) {
+        if (!(s_held >> i & 1) || kKeyItems[i].flag < 0 || !event_flag(kKeyItems[i].flag)) continue;
+        char name[96];
+        any_item_name(kIdBase + kKeyItems[i].word, BofApNetSlot(), name, sizeof name);
+        if (!give(kKeyItems[i].word)) {
+            if ((uint32_t)snes_frame_counter >= full_until) { toast("Bag full: make room for the \x01%s", name); full_until = (uint32_t)snes_frame_counter + 600; }
+            return 1;
+        }
+        s_held &= ~(1u << i);
+        toast("\x01%s\x03 is in your bag now", name);
+        fprintf(stderr, "[ap] released held key item %04X %s (flag %02X)\n", kKeyItems[i].word, name, kKeyItems[i].flag);
+        return 1;
+    }
+    return 0;
+}
+
+/* The SkyKey taken after Zog ($85:F1CB-F1EC) while the weather was never restored (flag $B2, set only by the SkyKey
+ * at the Spyre's machine, $85:A2D2): given back once, so the Spring pond stays reachable. 0xBE: the SkyKey was
+ * obtained; 0xD7: Zog defeated. */
+static void skykey_guard(void)
+{
+    if (!event_flag(0xD7) || event_flag(0xB2) || !event_flag(0xBE) || bag_holds(0x016C)) return;
+    if (give(0x016C)) toast("The \x01SkyKey\x03 is back: restore the weather at the Spyre to reach the Spring pond");
+}
+
 static void deliver(void)
 {
     static uint32_t next_frame;
     static int full_told = -1;
     if ((uint32_t)snes_frame_counter < next_frame) return;
-    if (s_index >= BofApNetReceivedCount() || !player_has_control()) return;
+    if (!player_has_control()) return;
+    if (snes_frame_counter % 60 == 0) skykey_guard();
+    if (s_held && release_held()) { next_frame = (uint32_t)snes_frame_counter + 20; return; }
+    if (s_index >= BofApNetReceivedCount()) return;
     BofApNetItem it;
     if (!BofApNetReceived(s_index, &it)) return;
     if (it.item < kIdBase || it.item >= kIdBase + 0x10000) {
@@ -614,6 +690,19 @@ static void deliver(void)
         return;
     }
     const uint16_t word = (uint16_t)(it.item - kIdBase);
+    const int k = key_index(word);
+    if (k >= 0 && kKeyItems[k].flag >= 0 && !event_flag(kKeyItems[k].flag)) {   /* too early: kept aside */
+        char name[96], who[64];
+        any_item_name(it.item, BofApNetSlot(), name, sizeof name);
+        s_held |= 1u << k;
+        if (it.player && it.player != BofApNetSlot() && BofApNetPlayerName(it.player, who, sizeof who))
+            toast("Got \x01%s\x03 from \x02%s\x03: it joins your bag %s", name, who, kKeyItems[k].when);
+        else toast("Got \x01%s\x03: it joins your bag %s", name, kKeyItems[k].when);
+        fprintf(stderr, "[ap] delivered #%d %04X %s: held until flag %02X\n", s_index, word, name, kKeyItems[k].flag);
+        s_index++;
+        next_frame = (uint32_t)snes_frame_counter + 20;
+        return;
+    }
     if (!give(word)) {
         if (full_told != s_index) { toast("Bag full: make room for the next item"); full_told = s_index; }
         next_frame = (uint32_t)snes_frame_counter + 120;
@@ -750,7 +839,8 @@ static void slot_write(int slot)
     if (!root_path(name, path, sizeof path)) return;
     FILE *f = fopen(path, "wb");
     if (!f) return;
-    fprintf(f, "{\"received_index\": %d, \"goal\": %s}\n", s_index, s_goal ? "true" : "false");
+    fprintf(f, "{\"received_index\": %d, \"goal\": %s, \"held_key_items\": %u}\n", s_index, s_goal ? "true" : "false",
+            (unsigned)s_held);
     fclose(f);
 }
 
@@ -759,6 +849,7 @@ static void slot_read(int slot)
     char name[32], path[1024], buf[256] = "";
     snprintf(name, sizeof name, "slot%d.ap.json", slot);
     s_index = 0;
+    s_held = 0;
     if (!root_path(name, path, sizeof path)) return;
     FILE *f = fopen(path, "rb");
     if (!f) { fprintf(stderr, "[ap] no %s: this save has had no items yet\n", name); return; }
@@ -768,14 +859,15 @@ static void slot_read(int slot)
     const char *p = strstr(buf, "\"received_index\"");
     if (p && (p = strchr(p, ':'))) s_index = atoi(p + 1);
     if (strstr(buf, "\"goal\": true")) s_goal = 1;
-    fprintf(stderr, "[ap] %s: received index %d\n", name, s_index);
+    if ((p = strstr(buf, "\"held_key_items\"")) && (p = strchr(p, ':'))) s_held = (uint32_t)strtoul(p + 1, NULL, 10);
+    fprintf(stderr, "[ap] %s: received index %d, key items held back %X\n", name, s_index, (unsigned)s_held);
 }
 
 static void on_event(const BofEvent *ev)
 {
     if (!s_active) return;
     switch (ev->kind) {
-    case kBofEv_GameStarted: if (ev->a == 1) { s_index = 0; memset(s_sent, 0, sizeof s_sent); s_quiet_scan = 1; } break;
+    case kBofEv_GameStarted: if (ev->a == 1) { s_index = 0; s_held = 0; memset(s_sent, 0, sizeof s_sent); s_quiet_scan = 1; } break;
     case kBofEv_SlotLoaded:  slot_read(ev->a); memset(s_sent, 0, sizeof s_sent); s_quiet_scan = 1; break;
     case kBofEv_SlotSaved:   slot_write(ev->a); break;
     case kBofEv_TimelineJump: memset(s_sent, 0, sizeof s_sent); s_quiet_scan = 1; break;
@@ -791,12 +883,14 @@ static void on_event(const BofEvent *ev)
     }
 }
 
-enum { kStateMagic = 0x53504142u /* "BAPS" */, kStateEnd = 0x45504142u /* "BAPE" */ };
+/* The chunk at the end of a save state: "BAP2" index goal held "BAPE"; states made before key items were shuffled carry
+ * "BAPS" index goal "BAPE" (nothing held back). */
+enum { kStateMagic = 0x53504142u /* "BAPS" */, kStateMagic2 = 0x32504142u /* "BAP2" */, kStateEnd = 0x45504142u /* "BAPE" */ };
 
 void BofApStateSave(struct SaveLoadInfo *sli)
 {
     if (!s_active || RtlIsRollbackSave()) return;
-    uint32_t chunk[4] = { kStateMagic, (uint32_t)s_index, (uint32_t)s_goal, kStateEnd };
+    uint32_t chunk[5] = { kStateMagic2, (uint32_t)s_index, (uint32_t)s_goal, s_held, kStateEnd };
     sli->func(sli, chunk, sizeof chunk);
 }
 
@@ -805,21 +899,28 @@ void BofApStateLoad(struct SaveLoadInfo *sli)
     const size_t left = RtlStateBytesRemaining(sli);
     if (left == SIZE_MAX || left < 16) return;   /* a state without the chunk: keep the index */
     uint32_t head = 0;
-    if (!sli->peek || !sli->peek(sli, 0, &head, sizeof head) || head != kStateMagic) return;
-    uint32_t chunk[4];
-    sli->func(sli, chunk, sizeof chunk);
-    if (chunk[3] != kStateEnd) { RtlStateStreamFail(sli); return; }
+    if (!sli->peek || !sli->peek(sli, 0, &head, sizeof head) || (head != kStateMagic && head != kStateMagic2)) return;
+    const size_t words = head == kStateMagic2 ? 5 : 4;
+    if (left < words * 4) return;
+    uint32_t chunk[5] = { 0 };
+    sli->func(sli, chunk, words * 4);
+    if (chunk[words - 1] != kStateEnd) { RtlStateStreamFail(sli); return; }
     if (!RtlIsRollbackLoad() && s_active) {
         s_index = (int)chunk[1];
         s_goal = (int)chunk[2] || s_goal;
-        fprintf(stderr, "[ap] state loaded: received index %d\n", s_index);
+        s_held = words == 5 ? chunk[3] : 0;
+        fprintf(stderr, "[ap] state loaded: received index %d, key items held back %X\n", s_index, (unsigned)s_held);
     }
 }
 
 size_t BofApStateTail(const void *data, size_t size)
 {
     if (!data || size < 16) return 0;
-    uint32_t chunk[4];
+    uint32_t chunk[5];
+    if (size >= 20) {
+        memcpy(chunk, (const uint8_t *)data + size - 20, 20);
+        if (chunk[0] == kStateMagic2 && chunk[4] == kStateEnd) return 20;
+    }
     memcpy(chunk, (const uint8_t *)data + size - 16, 16);
     return chunk[0] == kStateMagic && chunk[3] == kStateEnd ? 16 : 0;
 }
@@ -874,14 +975,14 @@ void BofApApply(void)
     static int64_t ids[kBofRandoMaxLocs];
     s_n = 0;
     for (int i = 0; i < n; i++) {
-        if (!BofRandoEligible(&locs[i], &all)) continue;
+        if (!BofRandoEligible(&locs[i], &all) && !BofRandoIsApKeyLocation(&locs[i])) continue;
         ApLoc *l = &s_locs[s_n];
         l->kind = locs[i].kind == kBofLocChest ? kKindChest : locs[i].kind == kBofLocHidden ? kKindHidden : kKindFish;
         l->key = locs[i].flag;
         l->vanilla = locs[i].vanilla;
         l->pc24 = locs[i].pc24;
         l->id = kIdBase + ((int64_t)l->kind << 12) + l->key;
-        l->default_in = !(l->kind == kKindFish && (l->key == 0x07 || l->key == 0x09 || l->key == 0x0B));
+        l->default_in = !BofRandoIsApKeyLocation(&locs[i]);
         if (l->kind == kKindChest) { l->chest_x = (locs[i].off - 4 - 0x52000u) & 0xFFF; s_chest_index[l->chest_x] = (int16_t)(s_n + 1); }
         if (l->kind == kKindHidden) s_hidden_index[l->key & 0xFF] = (int16_t)(s_n + 1);
         ids[s_n] = l->id;

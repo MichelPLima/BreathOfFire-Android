@@ -25,7 +25,7 @@ emulator, no Lua script, no patch file and nothing else to run.
 ## Making your player YAML
 
 On the same page, press **Save player YAML**. It writes `<Slot name>.yaml` into Archipelago's `Players` folder
-with your slot name and your DeathLink and progression choices. You can also write one by hand:
+with your slot name and your key items, progression and DeathLink choices. You can also write one by hand:
 
 ```yaml
 name: YourName
@@ -33,7 +33,8 @@ game: Breath of Fire
 requires:
   version: 0.6.8
 Breath of Fire:
-  progression_in_world: 'false'
+  key_items: shuffled
+  progression_in_world: 'true'
   death_link: 'false'
 ```
 
@@ -50,7 +51,7 @@ delete it: the world no longer reads a ROM.
 
 ## While playing
 
-- A chest, drawer, pot, hidden spot or the Master Rod fishing spot that holds another player's item says
+- A chest, drawer, pot, hidden spot or fishing spot that holds another player's item says
   "You take ..." with a short name, and a window at the top of the screen names the item in full and who gets it.
 - Your items, including the ones you find yourself, arrive one at a time while you are free to walk the field
   (not in a menu, message, battle or doorway). A full bag holds them until you make room.

@@ -17,15 +17,20 @@ public static class ArchipelagoTools
     /// <summary>The Archipelago version the game and its world are built for (the game's Connect sends the same).</summary>
     public const string ApVersion = "0.6.8";
     public const string DownloadHint = "Archipelago is free from https://archipelago.gg (its Setup page links the Windows installer).";
-    public const string ProgressionId = "ap.progression";
+    public const string ProgressionId = "ap.progression", KeyItemsId = "ap.keyitems";
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
     public sealed record Outcome(bool Ok, string Message);
 
     /// <summary>Launcher-only: kept in the launcher's settings.json and used only for the player YAML.</summary>
-    public static OptionDefinition ProgressionOption => new(ProgressionId, "Archipelago", "Other games' progression items in Breath of Fire", OptionKind.Choice, OptionValue.From("off"),
-        "For the player YAML only. On lets the room put other players' progression items in Breath of Fire's chests. Off keeps those to useful items and filler, so nobody else can get stuck waiting on a chest that is out of reach.",
-        Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") });
+    public static OptionDefinition KeyItemsOption => new(KeyItemsId, "Archipelago", "Key items", OptionKind.Choice, OptionValue.From("shuffled"),
+        "For the player YAML only. Shuffled puts the key items that open the way (Tablet, Fife, Sphere, Pass, the Dragon gear and more) into the room, and their own chests become checks; the room's logic follows the story, so every seed can be finished. Vanilla leaves them where the game put them.",
+        Choices: new[] { new ChoiceItem("shuffled", "Shuffled"), new ChoiceItem("vanilla", "Vanilla") });
+
+    /// <summary>Launcher-only: kept in the launcher's settings.json and used only for the player YAML.</summary>
+    public static OptionDefinition ProgressionOption => new(ProgressionId, "Archipelago", "Other games' progression items in Breath of Fire", OptionKind.Choice, OptionValue.From("on"),
+        "For the player YAML only. On lets the room put other players' progression items in Breath of Fire's chests; the room's logic knows how far into the story each chest is. Off keeps those to useful items and filler. Places that close for good never hold one either way.",
+        Choices: new[] { new ChoiceItem("on", "On"), new ChoiceItem("off", "Off") });
 
     // ---------------------------------------------------------------- finding Archipelago
 
@@ -159,7 +164,7 @@ public static class ArchipelagoTools
     }
 
     /// <summary>The player YAML for generating, in Archipelago's own template conventions: booleans as quoted 'true'/'false'.</summary>
-    public static string BuildYaml(string slot, bool progressionInWorld, bool deathLink)
+    public static string BuildYaml(string slot, bool keyItemsShuffled, bool progressionInWorld, bool deathLink)
     {
         static string Bool(bool value) => value ? "'true'" : "'false'";
         var name = "'" + slot.Trim().Replace("'", "''") + "'";
@@ -173,6 +178,7 @@ public static class ArchipelagoTools
             "  version: " + ApVersion + " # Version of Archipelago required for this yaml to work as expected.",
             "",
             GameName + ":",
+            "  key_items: " + (keyItemsShuffled ? "shuffled" : "vanilla"),
             "  progression_in_world: " + Bool(progressionInWorld),
             "  death_link: " + Bool(deathLink),
             "");

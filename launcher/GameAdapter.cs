@@ -21,7 +21,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
     public const string FolderId = "game.folder", RomId = "rom.path";
     public const string TokenFile = "retroachievements.token", MusicFolder = "music", LanguagesFolder = "languages";
     public static readonly ProfileDescriptor Original = new("original", "USA", "original");
-    private static readonly string[] LauncherKeys = { FolderId, RomId, ArchipelagoTools.ProgressionId };
+    private static readonly string[] LauncherKeys = { FolderId, RomId, ArchipelagoTools.KeyItemsId, ArchipelagoTools.ProgressionId };
 
     /// <summary>The game folder the launcher opened on.</summary>
     public string StartupFolder { get; }
@@ -81,7 +81,8 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
         };
         options.AddRange(NativeConfig.Options);
         options.Add(NativeConfig.PalettePack(folder));
-        options.Add(ArchipelagoTools.ProgressionOption);   /* launcher-only, for the player YAML; last on the Archipelago page */
+        options.Add(ArchipelagoTools.KeyItemsOption);      /* launcher-only, for the player YAML; last on the Archipelago page */
+        options.Add(ArchipelagoTools.ProgressionOption);
         // Colours from the title logo: ember-black ground, fire orange, the lettering's purple. The logo itself is cut from
         // the player's own ROM the first time it is usable (see KeyArt); nothing of the game's art ships with the launcher.
         var theme = new LauncherTheme("#130D10", "#21161B", "#F08C2C", "#F6EEE6", "#B8A6A0")
@@ -136,6 +137,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
         var savedRom = Text(stored.Values, RomId);
         var ownRom = DefaultRom(folder);
         values[RomId] = OptionValue.From(savedRom is null || (!File.Exists(savedRom) && File.Exists(ownRom)) ? ownRom : savedRom);
+        if (Text(stored.Values, ArchipelagoTools.KeyItemsId) is "shuffled" or "vanilla") values[ArchipelagoTools.KeyItemsId] = stored.Values[ArchipelagoTools.KeyItemsId].Clone();
         if (Text(stored.Values, ArchipelagoTools.ProgressionId) is "on" or "off") values[ArchipelagoTools.ProgressionId] = stored.Values[ArchipelagoTools.ProgressionId].Clone();
         var nativeRevision = "none";
         readProblem = null;

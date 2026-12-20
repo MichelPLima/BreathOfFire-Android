@@ -16,9 +16,14 @@ Locations (ids 0xB0F0000 + kind << 12 + flag; kind 0 chest, 1 hidden spot, 2 fis
 A list is shared by several maps; each location goes to the map with the door ($A7:AA00) nearest to it, which is the
 room it stands in. Names are "<Area> - <Room> <Container>", numbered when a room has several of the same.
 
-Not locations: key, story and quest items (they never move), anything but quantity one, and the fishing spots that
-hold the DragonSD, DragonHT and DragonAR. The Dragon Palace and the Agni fight need those three, and until the world
-has region logic (docs/ARCHIPELAGO.md) they stay where the game put them, so every seed can be finished."""
+Key items: the chests and hidden spots that hold one of the KEY_LOCATIONS' items (Iron Ore, Tablet, Ring Cave Key,
+Ring, Fife, Statue, Sphere, Maestro, Bolster, Rod 5, Pass) and the fishing spots of the Dragon Sword, Helmet and Armor
+are locations too, marked "key": they are Archipelago's only when the player's key_items option shuffles them. Every
+other key, story or quest item stays where the game put it (the world models it as an event), and so does anything but
+quantity one.
+
+Each location also carries the region of the world's logic it stands in (REGION_OF, from a study of the game's story
+order; docs/ARCHIPELAGO.md lists the gates and how each was confirmed in the running game)."""
 from __future__ import annotations
 
 import argparse
@@ -39,8 +44,11 @@ KEY_IDS = frozenset([
     0x70, 0x71, 0x72, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79,
 ])
 FISH = ((0x87A4ED, 0x07), (0x87A4FF, 0x08), (0x87A516, 0x09), (0x87A53A, 0x0B))
-# Fishing spots kept out of the pool: their Dragon gear is needed for the goal (DragonAR 7, DragonSD 9, DragonHT 0x0B).
-GOAL_FISH = frozenset([0x07, 0x09, 0x0B])
+# The key items that can be shuffled, by the location that holds them in the original game (C chest, H hidden spot,
+# F fishing spot): each gates a place in the logic, was confirmed in the running game to block without it and open with
+# it, and is a plain bag test that never needs the original spot's own script. src/bof_ap.c has the same list.
+KEY_LOCATIONS = frozenset(["C71", "C136", "C265", "C473", "C481", "C488", "C172", "H0", "H1", "H9", "H11",
+                           "F7", "F9", "F11"])
 
 # ---------------------------------------------------------------------------------------------------------------
 # Names. Areas use the game's own place names where it has one (its place list: Drogen, Nanai, Winlan, ...).
@@ -74,6 +82,7 @@ ROOMS: dict[int, tuple[str, str]] = {
     0x063: ("Tantar", "Inn"),
     0x06D: ("Winlan Castle", "Basement"),
     0x06E: ("Winlan Castle", "1F"),
+    0x075: ("Tunlan Castle", "Basement"),
     0x07B: ("Karma Tower", "Basement"),
     0x07C: ("Karma Tower", "1F"),
     0x07D: ("Karma Tower", "2F"),
@@ -129,6 +138,7 @@ ROOMS: dict[int, tuple[str, str]] = {
     0x0F3: ("Bleak", "House 2F"),
     0x0F4: ("Bleak", "Dancer's House"),
     0x0F6: ("Bleak", "Chief's House 2F"),
+    0x0FE: ("Carmen", ""),
     0x100: ("Cort's Lab", ""),
     0x105: ("Tock", "1F"),
     0x106: ("Tock", "2F"),
@@ -151,6 +161,7 @@ ROOMS: dict[int, tuple[str, str]] = {
     0x128: ("Auria", "Logger's House 1F"),
     0x129: ("Auria", "Logger's House 2F"),
     0x12B: ("Auria", "Ross's House 2F"),
+    0x133: ("Arad", "Chief's House"),
     0x13B: ("Gust", "Maestro's House"),
     0x13F: ("Spring", "House"),
     0x143: ("Gust", "Inn"),
@@ -158,6 +169,7 @@ ROOMS: dict[int, tuple[str, str]] = {
     0x14D: ("Gant", "House"),
     0x14F: ("Gant", "Chief's House 2F"),
     0x154: ("Prima", "Guild House 1F"),
+    0x155: ("Prima", "Guild House 2F"),
     0x15D: ("Prima", "Inn 2F"),
     0x170: ("Carmen", "Inn"),
     0x17B: ("Spring", "Inn"),
@@ -183,11 +195,13 @@ ROOMS: dict[int, tuple[str, str]] = {
     0x1EE: ("Sealed Cave near Auria", ""),
     0x1EF: ("Sealed Cave near Carmen", ""),
 }
-FISH_NAMES = {0x08: "World Map - Master Rod Fishing Spot"}
+FISH_NAMES = {0x07: "Spring - Pond Fishing Spot", 0x08: "World Map - Master Rod Fishing Spot",
+              0x09: "World Map - North Fishing Spot", 0x0B: "World Map - South Fishing Spot"}
 
-# Locations that may become unreachable (from a study of the game's progression): the areas that close for good (Nanai falls, the Stone Robot and the Dark Dragon ship leave, the dreams end, the Pagoda, Scande
-# becomes the Obelisk, the Obelisk before the drop to the Goddess). A missable location never holds another game's
-# progression item, even with progression_in_world on.
+# Locations that may become unreachable: the areas that close for good (Nanai falls, the Stone Robot and the Dark Dragon
+# ship leave, the dreams end, Tuntar, the Pagoda, Scande sinks, the Obelisk before the drop to the Goddess), plus places
+# not proven to stay open (Karma Tower's chests, the Scande dig site, Zog's castle). A missable location never holds a
+# progression item, Breath of Fire's own key items included. Camlon castle was proven to stay open (2026-12-20).
 MISSABLE = frozenset(
     [f"C{n}" for n in (120, 121, 122, 123, 153, 154, 155, 244, 245, 252, 253, 393,             # Nanai
                        212, 213, 214, 218, 219,                                                 # Stone Robot
@@ -195,13 +209,62 @@ MISSABLE = frozenset(
                        56, 57, 58, 59, 403, 404, 405, 406, 407,                                 # Mote's dream
                        380, 381, 382,                                                           # Mogu's dream
                        409, 410, 411, 445, 446, 447,                                            # Pagoda
-                       359, 376, 436, 437, 438, 439,                                            # Scande, Zog's castle
+                       359, 376, 436, 437, 438, 439, 432, 433, 434, 435,                        # Scande, Zog's castle
+                       424, 425, 426, 427, 428, 429, 430, 431,                                  # Scande dig site
                        412,                                                                     # Obelisk
-                       # not known to close, but the story changes these places (Camlon castle retaken, Karma
-                       # Tower, Tuntar destroyed by the Stone Robot): kept free of progression to be safe
-                       20, 21, 22, 23, 24, 25, 32, 33, 34, 35, 464, 465, 466, 467,
-                       144, 145, 146, 147, 148, 149, 150, 152, 156, 157, 158, 385, 394)]
+                       385, 394,                                                                # Tuntar (closes)
+                       144, 145, 146, 147, 148, 149, 150, 152, 156, 157, 158)]                  # Karma Tower
     + ["H21", "H22"])
+
+
+def _codes(*parts) -> list[str]:
+    out: list[str] = []
+    for p in parts:
+        out += [f"C{n}" for n in range(p[0], p[1] + 1)] if isinstance(p, tuple) else [p]
+    return out
+
+
+# The region of the world's logic each location stands in (bof/__init__.py connects them in story order). A location
+# goes to the story point from which it can always be reached (never earlier), so the logic never expects a place
+# before the game opens it.
+REGIONS: dict[str, list[str]] = {
+    "Camlon": _codes("C256", "C384", (20, 25), (32, 35), (464, 467)),
+    "Nanai": _codes((120, 123), (153, 155), "C244", "C245", "C252", "C253", "C393"),
+    "Winlan": _codes((112, 117), "C451", (64, 70), "C71", "C272", "C448", "C450", (40, 47), (144, 150), "C152",
+                     (156, 158)),
+    "Tantar": _codes("C416", "C417", "C385", "C394", "C440", "C441", "C449", "C456", "C457"),
+    "Forest of Despair": _codes((72, 76), (176, 181), (240, 243), (248, 251)),
+    "Romero": _codes("C9", (186, 189), (208, 211), (136, 140)),
+    "Agua": _codes((192, 194), (199, 206), "H8"),
+    "Stone Robot": _codes((212, 214), "C218", "C219"),
+    "Tantar Basement": _codes("C488", "C489"),
+    "Ring Cave": _codes("C184", "C264", "C265", (266, 270)),
+    "Auria": _codes("C48", "C80", (88, 91), (96, 98), (280, 283), (377, 379), "C418", "C419", "H7", "H23", "C313",
+                    "C314", "C284", "C285", "C288", "C289", "C296", "H6"),
+    "Arad": _codes("C473"),
+    "Krypt": _codes((320, 326), (328, 330), (232, 236)),
+    "Karn": _codes((104, 111), "C185", "H19", "H20", "C312", "C286", "C287", (290, 292), (298, 301)),
+    "Auria Vault": _codes((304, 311), "C273"),
+    "Dark Dragon Ship": _codes((336, 339), "C452"),
+    "Gant": _codes("C453", "C454", "C458", "H18"),
+    "Ox": _codes((195, 198), "C224", "C225", (346, 351), "C220", "C221"),
+    "Nabal": _codes("H14", "H15", "H17", "C340", "C341", "H0"),
+    "Wisdon": _codes((352, 356), (360, 367)),
+    "Undersea Volcano": _codes("C344", "C345", (368, 372), "C481", "C482"),
+    "Gust": _codes("C99", (387, 389), "H1"),
+    "Tunlan": _codes((168, 172), "C174", "C216", "C217", "H9"),
+    "Mogu's Dream": _codes((380, 382)),
+    "Mogu": _codes("C408", "C444", "H5", "H4"),
+    "Spyre": _codes("C357", "C358", (82, 86), "H12", "H13"),
+    "Mote's Dream": _codes((56, 59), (403, 407)),
+    "Spring Pond": ["F7"],
+    "Carmen": _codes("C92", "C392", "C19", (395, 398), (400, 402), "C442", "C443", "C160", "H11"),
+    "Great Bird": _codes((424, 431), (16, 18), "H16", "F8", "F9", "F11", "C49", "C50", "H2"),
+    "Scande": _codes("C359", "C376", (432, 439)),
+    "Pagoda": _codes((409, 411), (445, 447)),
+    "Obelisk": _codes("C412", "H21", "H22"),
+}
+REGION_OF: dict[str, str] = {code: region for region, codes in REGIONS.items() for code in codes}
 
 CONTAINER = {0: "Chest", 7: "Drawer"}   # 1-6: trapped chest
 
@@ -215,6 +278,10 @@ ITEM_NAMES: dict[int, str] = {
     0x0122: "Cold Stone", 0x0123: "Smoke", 0x0124: "Dark Kiss", 0x0125: "Cure2", 0x0126: "Protein B",
     0x0127: "Sash", 0x0128: "Wisdom Potion", 0x0129: "Strength Potion", 0x012A: "Hourglass", 0x0131: "Clog",
     0x0132: "Agility Potion", 0x0133: "Luck Potion", 0x0134: "Vitality Potion", 0x0173: "Melon",
+    # key items (progression; only with key_items shuffled)
+    0x013B: "Tablet", 0x013C: "Ring", 0x0153: "Rod 5", 0x0154: "Iron Ore", 0x0155: "Ring Cave Key", 0x0157: "Statue",
+    0x015B: "Sphere", 0x015F: "Fife", 0x0160: "Pass", 0x016E: "Bolster", 0x016F: "Maestro",
+    0x1105: "Dragon Sword", 0x218A: "Dragon Helmet", 0x218B: "Dragon Armor",
     # weapons
     0x1101: "Bronze Sword", 0x1104: "Long Sword", 0x1108: "Emperor Sword", 0x1109: "Broken Sword",
     0x110E: "Mystic Sword", 0x1116: "Flame Rapier", 0x1121: "Giant Hammer", 0x1122: "Flame Hammer",
@@ -322,12 +389,22 @@ def locate(rom: Rom) -> list[dict]:
     return out
 
 
+def code_of(loc: dict) -> str:
+    return "CHF"[loc["kind"]] + str(loc["flag"])
+
+
+def is_key_location(loc: dict) -> bool:
+    return code_of(loc) in KEY_LOCATIONS
+
+
 def eligible(loc: dict) -> bool:
     w = loc["vanilla"]
+    if is_key_location(loc):
+        return True
     if is_key(w) or (w >> 8) & 0xF != 1:
         return False
     if loc["kind"] == KIND_FISH:
-        return not is_gold(w) and loc["flag"] not in GOAL_FISH
+        return not is_gold(w)
     return True
 
 
@@ -354,7 +431,9 @@ def main() -> None:
     rows = []
     groups: dict[str, list[dict]] = {}
     for l in locs:
-        code = "CHF"[l["kind"]] + str(l["flag"])
+        code = code_of(l)
+        if code not in REGION_OF:
+            raise SystemExit(f"no region for {code}")
         if l["kind"] == KIND_FISH:
             name = FISH_NAMES[l["flag"]]
         else:
@@ -366,15 +445,17 @@ def main() -> None:
         l["code"] = code
         groups.setdefault(name, []).append(l)
     for name, ls in groups.items():
-        ls.sort(key=lambda l: (l["map"], l["y"], l["x"], l["flag"]))
-        for i, l in enumerate(ls):
+        # the key-item spots are numbered after the others, so the names world 0.2.0 gave stay the same
+        plain = sorted((l for l in ls if not is_key_location(l)), key=lambda l: (l["map"], l["y"], l["x"], l["flag"]))
+        keys = sorted((l for l in ls if is_key_location(l)), key=lambda l: (l["map"], l["y"], l["x"], l["flag"]))
+        for i, l in enumerate(plain + keys):
             l["name"] = name if len(ls) == 1 else f"{name} {i + 1}"
     for l in locs:
         word = (l["vanilla"] & 0x30FF) | 0x0100
         if word not in ITEM_NAMES:
             raise SystemExit(f"no item name for {word:04X} ({l['code']})")
         rows.append((BASE + (l["kind"] << 12) + l["flag"], l["name"], l["kind"], l["flag"], l["map"], l["container"],
-                     word, l["code"] in MISSABLE))
+                     word, l["code"] in MISSABLE, is_key_location(l), REGION_OF[l["code"]]))
     rows.sort()
     names = [r[1] for r in rows]
     assert len(set(names)) == len(names), "location names must be unique"
@@ -383,10 +464,11 @@ def main() -> None:
         f.write('"""Generated by tools/apworld/gen_data.py from the player\'s ROM: derived numbers and our own names only.\n'
                 'Do not edit by hand; change the generator and run it again."""\n\n')
         f.write("# (location id, name, kind 0 chest / 1 hidden / 2 fishing, flag, map, container, original item word, "
-                "missable)\n")
+                "missable, key-item spot, region)\n")
         f.write("LOCATIONS = [\n")
         for r in rows:
-            f.write(f"    (0x{r[0]:07X}, {r[1]!r}, {r[2]}, {r[3]}, 0x{r[4]:03X}, {r[5]}, 0x{r[6]:04X}, {r[7]}),\n")
+            f.write(f"    (0x{r[0]:07X}, {r[1]!r}, {r[2]}, {r[3]}, 0x{r[4]:03X}, {r[5]}, 0x{r[6]:04X}, {r[7]}, {r[8]}, "
+                    f"{r[9]!r}),\n")
         f.write("]\n\n# item word -> name (every item the pool can hold)\nITEM_NAMES = {\n")
         for w in used:
             f.write(f"    0x{w:04X}: {ITEM_NAMES[w]!r},\n")

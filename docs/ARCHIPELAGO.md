@@ -27,21 +27,38 @@ While Archipelago is on, the randomizer and RetroAchievements are off.
    Nothing from the ROM's text, graphics or code is in it, so anyone can generate, and archipelago.gg can host.
 3. Host locally with Archipelago's Host, or upload the result to archipelago.gg.
 
-Options: `progression_in_world` (off by default) lets other games put progression items in Breath of Fire;
+Options: `key_items` (`shuffled`, the default, or `vanilla`) puts the key items in the pool or leaves them in
+place; `progression_in_world` (on by default) lets other games put progression items in Breath of Fire;
 `death_link` turns DeathLink on.
 
 ## What is in the pool
 
-336 locations: every chest (trapped chests, drawers and pots too), hidden search spot and the Master Rod fishing
-spot, named by place ("Drogen - Chief's House Chest", "Camlon Castle - 3F Trapped Chest 2"). The items are those
+350 locations: every chest (trapped chests, drawers and pots too), hidden search spot and the four fishing spots,
+named by place ("Drogen - Chief's House Chest", "Camlon Castle - 3F Trapped Chest 2"). The items are those
 locations' own items, with their full English names ("Bronze Sword", "Wisdom Potion", "650 Gold").
 
-Key items, story items, rods, bait, shop stock and the three Dragon fishing spots (DragonSD, DragonHT, DragonAR,
-which the Dragon Palace and the Agni fight need) stay where they are. The world has no region logic: every
-location counts as reachable from the start, and nothing Breath of Fire needs is ever elsewhere, so every seed can
-be finished. With `progression_in_world` on, another game's progression item may wait until late in the story;
-places that close for good never hold one (Nanai, the Stone Robot, the Dark Dragon ship, Mogu's and Mote's dreams,
-the Pagoda, Scande, the Obelisk, and to be safe Camlon castle, Karma Tower and Tuntar's chests).
+With `key_items: shuffled` the pool includes the 14 key items whose own spot is a chest, hidden spot or fishing
+spot: Iron Ore, Tablet, Ring Cave Key, Ring, Fife, Statue, Sphere, Maestro, Bolster, Rod 5, Pass and the Dragon
+Sword, Helmet and Armor. Each gate was confirmed in the running game (the item is checked where the story needs
+it, and without it the way stays shut). NPC gifts (KngKey, SkyKey, Cowl), trades (Saw, Icicle), party members and
+story events stay where the game puts them and are events in the logic.
+
+The regions follow the story in the order the game opens it: Camlon, Nanai, Winlan, Tantar, the Forest of Despair
+(Iron Ore), Romero, Agua (Tablet), the Stone Robot, the Ring Cave (Ring Cave Key), Auria (Ring), Arad, Krypt (Fife),
+Karn, the Dark Dragon ship, Gant, Ox, Nabal, Wisdon (Statue), the undersea volcano, Gust (Sphere), Tunlan (Maestro),
+Mogu's dream (Bolster), the Spyre, Carmen and the Great Bird, Scande (Pass), the Pagoda and the Obelisk. The Spring
+pond and the world-map fishing spots need Rod 5; the Dragon trial chests need the Dragon Sword (and Armor). The goal needs
+Agni: the Ring, Dragon Sword, Dragon Armor and Dragon Helmet.
+
+Places that close for good never hold a progression item (Nanai, the Stone Robot, the Dark Dragon ship, Mogu's and
+Mote's dreams, the Pagoda, Scande, the Obelisk, Karma Tower and Tuntar's chests).
+
+A key item that arrives before the story could have given it in its own place waits: a message says it "joins
+your bag" at that point, and it is put in the bag when the story flag is set (Tablet: Romero purified; Ring and
+Ring Cave Key: the Stone Robot moved; Fife: the Sandworm; Statue: Nabal; Sphere: the guildmaster's chests; Iron
+Ore: Nina joins; Dragon Sword and Helmet: Nina grown; Dragon Armor: the weather restored). The held items are saved
+with the save slot and in save states. If Zog's castle takes an unused SkyKey before the weather was restored, the
+client gives it back, so the Spring pond stays reachable.
 
 - Opening a container shows "You take ..." and gives nothing. One of your own items is named the game's way;
   another player's item (or gold) gets a short eight-letter name ("VitalPtn" for Vitality Potion), written into an
@@ -79,11 +96,11 @@ ARCHIPELAGO). When the game connects, the room's `death_link` choice wins; the m
   `BOF_AP=on BOF_AP_HOST=127.0.0.1 BOF_AP_PORT=<port> BOF_AP_SLOT=<name> BOF_AP_PASSWORD=<test>`, and
   `BOF_AP_DEATHLINK=on|off` (these override `archipelago.ini`).
 - `BOF_AP_GOAL_SCRIPT=hex` (tests only) treats another battle script as the goal (`0`: any won random battle).
-- `rando_check <rom> --ap-locations` prints the location set the game finds (339: the room's 336 plus the three
-  Dragon fishing spots, which stay the game's own unless a room made by an older world lists them).
+- `rando_check <rom> --ap-locations` prints the location set the game finds (350, the key-item spots marked `key`);
+  it matches the world's table.
 
 ## Known limits
 
 - The WebSocket has no permessage-deflate (libcurl does not offer it). Archipelago 0.6.8 accepts that but warns
   the client "may stop working in the future".
-- No region logic yet, so key items, NPC gifts, shop slots and the Dragon gear are not in the pool.
+- NPC gifts (KngKey, SkyKey, Cowl), trades and shop slots are not in the pool.
