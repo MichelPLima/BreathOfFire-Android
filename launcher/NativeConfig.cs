@@ -250,6 +250,9 @@ public static class NativeConfig
         new(new("play.party_rotate", "Gameplay", "Start rotates the party", OptionKind.Choice, OptionValue.From("off"),
             "On: on the field, Start sends the leader to the back of the front row and the next member leads; B + Start turns the other way. L and R keep their menu shortcuts. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "party_rotate.txt"),
+        new(new("play.de_names", "Gameplay", "Definitive item and enemy names", OptionKind.Choice, OptionValue.From("off"),
+            "On: items and enemies use the full names from the Definitive Edition hack (Antdt becomes Antidote, Slime becomes Goo, D.Hrt becomes DrgnSoul). Dialogue, places and characters keep their original names. English only. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "de_names.txt"),
     };
 
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
