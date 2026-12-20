@@ -15,6 +15,9 @@ void BofMouseOnMachineReady(void);
 int BofMouseHandleEvent(const union SDL_Event *event);
 /* SnesDesktopHostGame.title_inputs: the d-pad steps, A and B the mouse asks for, in the runner_input.h layout. */
 uint32_t BofMouseTitleInputs(uint32_t human);
+/* The game menu screen up now ("shop list", "magic list", "status sheet", ...), found by RAM as the mouse finds it,
+ * whether or not the mouse is on; NULL on no known screen. */
+const char *BofMouseScreenName(void);
 
 #ifdef __cplusplus
 }

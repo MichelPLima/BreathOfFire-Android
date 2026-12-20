@@ -2,7 +2,7 @@
 #define BOF_TIMER_H
 
 /* Speedrun timer core (M10, src/bof_timer.c): real time, game time, splits, golds and PB, kept in files.
- * The on-screen timer box waits for the engine's HUD layer; until then the Esc menu shows the clock. */
+ * The on-screen box is BofTimerHudDraw, drawn by src/bof_hud.c. */
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,6 +22,9 @@ const char *BofTimerSplitName(int i);
 uint32_t BofTimerSplitFrames(int i);
 /* "1:02:13.45" */
 void BofTimerFormat(double seconds, char *out, size_t cap);
+
+/* HUD draw form: the timer box in its corner of the canvas (w x h, twice the field). */
+int BofTimerHudDraw(uint32_t *px, int stride, int w, int h);
 
 void BofTimerOnMachineReady(void);
 void BofTimerAfterFrame(void);

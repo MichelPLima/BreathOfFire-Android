@@ -41,6 +41,9 @@
 #include "bof_tts.h"
 #include "bof_mouse.h"
 #include "bof_ffaudio.h"
+#include "bof_menuinfo.h"
+#include "bof_hud.h"
+#include "bof_statspanel.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -72,11 +75,14 @@ static void BofOnMachineReady(void)
     BofAssistOnMachineReady();
     BofTeleportOnMachineReady();
     BofStatsOnMachineReady();
+    BofStatsPanelOnMachineReady();   /* its row sits under LIFETIME STATS */
     BofTimerOnMachineReady();
     BofTtsOnMachineReady();
     BofGameDataOnMachineReady();
     BofMouseOnMachineReady();
     BofFfAudioOnMachineReady();
+    BofMenuInfoOnMachineReady();
+    BofHudOnMachineReady();         /* after the modules whose HUD elements it registers */
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
@@ -115,6 +121,8 @@ static const SnesDesktopHostGame kGameHost = {
     /* Lifetime stats and the speedrun timer (src/bof_stats.c, src/bof_timer.c), TTS worker shutdown. */
     .after_run_frame     = BofAfterRunFrame,
     .on_reset            = BofStatsOnReset,
+    /* HUD test shots (src/bof_hud.c, BOF_HUD_SHOT). */
+    .end_sim_frame       = BofHudEndSimFrame,
     .on_shutdown         = BofOnShutdown,
     /* Widescreen field and world map (src/bof_widescreen.c). */
     .native_widescreen   = 1,
