@@ -519,7 +519,11 @@ static void FieldPolicy(const Ppu *ppu)
      * overlay on BG1 ($2107 = $58, sub screen), which wraps like a ring. */
     const int prim = ppu->bgXsc[0] == 0x58 && ppu->bgXsc[1] == 0x51;
     s_prim = prim;
-    const int picture = g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) &&
+    /* The prologue (map $66: the dragon, "Wake up") is a slideshow: its pictures sit side by side on one
+     * island of the sheet, each drawn with its own CHR. Widened, the sides showed the neighbouring picture's
+     * cells over this one's tiles (playtest mark 1797737238). It stays 4:3, black past the picture. */
+    const int prologue = W(0x0C8E) == 0x66;
+    const int picture = !prologue && g_ram[0x0101] == 2 && (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) &&
                         (prim ? ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 2) != 0
                               : ppu->bgXsc[0] == 0x51 && (ppu->bgXsc[1] == 0x59 || ppu->bgXsc[1] == 0x58) &&
                                 ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 1));
