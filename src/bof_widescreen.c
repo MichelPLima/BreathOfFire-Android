@@ -395,6 +395,47 @@ static int Patch(int layer, int x, int y, uint16_t *entry)
     return 0;
 }
 
+/* The world map's BG2 is the sea: a pattern repeating every few columns, drawn
+ * wide by copying the congruent column of the same tilemap row from the columns
+ * fully on screen. The rest of that 64x32 tilemap is not sea: the game leaves
+ * stale tiles there (columns $24-$3F of rows $12-$1B on the plains west of the
+ * Well, playtest mark 1797777461). The engine's periodic fold read the period
+ * across the partly visible overhang column too, so a row whose overhang held
+ * those tiles had no period and its sides showed them raw, moving as BG2 scrolled.
+ * World tile = BG2 scroll space (SetWorld at the scroll), so col/row are tilemap cells. */
+static struct { int frame, hs; uint8_t period[32]; } s_sea = {-1, -1, {0}};
+
+static uint16_t SeaCell(unsigned col, unsigned row)
+{
+    const unsigned base = PPU_bgTilemapAdr(g_ppu, 1);
+    col &= 63; row &= 31;
+    return g_ppu->vram[(base + ((col & 32) << 5) + (row << 5) + (col & 31)) & 0x7FFF];
+}
+
+static WsShadowSource SeaProvide(void *context, uint32_t tx, uint32_t ty, uint16_t *entry)
+{
+    (void)context;
+    const unsigned col = (unsigned)((int)(tx * 8) - kBias) >> 3, row = ((unsigned)((int)(ty * 8) - kBias) >> 3) & 31;
+    const unsigned hs = g_ppu->hScroll[1] & 511, c0 = (hs + 7) >> 3, c1 = (hs + 256) >> 3;   /* fully shown: [c0, c1) */
+    if (s_sea.frame != snes_frame_counter || s_sea.hs != (int)hs) {
+        s_sea.frame = snes_frame_counter; s_sea.hs = (int)hs;
+        memset(s_sea.period, 0xFF, sizeof s_sea.period);
+    }
+    if (s_sea.period[row] == 0xFF) {
+        static const uint8_t kP[] = {1, 2, 4, 8, 16};
+        s_sea.period[row] = 0;
+        for (unsigned i = 0; i < sizeof kP && !s_sea.period[row]; i++) {
+            unsigned c = c0;
+            while (c + kP[i] < c1 && SeaCell(c, row) == SeaCell(c + kP[i], row)) c++;
+            if (c + kP[i] >= c1) s_sea.period[row] = kP[i];
+        }
+    }
+    const unsigned p = s_sea.period[row];
+    if (!p) return kWsShadowMiss;
+    *entry = SeaCell(c0 + ((col - c0) & 63) % p, row);
+    return kWsShadowMarginOverride;
+}
+
 static WsShadowSource Provide(void *context, uint32_t tx, uint32_t ty, uint16_t *entry)
 {
     const int layer = (int)(intptr_t)context;
@@ -603,7 +644,12 @@ static void FieldPolicy(const Ppu *ppu)
             WsShadowSetWorldProvider(layer, Provide, (void *)(intptr_t)layer, false);
             WsShadowSetBlankTile(layer, -1);
         }
-        if (fold) WsShadowSetPeriodicFold(1);
+        if (fold) {
+            WsShadowSetWorld(1, (uint32_t)(ppu->hScroll[1] + kBias), (uint32_t)(ppu->vScroll[1] + kBias));
+            WsShadowSetScroll(1, ppu->hScroll[1], ppu->vScroll[1]);
+            WsShadowSetWorldProvider(1, SeaProvide, NULL, false);
+            WsShadowSetBlankTile(1, -1);
+        }
         WsShadowFrame(g_ppu);
         PpuSetExtraSideSpace(g_ppu, side, side, 0);
         s_side = side;
