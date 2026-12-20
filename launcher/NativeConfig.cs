@@ -9,7 +9,7 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), fieldguide_key.txt and bestiary.txt (src/bof_fieldguide.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
@@ -158,6 +158,12 @@ public static class NativeConfig
         new(new("input.mouse_pointer", "Game", "Mouse pointer", OptionKind.Choice, OptionValue.From("auto"),
             "Auto-hide: the pointer shows over the picture while you move the mouse and hides after 3 seconds. Shown: always over the picture. Hidden: never (the game's own cursor shows where you are). Also in the in-game settings.",
             Choices: new[] { new ChoiceItem("auto", "Auto-hide"), new ChoiceItem("shown", "Shown"), new ChoiceItem("hidden", "Hidden") }), "mouse_pointer.txt"),
+        new(new("game.fieldguide_key", "Hotkeys", "Field Guide key", OptionKind.Choice, OptionValue.From("m"),
+            "Opens the Field Guide while you play: a map of every room you have walked, the world map with the places you have reached, and a bestiary. It pauses the game; press the key again, Esc or B to close. A pad button can open it too: bind \"Field guide\" in the in-game controls settings. The map is kept beside each save (saves\\save.srm.fieldguide) and inside save states.",
+            Choices: new[] { new ChoiceItem("m", "M"), new ChoiceItem("n", "N"), new ChoiceItem("g", "G"), new ChoiceItem("j", "J"), new ChoiceItem("k", "K"), new ChoiceItem("off", "None") }), "fieldguide_key.txt"),
+        new(new("game.bestiary", "Game", "Bestiary details", OptionKind.Choice, OptionValue.From("defeated"),
+            "Once defeated: an enemy's HP, rewards and drops show after you have beaten it once; before that, only its name and where it lives. Always: show them as soon as you meet it. Also in the in-game settings.",
+            Choices: new[] { new ChoiceItem("defeated", "Once defeated"), new ChoiceItem("always", "Always") }), "bestiary.txt"),
         new(new("access.tts", "Accessibility", "Read dialogue aloud", OptionKind.Choice, OptionValue.From("off"),
             "Reads each page of dialogue aloud with a Windows voice once the page is complete. The game never waits for the voice. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "tts.txt"),

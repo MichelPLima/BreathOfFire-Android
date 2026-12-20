@@ -60,9 +60,10 @@ typedef enum BofEventKind {
     kBofEv_SlotSaved,      /* a = slot */
     kBofEv_BattleStart,    /* a = script (0 = random), b = background */
     kBofEv_BattleEnd,      /* a = script, b = outcome (BofOutcome), c = formation (scripted only, else -1) */
-    kBofEv_EnemyDefeated,  /* a = enemy id */
+    kBofEv_EnemyDefeated,  /* a = enemy id; also with the stats off */
     kBofEv_MapChanged,     /* a = new map, b = old map */
     kBofEv_TimelineJump,   /* WRAM moved under the game: a = 1 for a console reset, 0 for a save state or rewind */
+    kBofEv_EnemySeen,      /* a = enemy id, once per battle (the loader at $84:8188); also with the stats off */
 } BofEventKind;
 typedef enum BofOutcome { kBofOutcome_Won, kBofOutcome_Fled, kBofOutcome_Wiped } BofOutcome;
 typedef struct BofEvent { BofEventKind kind; int a, b, c; uint32_t frame; } BofEvent;

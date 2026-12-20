@@ -41,6 +41,7 @@
 #include "bof_tts.h"
 #include "bof_mouse.h"
 #include "bof_ffaudio.h"
+#include "bof_fieldguide.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -77,6 +78,7 @@ static void BofOnMachineReady(void)
     BofGameDataOnMachineReady();
     BofMouseOnMachineReady();
     BofFfAudioOnMachineReady();
+    BofFieldGuideOnMachineReady();   /* after the stats: it listens to their events */
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
@@ -86,6 +88,7 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
     BofStatsAfterFrame();
     BofTimerAfterFrame();
     BofFfAudioAfterFrame();
+    BofFieldGuideAfterFrame();
 }
 
 static void BofOnShutdown(void)
@@ -94,7 +97,24 @@ static void BofOnShutdown(void)
     BofTimerOnShutdown();
     BofTtsOnShutdown();
     BofFfAudioOnShutdown();
+    BofFieldGuideOnShutdown();
 }
+
+/* Pointer events go to the mouse-in-menus module; the Field Guide key is the title's own. */
+static int BofHandleEvent(const union SDL_Event *event)
+{
+    if (BofFieldGuideHandleEvent(event)) return 1;
+    return BofMouseHandleEvent(event);
+}
+
+/* Title action 1 opens the Field Guide; the mouse may press the game's buttons. */
+static uint32_t BofTitleInputs(uint32_t human)
+{
+    BofFieldGuideTitleInputs(human);
+    return BofMouseTitleInputs(human);
+}
+
+static const char *const kTitleActions[] = { "Field guide" };
 
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Breath of Fire",
@@ -123,8 +143,12 @@ static const SnesDesktopHostGame kGameHost = {
     .after_config        = BofWideAfterConfig,
     .settings_menu       = 1,
     /* Mouse in the game's own menus (src/bof_mouse.c): pointer events in, d-pad presses out. */
-    .handle_event        = BofMouseHandleEvent,
-    .title_inputs        = BofMouseTitleInputs,
+    .handle_event        = BofHandleEvent,
+    .title_inputs        = BofTitleInputs,
+    /* The Field Guide (src/bof_fieldguide.c): a bindable action, and its map follows save-state loads. */
+    .input_action_labels = kTitleActions,
+    .input_action_count  = 1,
+    .on_state_loaded     = BofFieldGuideOnStateLoaded,
     /* Fast-forward music at normal tempo (src/bof_ffaudio.c). */
     .turbo_changed       = BofFfAudioTurboChanged,
     /* Colour-blind filters: the host's COLOUR FILTER and FILTER STRENGTH rows, config.ini [Graphics]. */
