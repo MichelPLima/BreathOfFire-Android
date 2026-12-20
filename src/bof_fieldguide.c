@@ -262,21 +262,27 @@ int BofFgDoors(int map, FgDoor *out, int cap)
     return got;
 }
 
-/* $80:CFC5's chest list walk, for any map: up to 8 entries of 6 bytes after a flag-byte index. */
-int BofFgChestState(int map, unsigned mx, unsigned my)
+/* $80:CFC5's chest list walk, for any map. $8A:A000 + map*2 holds an offset from $8A:A000 (0 = no chests); there,
+ * the flag byte index into $7E:5400, then up to 8 entries of 6 bytes: x (bit 0 = last entry), y (low nibble = the
+ * chest's look), item. Entry i's opened bit is $81:9AC2[i] in that byte. Checked against the 336 chests of the
+ * randomizer's verified list (Frog Keep 1F = map $0D: four chests). */
+int BofFgChests(int map, FgChest *out, int cap)
 {
-    if (map < 0 || map >= 0x200) return -1;
-    const uint16_t ptr = Rd16(0x8AA000u + (uint32_t)map * 2);
-    if (!ptr) return -1;
-    const unsigned flag_byte = Rd(0x8A0000u | ptr);
-    uint16_t x = (uint16_t)(ptr + 1);
-    for (int i = 0; i < 8; i++, x = (uint16_t)(x + 6)) {
-        const uint16_t w0 = Rd16(0x8A0000u | x), w1 = Rd16(0x8A0000u | (uint16_t)(x + 2));
-        if ((w0 & 0xFFF0) == (mx & 0xFFF0) && (w1 & 0xFFF0) == (my & 0xFFF0))
-            return (Rd(0x7E5400u + flag_byte) & Rd(0x819AC2u + (unsigned)i)) ? 1 : 0;
+    if (map < 0 || map >= 0x200) return 0;
+    const uint16_t off = Rd16(0x8AA000u + (uint32_t)map * 2);
+    if (!off) return 0;
+    const uint32_t base = 0x8AA000u + off;
+    const unsigned flag_byte = Rd(base);
+    int got = 0;
+    for (int i = 0; i < 8 && got < cap; i++) {
+        const uint32_t e = base + 1 + (uint32_t)i * 6;
+        const uint16_t w0 = Rd16(e), w1 = Rd16(e + 2);
+        out[got].x = (uint16_t)(w0 & 0xFFF0); out[got].y = (uint16_t)(w1 & 0xFFF0);
+        out[got].opened = (Rd(0x7E5400u + flag_byte) & Rd(0x819AC2u + (unsigned)i)) ? 1 : 0;
+        got++;
         if (w0 & 1) break;
     }
-    return -1;
+    return got;
 }
 
 /* Game text to ASCII: A-Z $C1-$DA, a-z $81-$9A, space $7F, the rest of printable ASCII as itself. */
@@ -312,6 +318,16 @@ int BofFgPlaceVisited(int i)
 {
     const unsigned f = 0xF0u + (unsigned)i;            /* $80:CE64: flag byte $7E:5480 + f>>3, bit f&7 */
     return (g_ram[0x5480 + (f >> 3)] >> (f & 7)) & 1;
+}
+/* $80:D450 (run with DB = $81 as a map is entered) sets bit i of $7E:549E, i.e. flag $F0 + i, when the map is
+ * entry i of the list at $81:90B7 (count, then map words). So list entry i is the town of warp entry i. Checked
+ * headless: walking from the world map into map $037 set bit 1 (the warp list's second name). */
+int BofFgPlaceOfMap(int map)
+{
+    const unsigned n = Rd16(0x8190B7u);
+    for (unsigned i = 0; i < n && i < kPlaces; i++)
+        if (Rd16(0x8190B9u + i * 2) == (unsigned)map) return (int)i;
+    return -1;
 }
 
 /* ---- bestiary table ($8B:A000 records, rewards $8B:9C00, drops $8B:BEA0, groups $8B:B000/B100/B300) ---- */
@@ -386,11 +402,11 @@ static void world_groups(void)
             const uint16_t p = Rd16(0x8BB900u + (uint32_t)f * 2);
             uint16_t x = p;
             for (int j = 0; j < 8; j++, x = (uint16_t)(x + 3)) {
-                const int e = Rd(0x8B0000u | x);
+                const int e = Rd(0x8BB900u + x);
                 if (Rd16(0x8BA000u + (uint32_t)e * 31 + 9) != 0 && Rd16(0x8BA000u + (uint32_t)e * 31 + 9) != 0xFFFF) {
                     s_enemy[e].used = 1; s_enemy[e].world = 1;
                 }
-                if (Rd(0x8B0000u | (uint16_t)(x + 2)) & 1) break;
+                if (Rd(0x8BB900u + (uint16_t)(x + 2)) & 1) break;
             }
         }
     }
