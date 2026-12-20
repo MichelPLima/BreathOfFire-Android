@@ -28,6 +28,10 @@ try
         "[General]\nAutosave = 0\n\n[Graphics]\n# Window scale\nWindowScale = 3\nFullscreen = 0\n\n[Sound]\nEnableAudio = 1\nVolume = 100\n\n[GamepadMap]\nControls =   DpadUp, DpadDown, DpadLeft, DpadRight, Back, Start, B, A, Y, X, Lb, Rb\n");
     if (haveRom) File.WriteAllText(Path.Combine(game, "rom.cfg"), rom + "\n");
 
+    // Palette packs are listed from the game folder's packs/ when the adapter is built; palettes-*.txt is the game's own listing.
+    Directory.CreateDirectory(Path.Combine(game, "packs"));
+    File.WriteAllText(Path.Combine(game, "packs", "green_ryu.txt"), "slot 8 D10D6741 - - - - 1AE0 1240 0DA0 - 5C1C 4C10 3008 - - - - -\n");
+    File.WriteAllText(Path.Combine(game, "packs", "palettes-4097.txt"), "#slot 0 00000000\n");
     var adapter = new GameAdapter(Path.Combine(root, "data"), game);
     var profile = GameAdapter.Original;
 
@@ -73,6 +77,21 @@ try
     Check(snapshot.Values["menu.spell"].GetString() == "on" && snapshot.Values["battle.enemy_hp"].GetString() == "numbers", "menu and enemy HP read back");
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
     Check(snapshot.Values["video.smooth_motion"].GetString() == "on", "smooth motion read back");
+
+    // ---- before/after split (preview_split.txt) and palette pack (palette_pack.txt)
+    var packOption = adapter.Definition.Options.Single(o => o.Id == NativeConfig.PalettePackId);
+    Check(packOption.Choices!.Select(c => c.Value).SequenceEqual(new[] { "off", "green_ryu" }), "palette packs listed from packs/, without palettes-*.txt");
+    Check(snapshot.Values["video.preview_split"].GetString() == "on" && snapshot.Values[NativeConfig.PalettePackId].GetString() == "off", "split on, no palette pack by default");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["video.preview_split"] = OptionValue.From("off");
+    values[NativeConfig.PalettePackId] = OptionValue.From("green_ryu");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    Check(File.ReadAllText(Path.Combine(game, "preview_split.txt")).Trim() == "off" && File.ReadAllText(Path.Combine(game, "palette_pack.txt")).Trim() == "green_ryu", "preview_split.txt and palette_pack.txt written");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["video.preview_split"].GetString() == "off" && snapshot.Values[NativeConfig.PalettePackId].GetString() == "green_ryu", "split and pack read back");
+    File.WriteAllText(Path.Combine(game, "palette_pack.txt"), "gone\n");
+    Check(adapter.ReadSettings(profile).Values[NativeConfig.PalettePackId].GetString() == "off", "a pack that is not in packs/ shows Off, as the game plays");
+    snapshot = adapter.ReadSettings(profile);
 
     // ---- colour filter, fast-forward speed (config.ini) and fast-forward music (ff_music.txt)
     Check(snapshot.Values["video.color_filter"].GetString() == "none" && snapshot.Values["video.color_filter_strength"].GetInt32() == 70

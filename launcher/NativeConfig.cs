@@ -9,7 +9,7 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), fieldguide_key.txt and bestiary.txt (src/bof_fieldguide.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), preview_split.txt (src/bof_preview.c), palette_pack.txt (src/bof_palpack.c), fieldguide_key.txt and bestiary.txt (src/bof_fieldguide.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
@@ -115,6 +115,28 @@ public static class NativeConfig
         "In widescreen the game draws its battle ground only 256 pixels wide. Blur fills the sides with a soft blur of it, like other widescreen ports; Black leaves them black. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("blur", "Blur"), new ChoiceItem("black", "Black") });
 
+    // ---------------------------------------------------------------- palette packs (src/bof_palpack.c): palette_pack.txt, packs/<name>.txt
+
+    public const string PalettePackId = "video.palette_pack", PalettePackFile = "palette_pack.txt", PacksFolder = "packs";
+
+    /// <summary>The packs in the game folder's packs/ folder (palettes-*.txt are the game's own palette listings, not packs).</summary>
+    public static string[] PaletteFiles(string gameFolder)
+    {
+        try
+        {
+            var dir = Path.Combine(gameFolder, PacksFolder);
+            if (gameFolder.Length == 0 || !Directory.Exists(dir)) return Array.Empty<string>();
+            return Directory.EnumerateFiles(dir, "*.txt").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+                .Where(name => !name.StartsWith("palettes-", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).Take(23).ToArray();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return Array.Empty<string>(); }
+    }
+
+    /// <summary>The "Palette pack" row, its choices read from the packs folder of this game folder.</summary>
+    public static OptionDefinition PalettePack(string gameFolder) => new(PalettePackId, "Display", "Palette pack", OptionKind.Choice, OptionValue.From("off"),
+        "Recolours characters and enemies with a pack someone made: put its .txt file in the packs folder beside the game (see PALETTE_PACKS.md). Only the picture changes; the game, its saves and achievements are not touched. No packs come with the game. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("off", "Off") }.Concat(PaletteFiles(gameFolder).Select(name => new ChoiceItem(name, name.Replace('_', ' ')))).ToArray());
+
     /// <summary>Battle options from src/bof_assist.c: each is one word in its own file beside the game.</summary>
     private sealed record WordOption(OptionDefinition Option, string File);
 
@@ -125,6 +147,9 @@ public static class NativeConfig
         new(new("video.widescreen_shape", "Display", "Widescreen shape", OptionKind.Choice, OptionValue.From("fit"),
             "Fit fills your window or screen, whatever its shape. Or pick a fixed shape: 16:9 (most TVs and monitors), 21:9 or 32:9 (ultrawide). Also in the in-game settings.",
             Choices: new[] { new ChoiceItem("fit", "Fit the screen"), new ChoiceItem("16:9", "16:9"), new ChoiceItem("21:9", "21:9"), new ChoiceItem("32:9", "32:9") }), "widescreen.txt"),
+        new(new("video.preview_split", "Display", "Before/after split", OptionKind.Choice, OptionValue.From("on"),
+            "In the in-game settings, COMPARE SHADERS BEFORE/AFTER lets you try shaders and smoothing over the paused game. On: the picture is split, the setting as it was on the left of a divider you can move, the one you are trying on the right; both halves are drawn by the real renderer (OpenGL). Off: the new setting fills the picture. Also in the in-game settings.",
+            Choices: new[] { new ChoiceItem("on", "On"), new ChoiceItem("off", "Off") }), "preview_split.txt"),
         new(new("video.smooth_motion", "Display", "Smooth motion", OptionKind.Choice, OptionValue.From("off"),
             "For screens faster than 60 Hz (75, 120, 144, 240 Hz and variable refresh). The game still runs 60 frames a second; between two of them the picture is drawn again with the map and the characters part of the way along, so walking glides instead of juddering. Nothing is blended or invented. It shows each frame one frame later, about 17 ms more input lag; Run-ahead frames 1 cancels that. Battles, menus and doors are shown as they are. No effect on a 60 Hz screen or while a shader is on. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "smooth_motion.txt"),
@@ -304,6 +329,9 @@ public static class NativeConfig
             values[assist.Option.Id] = OptionValue.From(assist.Option.Choices!.Any(choice => choice.Value == word) ? word! : assist.Option.DefaultValue.GetString()!);
             revision += "+" + wordRevision;
         }
+        var (pack, packRevision) = FirstWord(gameFolder, PalettePackFile);
+        values[PalettePackId] = OptionValue.From(pack is not null && PaletteFiles(gameFolder).FirstOrDefault(name => name.Equals(pack, StringComparison.OrdinalIgnoreCase)) is { } known ? known : "off");
+        revision += "+" + packRevision;
         var (rando, randoRevision) = new NativeFileStore(Path.Combine(gameFolder, RandomizerFile)).ReadIni();
         foreach (var (option, key) in Rando)
         {
@@ -370,6 +398,8 @@ public static class NativeConfig
         if (Changed(BattleSidesId)) edits.Add(TextEdit(gameFolder, BattleSidesFile, after[BattleSidesId].GetString()!));
         foreach (var assist in Assists)
             if (Changed(assist.Option.Id)) edits.Add(TextEdit(gameFolder, assist.File, after[assist.Option.Id].GetString()!));
+        if (after.ContainsKey(PalettePackId) && before.ContainsKey(PalettePackId) && Changed(PalettePackId))
+            edits.Add(TextEdit(gameFolder, PalettePackFile, after[PalettePackId].GetString()!));
         if (Rando.Any(r => Changed(r.Option.Id)))
         {
             var store = new NativeFileStore(Path.Combine(gameFolder, RandomizerFile));
@@ -398,7 +428,7 @@ public static class NativeConfig
     }
 
     /// <summary>The one-word option files beside the game.</summary>
-    public static IEnumerable<string> WordFiles => new[] { LanguageFile, MusicFile, TextSpeedFile, RunFile, BattleSidesFile }.Concat(Assists.Select(a => a.File));
+    public static IEnumerable<string> WordFiles => new[] { LanguageFile, MusicFile, TextSpeedFile, RunFile, BattleSidesFile, PalettePackFile }.Concat(Assists.Select(a => a.File));
 
     private static FileEdit TextEdit(string gameFolder, string file, string word)
     {

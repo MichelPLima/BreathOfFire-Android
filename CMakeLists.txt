@@ -65,6 +65,8 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_motion.c
     src/bof_fieldguide.c
     src/bof_fieldguide_ui.c
+    src/bof_preview.c
+    src/bof_palpack.c
 )
 
 # Exe icon (Explorer, taskbar and the SDL window): original art, see

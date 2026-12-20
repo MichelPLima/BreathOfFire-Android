@@ -59,6 +59,7 @@
 #include "display_aspect.h"
 #include "blur_borders.h"
 #include "snes_settings_menu.h"
+#include "bof_palpack.h"
 
 extern int snes_frame_counter;
 
@@ -797,14 +798,14 @@ void BofWideDrawPpuFrame(void)
 {
     if (!g_ppu || !g_ppu->extraLeftRight) {
         s_streak = 0;
-        snes_beam_frame_driver_draw_ppu_frame();
+        BofPalPackDraw(NULL, NULL);
         ShotMaybe();
         return;
     }
     /* Run-ahead's hidden frames draw nothing and say nothing about the
      * picture: they keep the proof and the side areas as they are. */
     if (!PpuPixelsRequested()) {
-        snes_beam_frame_driver_draw_ppu_frame();
+        BofPalPackDraw(NULL, NULL);
         return;
     }
     if (s_log < 0) s_log = getenv("BOF_WS_LOG") ? atoi(getenv("BOF_WS_LOG")) : 0;
@@ -833,7 +834,7 @@ void BofWideDrawPpuFrame(void)
             memset(row + budget + 256, 0, sizeof(uint32_t) * (size_t)budget);
         }
     memset(s_battle_line, 0, sizeof s_battle_line);
-    snes_beam_frame_driver_draw_ppu_frame_observed(Observe, NULL);
+    BofPalPackDraw(Observe, NULL);
     BattleSides();
     ShotMaybe();
 }
