@@ -160,11 +160,122 @@ try
     adapter.ApplySettings(profile, values, snapshot.Revision);
     apIni = File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile));
     Check(apIni.Contains("Port=38281") && apIni.Contains("PasswordProtected=" + stored), "a bad port falls back to the default; an unchanged password stays as stored");
+    Check(GameAdapter.TestPassword(adapter.ReadSettings(profile).Values, game) == "launcher-test-pw" && GameAdapter.TestPassword(new Dictionary<string, JsonElement> { ["ap.password"] = OptionValue.From("typed") }, game) == "typed",
+        "Test connection sends the stored password when the row shows (saved), else the typed one");
     snapshot = adapter.ReadSettings(profile);
     values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
     values["ap.password"] = OptionValue.From("");
     adapter.ApplySettings(profile, values, snapshot.Revision);
     Check(!File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile)).Contains(stored), "clearing the row removes the password");
+
+    // ---- Archipelago: DeathLink in archipelago.ini; the progression choice only in the launcher's settings, for the YAML
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["ap.deathlink"].GetString() == "off" && snapshot.Values[ArchipelagoTools.ProgressionId].GetString() == "off", "DeathLink and progression off by default");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["ap.deathlink"] = OptionValue.From("on");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    apIni = File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile));
+    Check(System.Text.RegularExpressions.Regex.IsMatch(apIni, @"DeathLink\s*=\s*on") && apIni.Contains("Slot=Ryu1"), "DeathLink=on written to archipelago.ini, other keys kept");
+    File.WriteAllText(Path.Combine(game, NativeConfig.ArchipelagoFile), System.Text.RegularExpressions.Regex.Replace(apIni, @"DeathLink\s*=\s*on", "DeathLink=off"));
+    Check(adapter.ReadSettings(profile).Values["ap.deathlink"].GetString() == "off", "DeathLink changed by the game reads back");
+    snapshot = adapter.ReadSettings(profile);
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values[ArchipelagoTools.ProgressionId] = OptionValue.From("on");
+    var apBefore = File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile));
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    Check(File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile)) == apBefore && !apBefore.Contains("progression", StringComparison.OrdinalIgnoreCase)
+        && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(Path.Combine(adapter.ProfileDirectory(profile), "settings.json")), "\"ap.progression\":\\s*\"on\""),
+        "progression kept in the launcher's settings.json only");
+    Check(new GameAdapter(Path.Combine(root, "data"), game).ReadSettings(profile).Values[ArchipelagoTools.ProgressionId].GetString() == "on", "progression read back by a new launcher");
+
+    // ---- Archipelago: the player YAML
+    var yamlValues = new Dictionary<string, JsonElement> { ["ap.slot"] = OptionValue.From(" Ryu's 1 "), ["ap.deathlink"] = OptionValue.From("on"), [ArchipelagoTools.ProgressionId] = OptionValue.From("off") };
+    Check(GameAdapter.YamlFor(yamlValues) == "# Breath of Fire player options, saved by Breath of Fire Companion.\n"
+        + "# To play: generate a room with this file (Archipelago Launcher, Generate), or send it to whoever generates the room.\n"
+        + "name: 'Ryu''s 1'\ndescription: Breath of Fire player options saved by Breath of Fire Companion\ngame: Breath of Fire\nrequires:\n"
+        + "  version: 0.6.8 # Version of Archipelago required for this yaml to work as expected.\n\nBreath of Fire:\n  progression_in_world: 'false'\n  death_link: 'true'\n",
+        "player YAML: quoted name, booleans as Archipelago writes them");
+    Check(ArchipelagoTools.SlotProblem("") is not null && ArchipelagoTools.SlotProblem(new string('a', 17)) is not null && ArchipelagoTools.SlotProblem("Ryu{number}") is not null
+        && ArchipelagoTools.SlotProblem("Who?") is not null && ArchipelagoTools.SlotProblem("Archipelago") is not null && ArchipelagoTools.SlotProblem(new string('a', 16)) is null,
+        "slot names Archipelago would change or refuse are refused, not silently changed");
+    Check(ArchipelagoTools.YamlFileName("Ryu: A/B") == "Ryu AB.yaml" && ArchipelagoTools.YamlFileName("??") == "player.yaml", "YAML file name made safe for Windows");
+
+    // ---- Archipelago: finding an install, and installing the world into it (temporary folders only)
+    var apHome = Path.Combine(root, "ap");
+    Directory.CreateDirectory(Path.Combine(root, "not-ap"));
+    Check(ArchipelagoTools.Find(new[] { null, "", Path.Combine(root, "missing"), Path.Combine(root, "not-ap"), apHome }) is null, "no Archipelago in folders without its files");
+    Directory.CreateDirectory(apHome);
+    File.WriteAllBytes(Path.Combine(apHome, "ArchipelagoLauncher.exe"), Array.Empty<byte>());
+    Check(ArchipelagoTools.Find(new[] { Path.Combine(root, "not-ap"), apHome + "\\" }) == apHome, "Archipelago found by its launcher, trailing separator dropped");
+    var apOther = Path.Combine(root, "ap-other");
+    Directory.CreateDirectory(Path.Combine(apOther, "custom_worlds"));
+    Check(ArchipelagoTools.IsArchipelagoFolder(apOther) && ArchipelagoTools.Find(ArchipelagoTools.Candidates(apOther)) == apOther, "a custom_worlds folder counts; the remembered folder comes first");
+    Check(!ArchipelagoTools.InstallWorld(game, apHome).Ok, "install without archipelago\\bof.apworld in the game folder says so");
+    void MakeWorld(string version)
+    {
+        Directory.CreateDirectory(Path.Combine(game, "archipelago"));
+        var world = ArchipelagoTools.WorldSource(game);
+        File.Delete(world);
+        using var archive = System.IO.Compression.ZipFile.Open(world, System.IO.Compression.ZipArchiveMode.Create);
+        using var writer = new StreamWriter(archive.CreateEntry("bof/archipelago.json").Open());
+        writer.Write("{\"game\": \"Breath of Fire\", \"world_version\": \"" + version + "\"}");
+    }
+    MakeWorld("0.1.0");
+    var installed = ArchipelagoTools.InstallWorld(game, apHome);
+    var target = Path.Combine(apHome, "custom_worlds", ArchipelagoTools.WorldFile);
+    Check(installed.Ok && File.ReadAllBytes(target).SequenceEqual(File.ReadAllBytes(ArchipelagoTools.WorldSource(game))) && installed.Message.Contains("Breath of Fire 0.1.0 is installed"),
+        "bof.apworld copied into custom_worlds (created)");
+    Check(ArchipelagoTools.InstallWorld(game, apHome).Message.Contains("already installed"), "the same world again changes nothing");
+    MakeWorld("0.2.0");
+    Directory.CreateDirectory(Path.Combine(apHome, "worlds", "bof"));
+    installed = ArchipelagoTools.InstallWorld(game, apHome);
+    Check(installed.Ok && ArchipelagoTools.WorldVersion(target) == "0.2.0" && installed.Message.Contains("replaced version 0.1.0") && installed.Message.Contains("Warning:"),
+        "an older world is replaced, and an unpacked worlds\\bof is warned about");
+
+    // ---- Archipelago: Test connection
+    Check(ArchipelagoTools.ServerUris("archipelago.gg", "38281").Select(u => u.ToString()).SequenceEqual(new[] { "wss://archipelago.gg:38281/", "ws://archipelago.gg:38281/" })
+        && ArchipelagoTools.ServerUris("ws://localhost:1234", "38281").Single().ToString() == "ws://localhost:1234/"
+        && ArchipelagoTools.ServerUris(" archipelago.gg:50000 ", "38281")[0].Port == 50000, "server addresses as the game tries them");
+    var closedListener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    closedListener.Start();
+    var closedPort = ((System.Net.IPEndPoint)closedListener.LocalEndpoint).Port;
+    closedListener.Stop();
+    var timer = Stopwatch.StartNew();
+    var unreachable = await ArchipelagoTools.TestConnectionAsync("127.0.0.1", closedPort.ToString(), "Ryu", "", ArchipelagoTools.ConnectTimeout, CancellationToken.None);
+    Console.WriteLine("closed port: " + timer.Elapsed.TotalSeconds.ToString("0.0") + " s: " + unreachable.Message);
+    Check(!unreachable.Ok && unreachable.Message.StartsWith("Could not reach a room at 127.0.0.1:" + closedPort) && timer.Elapsed < TimeSpan.FromSeconds(11),
+        "Test connection to a closed port: plain 'could not reach' within the timeout");
+    var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);   // accepts, never answers
+    silent.Start();
+    try
+    {
+        timer.Restart();
+        var mute = await ArchipelagoTools.TestConnectionAsync("ws://127.0.0.1:" + ((System.Net.IPEndPoint)silent.LocalEndpoint).Port, "", "Ryu", "", TimeSpan.FromSeconds(2), CancellationToken.None);
+        Console.WriteLine("silent server: " + timer.Elapsed.TotalSeconds.ToString("0.0") + " s: " + mute.Message);
+        Check(!mute.Ok && mute.Message.Contains("did not answer within 2 seconds") && timer.Elapsed < TimeSpan.FromSeconds(5),
+            "a server that never answers ends within the timeout with a plain message");
+    }
+    finally { silent.Stop(); }
+    Check(!(await ArchipelagoTools.TestConnectionAsync("https://archipelago.gg/room/abc", "38281", "Ryu", "", ArchipelagoTools.ConnectTimeout, CancellationToken.None)).Message.Contains("reach"),
+        "a pasted web link is explained, not tried");
+    Check(ArchipelagoTools.Refusal(new[] { "InvalidSlot" }, "Ryu", "x:1").Contains("no player named \"Ryu\"") && ArchipelagoTools.Refusal(new[] { "InvalidPassword" }, "Ryu", "x:1").Contains("password is wrong")
+        && ArchipelagoTools.Refusal(new[] { "InvalidGame" }, "Ryu", "x:1").Contains("not a Breath of Fire player"), "refusals in plain words");
+    // A real room (Archipelago's MultiServer): BOF_AP_SERVER=host:port, BOF_AP_SLOT, BOF_AP_PASSWORD.
+    if (Environment.GetEnvironmentVariable("BOF_AP_SERVER") is { Length: > 0 } apServer)
+    {
+        var apSlot = Environment.GetEnvironmentVariable("BOF_AP_SLOT") ?? "";
+        var apPassword = Environment.GetEnvironmentVariable("BOF_AP_PASSWORD") ?? "";
+        var good = await ArchipelagoTools.TestConnectionAsync(apServer, "38281", apSlot, apPassword, ArchipelagoTools.ConnectTimeout, CancellationToken.None);
+        Console.WriteLine("real room: " + good.Message);
+        Check(good.Ok && good.Message.Contains("(Breath of Fire)"), "Test connection to a real room connects");
+        var badSlot = await ArchipelagoTools.TestConnectionAsync(apServer, "38281", "NoSuchSlot", apPassword, ArchipelagoTools.ConnectTimeout, CancellationToken.None);
+        Console.WriteLine("real room, wrong slot: " + badSlot.Message);
+        Check(!badSlot.Ok && badSlot.Message.Contains("no player named"), "a real room refuses a wrong slot in plain words");
+        var badPassword = await ArchipelagoTools.TestConnectionAsync(apServer, "38281", apSlot, apPassword + "-wrong", ArchipelagoTools.ConnectTimeout, CancellationToken.None);
+        Console.WriteLine("real room, wrong password: " + badPassword.Message);
+        Check(!badPassword.Ok && badPassword.Message.Contains("password is wrong"), "a real room refuses a wrong password in plain words");
+    }
+    else skipped.Add("Test connection against a real room (set BOF_AP_SERVER=host:port, BOF_AP_SLOT, BOF_AP_PASSWORD)");
 
     // ---- keys: hotkeys, save-state slots and the keyboard pad, all by press-a-key rows
     snapshot = adapter.ReadSettings(profile);

@@ -309,17 +309,28 @@ public static class NativeConfig
     private static readonly (OptionDefinition Option, string Key)[] Ap =
     {
         (new("ap.enabled", "Archipelago", "Archipelago", OptionKind.Choice, OptionValue.From("off"),
-            "On connects the game to an Archipelago multiworld room when it starts. Chests, drawers, hidden spots and the Dragon-gear fishing spots then hold items for every player in the room, and the room sends you yours while you walk the field. The randomizer and achievements are off while it is on; each room keeps its own saves in saves/ap.",
+            "On connects the game to an Archipelago multiworld room when it starts. Chests, drawers, pots, hidden spots and the Master Rod fishing spot then hold items for every player in the room, and the room sends you yours while you walk the field. Key items and the Dragon gear stay where the game put them. The randomizer and achievements are off while it is on; each room keeps its own saves in saves/ap.",
             Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "Enabled"),
         (new("ap.host", "Archipelago", "Server", OptionKind.Text, OptionValue.From("archipelago.gg"),
             "The room's server address, as the room page shows it (for example archipelago.gg). Secure (wss) is tried first."), "Host"),
         (new("ap.port", "Archipelago", "Port", OptionKind.Text, OptionValue.From("38281"),
             "The room's port: the number after the colon in the room's address."), "Port"),
         (new("ap.slot", "Archipelago", "Slot name", OptionKind.Text, OptionValue.From(""),
-            "Your name in the room: the name in your player settings file."), "Slot"),
+            "Your name in the room, exactly as in your player YAML (capital letters count; at most 16 characters)."), "Slot"),
         (new("ap.password", "Archipelago", "Password", OptionKind.Text, OptionValue.From(""),
             "Only when the room has one. It is stored encrypted for your Windows account and never shown again; clear the row to remove it."), "PasswordProtected"),
+        (new("ap.deathlink", "Archipelago", "DeathLink", OptionKind.Choice, OptionValue.From("off"),
+            "On: when your party falls in battle, everyone in the room with DeathLink falls too, and when one of them falls, your party falls in battle: at once if you are fighting, else in your next battle (back to the last dragon shrine, as any defeat). Your player YAML gets the same choice, and the room's choice wins when the game connects. Also in the in-game settings menu.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "DeathLink"),
     };
+
+    /// <summary>The room password the game would send: PasswordProtected decrypted, else the plain Password key, else "".</summary>
+    public static string StoredApPassword(string gameFolder)
+    {
+        var (document, _) = new NativeFileStore(Path.Combine(gameFolder, ArchipelagoFile)).ReadIni();
+        if (document?.Get(ApSection, "PasswordProtected")?.Trim() is { Length: > 0 } sealedText) return Dpapi.Unprotect(sealedText);
+        return document?.Get(ApSection, "Password")?.Trim() ?? "";
+    }
 
     /// <summary>Port text as the game reads it: digits only, 1-65535, else the default.</summary>
     public static string PortText(string text) =>
