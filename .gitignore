@@ -58,3 +58,6 @@ dist/
 
 __pycache__/
 *.pyc
+
+# Local trailer/media work (never committed)
+.local/
