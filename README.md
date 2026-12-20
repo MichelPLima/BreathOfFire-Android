@@ -11,44 +11,90 @@ original never had. Settings live in the Breath of Fire Companion Launcher
 > this project, in the repository or in any release. The recompiled C is
 > generated locally from your own copy and is never committed.
 
-## Status
+## Features
 
-Playable start to finish is the goal; the opening hours are tested
-headlessly on every change. Options so far:
+Everything below is optional unless it says otherwise. With every switch off the game plays exactly as
+the original. Every setting is in the **Breath of Fire Companion** launcher and/or the in-game settings
+menu (Esc, or Select+L on a pad); you never have to edit a config file.
 
-- **Widescreen, 16:9 up to 32:9.** Towns, dungeons and the world map are
-  widened from the game's own map data, and objects past the old screen edge
-  are kept alive so nothing pops in. Battles keep their original 256-pixel
-  battle ground (the game has no art past its edges) with a soft blur of it
-  in the side areas; menus and screen transitions stay 4:3.
-- **Text speed:** Original, Fast (two letters a frame) or Instant.
-- **Smooth motion** (off by default): on screens faster than 60 Hz (75, 120,
-  144, 240 Hz, variable refresh) the picture between two game frames is drawn
-  again with the map and the characters part of the way along, at sub-pixel
-  steps, so walking glides. Nothing is blended; battles, menus and doors are
-  shown as they are. It costs one frame of input lag, which Run-ahead 1
-  cancels. Not while a shader is on.
-- **Hold to run:** hold B to walk at twice the speed (off by default).
-- **Battle options** (all off by default, so the game plays as the original):
-  random battles on/off (bosses and story battles still happen), encounter
-  rate from 1/4x to 16x, and EXP and gold multipliers up to 16x (the game
-  still caps one battle at 9999). In the in-game settings and the launcher.
-- **Shaders** (Settings > Shader, or the launcher): eight built-in presets
-  (CRT soft, LCD grid, HQ2x/HQ4x, xBRZ, sharp, warm composite) and, in the
-  ready-built release, RetroArch's CRT-Royale, crt-guest-advanced, crt-geom,
-  crt-easymode, ScaleFX and Blargg NTSC through librashader. All work in 4:3
-  and widescreen.
-- **Save anywhere and resume:** save states on Shift+F1 to Shift+F10 (F1 to F10
-  load them, F11 opens the menu), and the Companion's "Resume where you left off"
-  saves on quit and carries on at the next start (it uses slot 1).
-- **Updates:** the Breath of Fire Companion shows its version and checks this
-  repository's releases; an update installs beside the old copy and brings your
-  settings, saves, music and languages with it.
-- Languages, music packs and RetroAchievements: see
-  [docs/LANGUAGES.md](docs/LANGUAGES.md), [docs/MUSIC.md](docs/MUSIC.md) and
-  [docs/RETROACHIEVEMENTS.md](docs/RETROACHIEVEMENTS.md).
+### Picture and display
+- **Widescreen, 16:9 up to 32:9.** Towns, dungeons and the world map are widened from the game's own map
+  data (nothing is guessed or stretched), and objects past the old screen edge stay alive so nothing pops
+  in. Battles keep their original battle ground with a soft blur of it in the side areas; menus and story
+  scenes stay 4:3. Widescreen shape and pixel shape are selectable.
+- **Smooth motion** on 75/120/144/240 Hz and variable-refresh screens: in-between pictures with the map
+  and characters moved part of the way, at sub-pixel steps, so walking and scrolling glide. Nothing is
+  blended. Run-ahead cancels its one frame of lag.
+- **Shaders:** eight built-in presets (CRT soft, LCD grid, HQ2x/HQ4x, xBRZ, sharp, warm composite) and,
+  in the ready-built release, RetroArch's CRT-Royale, crt-guest-advanced, crt-geom, crt-easymode, ScaleFX
+  and Blargg NTSC through librashader. All work in 4:3 and widescreen.
+- **Colour-blind filters** (correct or simulate protan, deutan, tritan) with a live before/after split.
+- **Palette packs:** human-made recolours of characters and enemies, applied to the picture only
+  ([docs/PALETTE_PACKS.md](docs/PALETTE_PACKS.md)).
 
-Test tools for the widescreen work are in [tools/widescreen](tools/widescreen).
+### Play
+- **Text speed:** Original, Fast or Instant.
+- **Hold to run:** hold B to walk at twice the speed; followers keep in line, events keep their timing.
+- **Battle options:** random battles on/off (bosses and story battles still happen), encounter rate
+  1/4x to 16x, EXP and gold multipliers up to 16x.
+- **Save anywhere:** save states (Shift+F1-F10 save, F1-F10 load) and "Resume where you left off".
+- **Fast-forward with clean music:** turbo runs the game fast while the music keeps playing normally
+  instead of clicking.
+- **Mouse in menus:** hover and click in the game's own menus (the game moves its own cursor).
+
+### Menus and information
+- **Shop compare:** the ATK/DEF change for every member who can wear the highlighted item, and how many
+  you already own.
+- **Equip compare:** green/red stat changes for any gear.
+- **Status:** EXP to the next level. **Magic:** spell info. **Help:** accessory effect lines (e.g. ATK +10).
+- **Items:** full 64-slot bag from the start, SORT ITEMS NOW and optional auto-sort.
+- **Enemy HP bars** (or bars and numbers) in battle.
+- **Field Guide (M):** an automap of every room you've visited with opened and unopened chests, the whole
+  world map with its places, a bestiary that fills in as you fight, and your own "return later" notes.
+
+### Gameplay switches (design choices, all off by default)
+- **Shared EXP:** every member gets the full EXP of a battle, reserve included.
+- **Uncapped damage and stats:** damage up to 9,999 and ATK/DEF up to 999.
+- **Start rotates the party** (B+Start reverses), like the GBA release.
+- **Bug fixes** for known original-game bugs: Nina's EXP curve and the high-ATK damage wrap-around
+  ([docs/BUGFIXES.md](docs/BUGFIXES.md)).
+
+### Randomizer and multiworld
+- **Randomizer:** a seeded "safe shuffle" of chests, hidden spots, fishing catches and shop stock. Key
+  items never move, so every seed can be finished ([docs/RANDOMIZER.md](docs/RANDOMIZER.md)).
+- **Archipelago multiworld:** play Breath of Fire in an Archipelago game with other players
+  ([docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md)).
+
+### Music and sound
+- **Music packs:** MSU-1-style audio tracks in place of the sound chip's songs ([docs/MUSIC.md](docs/MUSIC.md)).
+- **Jukebox:** play any song from the game, in the Esc menu or the Companion ([docs/JUKEBOX.md](docs/JUKEBOX.md)).
+
+### Languages and accessibility
+- **Fan translations from your own patch:** Portuguese (Brazil), Spanish, French and Italian. The game
+  applies the patch in memory and never changes your ROM ([docs/LANGUAGES.md](docs/LANGUAGES.md)).
+- **Read dialogue aloud** (text-to-speech) with rate, voice and on-screen captions.
+
+### Tracking
+- **RetroAchievements** for the English game ([docs/RETROACHIEVEMENTS.md](docs/RETROACHIEVEMENTS.md)).
+- **Lifetime stats** per save and overall, and a **speedrun timer** (game time and real time, splits).
+
+### The Companion launcher
+- Every setting above, key and button rebinding, shaders, music and translation management, the jukebox,
+  and **built-in updates** that keep your folder, saves, settings, music and languages.
+
+## In development (not in a release yet)
+
+Inspired by the **Breath of Fire Definitive Edition** fan hack, reimplemented as optional switches on the
+original game. Its rewritten story and dialogue are not included; the original script stays.
+
+- **Definitive item, gear and enemy names** (done, in testing): full names such as Antidote, Moontear and
+  MultiVit instead of the original abbreviations, and gear named with a type icon (sword, bow, shield,
+  helmet...) plus a word. Item lists, the battle item list and the selected-item box show the full name
+  next to the count, drawn in the game's own font.
+- **Definitive gameplay:** equipment and enemy rebalance, the Breath of Fire 3/4 element weakness system,
+  spell and Wisdom scaling, dragon form changes, new two-hit and ultimate weapons, accessory changes,
+  travel shortcuts and warps, and more, each as its own switch.
+- **New Game+:** continue after the ending with Kaiser/Infinity Ryu.
 
 ## ROM identity
 
@@ -123,29 +169,51 @@ than mis-executing ten frames in.
 | `scripts/` | `package_release.sh` — player-facing zip |
 | `framework_pins.txt` | Exact framework commits this project was scaffolded against |
 
-## Porting from here
-
-The scaffold stops where the game-specific work starts. In rough order:
-
-1. **Make it boot.** `src/game_rtl.c` holds the frame driver. It starts on
-   the framework's beam-aligned driver (`snesrecomp/runner/src/beam_frame_driver.h`):
-   one frame per PPU field, interrupts taken where the beam latches them,
-   the field rasterized from the raster journal. A title whose main loop it
-   does not fit replaces those calls with its own driver.
-2. **Name things.** Add entries to `recomp/symbols.toml` as you identify
-   routines, then re-run `tools/regen.sh`. Set `emit = true` to promote one
-   into ahead-of-time analysis; leave it false to keep it interpreted.
-   Regen synchronizes the marked blocks in each bank cfg, creating missing
-   configs. Only proven variants become AOT code. See `recomp/README.md`.
-3. **Resolve dispatch misses.** After every run, deal with unresolved
-   indirect targets before anything else — they are the reason a port
-   diverges, and they are cheap to fix early.
-4. **Never synthesise a result** to get past uncovered code, and never edit
-   `src/gen/` by hand. Fix the config or the framework and regenerate.
-
 ## Multiplayer
 
 Single player.
+
+## Credits
+
+This project stands on other people's work. Thank you to all of them.
+
+**Framework and tools**
+- [snesrecomp](https://github.com/RetroPortingToolKit/snesrecomp) by mstan and contributors, the static
+  recompilation framework this port is built on (this project uses [a fork](https://github.com/rages4calm/snesrecomp)).
+- [SDL](https://github.com/libsdl-org/SDL) (window, input, audio) and [curl](https://curl.se/) (Archipelago connection).
+- The **Breath of Fire Companion** launcher is built on [companion-launcher](https://github.com/rages4calm/companion-launcher).
+
+**Fan work used or reimplemented**
+- [Breath of Fire Definitive Edition](https://www.romhacking.net/hacks/7597/), the fan hack (built on the
+  *War of the Goddess* hack) whose item, gear and enemy names, gear icons and gameplay ideas the
+  Definitive switches reimplement. Its rewritten script is not used.
+- Translations, applied from the player's own patch: **Hexagon Traduções** (Portuguese, Brazil),
+  **Vegetal Translations** (Spanish), **Terminus Traduction** (French) and **Clomax** (Italian).
+
+**Shaders**
+- [librashader](https://github.com/SnowflakePowered/librashader) and libretro's
+  [slang-shaders](https://github.com/libretro/slang-shaders): CRT-Royale (TroggleMonkey), crt-guest-advanced
+  (guest(r)), crt-geom (cgwg), crt-easymode (EasyMode), ScaleFX (Sp00kyFox) and the NTSC filter (blargg).
+- The ideas behind the built-in presets: hqx (Maxim Stepin) and xBRZ (Zenju).
+
+**Services**
+- [RetroAchievements](https://retroachievements.org/) and the achievement set's authors.
+- [Archipelago](https://archipelago.gg/), the multiworld randomizer; its EarthBound client showed how a SNES
+  game should behave in a multiworld.
+
+**Other ports studied for ideas** (no code copied)
+- [Ship of Harkinian](https://github.com/HarbourMasters/Shipwright): speedrun splits and gameplay stats.
+- [Zelda64Recomp](https://github.com/Zelda64Recomp/Zelda64Recomp): what players expect from a recomp.
+- [zelda3](https://github.com/snesrev/zelda3): checking a port against the game's own timing.
+- [beyond-oasis-recomp](https://github.com/OriginalSwayze/beyond-oasis-recomp): the jukebox.
+- [ogre-battle-native](https://github.com/rue9x/ogre-battle-native): music mode and mouse in menus.
+- [Lufia2SNESRecomp](https://github.com/Cellenseres/Lufia2SNESRecomp): drawing panels over the game.
+- [LiveSplit](https://github.com/LiveSplit/LiveSplit): the splits format.
+- [Final Fantasy Mystic Quest recomp](https://github.com/rages4calm/FinalFantasyMysticQuestSNESRecomp): the
+  playtest diagnostics and widescreen lessons.
+- Capcom's Game Boy Advance release: running and rotating the party.
+
+Breath of Fire is © Capcom. This project is not affiliated with or endorsed by Capcom.
 
 ## License
 
