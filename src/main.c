@@ -38,6 +38,7 @@
 #include "bof_gamedata.h"
 #include "bof_defx.h"
 #include "bof_definitive.h"
+#include "bof_debalance.h"
 #include "bof_widescreen.h"
 #include "bof_stats.h"
 #include "bof_timer.h"
@@ -116,6 +117,7 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
 static void BofBeforeRunFrame(void)
 {
     BofGameDataBeforeFrame();
+    BofDeBalanceBeforeFrame();   /* the members' stats after the Definitive balance changes (src/bof_debalance.c) */
 }
 
 static void BofOnShutdown(void)

@@ -140,7 +140,7 @@ unsigned BofDeBalanceAtkMul(void)
 }
 
 static int s_twohit;   /* the two-hit weapons' turn: 1 after the extra action was queued (the hack's $7E:54D6) */
-static int s_recalc;   /* the members' stats are recalculated at the next field frame */
+static int s_recalc;   /* the members' stats are recalculated before the next frame out of battle */
 static int s_no_recalc;   /* test only (BOF_DE_RECALC=0): leave the stats to the game, to compare with its own recalc */
 static int s_was_on = -1;
 
@@ -160,7 +160,7 @@ void BofDeBalanceApply(void)
 /* The game recalculates a member's ATK, DEF, ACT, INT, FATE and weight only when something changes them (equipping,
  * the end of a battle, an inn, a status cure): $80:DDB8. When the switch flips, or a save or save state is loaded
  * with it on, the members still carry the numbers of the other rules. This is $80:DDB8 in C, run for all eight
- * member blocks (as the end of a battle does, $90:F967) at the next field frame. It reads the live operands
+ * member blocks (as the end of a battle does, $90:F967) at the next frame out of battle. It reads the live operands
  * (the caps and the Wisdom ring's INT that this switch and the uncap switch set) and the cartridge image (the
  * gear records), so it gives what the game's own routine would. Nothing else is written. */
 static uint16 op_or(uint32 pc, uint16 stock) { uint16 v; return snes_mod_operand_get(pc, &v) ? v : stock; }
@@ -476,14 +476,19 @@ uint32 BofDeTwoHit(CpuState *cpu, uint32 pc24)
 /* $87:A77A, every field frame: the two-hit turn starts over. */
 uint32 BofDeTwoHitReset(CpuState *cpu, uint32 pc24)
 {
-    (void)pc24;
+    (void)cpu; (void)pc24;
     s_twohit = 0;
-    if (s_recalc && cpu->ram[0x0C89] == 0 && BofStatsInGame() && !s_no_recalc) {   /* a quiet point: the field, a game loaded */
-        s_recalc = 0;
-        if (s_log) fprintf(stderr, "[de-balance] stat recalc at frame %d (switch %s)\n", snes_frame_counter, on() ? "on" : "off");
-        recalc_all(cpu->ram);
-    }
     return 0;
+}
+
+/* src/main.c, at a frame boundary before the frame runs: the pending stat recalc, once a game is loaded and no
+ * battle is on (battle buffs live in the same bytes; the end of the battle recalculates everyone anyway). */
+void BofDeBalanceBeforeFrame(void)
+{
+    if (!s_recalc || s_no_recalc || !BofStatsInGame() || g_ram[0x0C89] || (g_ram[0x0088] & 0x80)) return;
+    s_recalc = 0;
+    if (s_log) fprintf(stderr, "[de-balance] stat recalc at frame %d (switch %s)\n", snes_frame_counter, on() ? "on" : "off");
+    recalc_all(g_ram);
 }
 
 /* An AP cost read (LDA $8B:9009,X or $8B:9015,X): halved, rounding up, when the member at `blk` wears the Spirit
