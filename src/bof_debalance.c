@@ -252,10 +252,13 @@ static void recalc_all(uint8 *r)
 }
 
 /* A save loaded from the title, or a save state / rewind, while the switch is on: its stats may be the original's. */
+/* A game loaded with the switch on gets the Definitive numbers. One loaded with it off is recalculated too: a save
+ * made with the switch on still holds the Definitive caps and rings, and on a vanilla save the game's own routine
+ * changes nothing (its stats are what that routine left there). The two-hit turn never carries across a load. */
 static void on_event(const BofEvent *ev)
 {
-    if ((ev->kind == kBofEv_SlotLoaded || ev->kind == kBofEv_TimelineJump || ev->kind == kBofEv_GameStarted) && on())
-        s_recalc = 1;
+    if (ev->kind == kBofEv_SlotLoaded || ev->kind == kBofEv_TimelineJump) { s_recalc = 1; s_twohit = 0; }
+    else if (ev->kind == kBofEv_GameStarted && on()) s_recalc = 1;
 }
 
 /* ---- elements -------------------------------------------------------------------------------------------- */
@@ -462,7 +465,8 @@ uint32 BofDeTwoHit(CpuState *cpu, uint32 pc24)
     uint8 *r = cpu->ram;
     const uint16 d = cpu->D;
     r[(uint16)(d + 2)] = 0; r[(uint16)(d + 3)] = 0;
-    if (!(r[(uint16)(d + 0x48)] & 0x08)) {
+    if (d >= 0x1500) s_twohit = 0;   /* an enemy: its +$68 is no weapon, and it ends a two-hit turn like any other */
+    else if (!(r[(uint16)(d + 0x48)] & 0x08)) {
         const uint8 w = r[(uint16)(d + 0x68)];
         if (w == 0x08 || w == 0x0B || w == 0x03 || w == 0x51 || w == 0x0A) {
             if (!s_twohit) { r[0x0F21]++; s_twohit = 1; }
@@ -585,7 +589,8 @@ uint32 BofDeApSpend(CpuState *cpu, uint32 pc24)
     uint8 *r = cpu->ram;
     const uint16 d = cpu->D, ap = cpu->A, cost = rd16(r, 0);
     if (ap > cost) { cpu->A = (uint16)(ap - cost); return at(pc24, 0xD79F); }
-    if (r[(uint16)(d + 0x0E)] != 0) cpu->A = 0;
+    if (d >= 0x1580 || r[(uint16)(d + 0x0E)] != 0) cpu->A = 0;   /* an enemy, or not Ryu: the hack's routine would
+                                                                    * also turn enemy 0 (the Frog) "back into Ryu" */
     else {
         r[(uint16)(d + 0x03)] = 0; r[(uint16)(d + 0x79)] = 0; r[(uint16)(d + 0x78)] = 0x0A;
         cpu->A = 1;
