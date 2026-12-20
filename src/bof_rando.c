@@ -21,6 +21,7 @@
  */
 #include "bof_rando.h"
 #include "bof_rando_gen.h"
+#include "bof_ap.h"
 #include "bof_lang.h"
 
 #include "common_cpu_infra.h"
@@ -339,7 +340,14 @@ static uint16_t s_hidden_word[0x100];
 uint32 BofRandoChestItem(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    const uint16_t w = s_chest_word[cpu->X & 0xFFF];
+    uint16_t w = 0;
+    if (BofApChestWord(cpu->X & 0xFFF, &w)) {          /* an Archipelago location: the server gives the item */
+        g_ram[0] = (uint8)w;
+        g_ram[1] = (uint8)(w >> 8);
+        cpu->A = (uint16)((cpu->A & 0xFF00) | (w >> 8));
+        return 0;
+    }
+    w = s_chest_word[cpu->X & 0xFFF];
     if (!s_active || !w) return 0;
     g_ram[0] = (uint8)w;
     g_ram[1] = (uint8)(w >> 8);
@@ -351,7 +359,9 @@ uint32 BofRandoChestItem(CpuState *cpu, uint32 pc24)
 uint32 BofRandoHiddenItem(CpuState *cpu, uint32 pc24)
 {
     (void)cpu; (void)pc24;
-    const uint16_t w = s_hidden_word[g_ram[4]];
+    uint16_t w = 0;
+    if (BofApHiddenWord(g_ram[4], &w)) { g_ram[0] = (uint8)w; g_ram[1] = (uint8)(w >> 8); return 0; }
+    w = s_hidden_word[g_ram[4]];
     if (!s_active || !w) return 0;
     g_ram[0] = (uint8)w;
     g_ram[1] = (uint8)(w >> 8);
@@ -386,6 +396,7 @@ void BofRandoApply(void)
     applied = 1;
     read_config(&s_cfg);
     if (!s_cfg.enabled) return;
+    if (BofApEnabled()) { fprintf(stderr, "[rando] Archipelago is on: it places the items; the randomizer's placement is off\n"); s_cfg.enabled = 0; return; }
     if (!g_snes || !g_snes->cart || !g_snes->cart->rom) { fprintf(stderr, "[rando] no ROM image yet; randomizer off\n"); return; }
     if (s_cfg.new_seed || !s_cfg.seed[0]) {
         random_seed(s_cfg.seed, sizeof s_cfg.seed);

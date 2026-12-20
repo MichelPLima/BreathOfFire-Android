@@ -153,6 +153,20 @@ target_compile_definitions(BreathOfFireSNESRecomp PRIVATE
 )
 snesrecomp_target_sdl(BreathOfFireSNESRecomp)
 
+# Archipelago client (src/bof_ap.c, src/bof_ap_net.c): libcurl + yyjson, fetched pinned (cmake/archipelago.cmake).
+option(BOF_ARCHIPELAGO "Build the Archipelago multiworld client" ON)
+if(BOF_ARCHIPELAGO)
+    include(cmake/archipelago.cmake)
+    target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c)
+    target_link_libraries(BreathOfFireSNESRecomp PRIVATE CURL::libcurl_static bof_yyjson)
+    target_compile_definitions(BreathOfFireSNESRecomp PRIVATE BOF_ARCHIPELAGO=1)
+    if(WIN32)
+        target_link_libraries(BreathOfFireSNESRecomp PRIVATE crypt32)   # DPAPI for the stored password
+    endif()
+else()
+    target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c)   # stubs: AP rows say "not in this build"
+endif()
+
 # The desktop host: launcher flow, ROM resolution, config.ini + [KeyMap],
 # window + SDL/OpenGL presenters, audio, gamepads, the save-state browser and
 # rewind filmstrip, the pacing clock, crash handlers and the post-mortem
