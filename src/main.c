@@ -47,6 +47,8 @@
 #include "bof_hud.h"
 #include "bof_statspanel.h"
 #include "bof_fieldguide.h"
+#include "bof_preview.h"
+#include "bof_palpack.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -89,6 +91,8 @@ static void BofOnMachineReady(void)
     BofMenuInfoOnMachineReady();
     BofHudOnMachineReady();         /* after the modules whose HUD elements it registers */
     BofFieldGuideOnMachineReady();   /* after the stats: it listens to their events */
+    BofPreviewOnMachineReady();
+    BofPalPackOnMachineReady();
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
@@ -99,6 +103,7 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
     BofTimerAfterFrame();
     BofFfAudioAfterFrame();
     BofFieldGuideAfterFrame();
+    BofPalPackAfterFrame();
 }
 
 static void BofOnShutdown(void)

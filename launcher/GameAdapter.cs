@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Companion.Launcher.Core;
@@ -66,7 +66,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
     {
         foreach (var file in new[] { NativeConfig.ConfigFile, "keybinds.ini", "rom.cfg", TokenFile }.Concat(NativeConfig.WordFiles).Distinct())
             context.CarryFile(file);
-        foreach (var folder in new[] { "saves", MusicFolder, LanguagesFolder })
+        foreach (var folder in new[] { "saves", MusicFolder, LanguagesFolder, NativeConfig.PacksFolder })
         {
             var root = Path.Combine(context.PreviousInstall, folder);
             if (!Directory.Exists(root)) continue;
@@ -90,6 +90,7 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
                 "The full path to your own Breath of Fire (USA) ROM. It is checked, never copied or changed. Translations are added on the Language page, not by patching this file."),
         };
         options.AddRange(NativeConfig.Options);
+        options.Add(NativeConfig.PalettePack(folder));
         // Colours from the title logo: ember-black ground, fire orange, the lettering's purple. The logo itself is cut from
         // the player's own ROM the first time it is usable (see KeyArt); nothing of the game's art ships with the launcher.
         var theme = new LauncherTheme("#130D10", "#21161B", "#F08C2C", "#F6EEE6", "#B8A6A0")
