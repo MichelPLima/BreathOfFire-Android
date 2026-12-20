@@ -42,6 +42,7 @@
 #include "bof_mouse.h"
 #include "bof_ffaudio.h"
 #include "bof_jukebox.h"
+#include "bof_motion.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -79,6 +80,7 @@ static void BofOnMachineReady(void)
     BofMouseOnMachineReady();
     BofFfAudioOnMachineReady();
     BofJukeboxOnMachineReady();
+    BofMotionOnMachineReady();
 }
 
 /* Real frames only (run-ahead's speculative frames run inside RtlRunFrame): stats observer, then the timer. */
@@ -96,6 +98,7 @@ static void BofOnShutdown(void)
     BofTimerOnShutdown();
     BofTtsOnShutdown();
     BofFfAudioOnShutdown();
+    BofMotionOnShutdown();
 }
 
 /* The stock ROM as read: languages keep a copy to patch, the jukebox one to play from (src/bof_jukebox.c). */
@@ -140,6 +143,14 @@ static const SnesDesktopHostGame kGameHost = {
     .color_filter_supported = 1,
     /* The Esc menu's Jukebox page plays songs on a private sound chip while the game stays frozen. */
     .settings_menu_audio = BofJukeboxMenuAudio,
+    /* Smooth motion (src/bof_motion.c): pictures between frames on screens faster than 60 Hz. */
+    .presentation_hz     = BofMotionPresentationHz,
+    .presentation_vsync  = BofMotionPresentationVsync,
+    .motion_record       = BofMotionRecord,
+    .motion_game_bytes   = BOF_MOTION_GAME_BYTES,
+    .motion_capture      = BofMotionCapture,
+    .present_scale       = BofMotionPresentScale,
+    .draw_frame_scaled   = BofMotionDrawFrameScaled,
 };
 
 #ifndef __ANDROID__

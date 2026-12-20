@@ -40,11 +40,13 @@ try
     Check(snapshot.Values["stats.enabled"].GetString() == "on" && snapshot.Values["speedrun.timer"].GetString() == "off" && snapshot.Values["access.tts"].GetString() == "off"
         && snapshot.Values["access.tts_rate"].GetString() == "normal" && snapshot.Values["access.tts_voice"].GetString() == "default", "stats on, timer and speech off by default");
     Check(snapshot.Values["input.mouse"].GetString() == "off" && snapshot.Values["input.mouse_pointer"].GetString() == "auto", "mouse off, pointer auto-hide by default");
+    Check(snapshot.Values["video.smooth_motion"].GetString() == "off", "smooth motion off by default");
     values["video.scale"] = OptionValue.From(4);
     values[NativeConfig.LanguageId] = OptionValue.From("fr");
     values["access.tts"] = OptionValue.From("on");
     values["input.mouse"] = OptionValue.From("on");
     values["input.mouse_pointer"] = OptionValue.From("shown");
+    values["video.smooth_motion"] = OptionValue.From("on");
     values["speedrun.timer"] = OptionValue.From("both");
     values[NativeConfig.OriginalMusicId] = OptionValue.From(true);
     if (!haveRom) values[GameAdapter.RomId] = OptionValue.From(Path.Combine(root, "missing.sfc"));
@@ -55,8 +57,10 @@ try
     Check(File.ReadAllText(Path.Combine(game, "music.txt")).Trim() == "original", "music.txt written");
     Check(File.ReadAllText(Path.Combine(game, "tts.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "timer.txt")).Trim() == "both", "tts.txt and timer.txt written");
     Check(File.ReadAllText(Path.Combine(game, "mouse.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "mouse_pointer.txt")).Trim() == "shown", "mouse.txt and mouse_pointer.txt written");
+    Check(File.ReadAllText(Path.Combine(game, "smooth_motion.txt")).Trim() == "on", "smooth_motion.txt written");
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
+    Check(snapshot.Values["video.smooth_motion"].GetString() == "on", "smooth motion read back");
 
     // ---- colour filter, fast-forward speed (config.ini) and fast-forward music (ff_music.txt)
     Check(snapshot.Values["video.color_filter"].GetString() == "none" && snapshot.Values["video.color_filter_strength"].GetInt32() == 70
