@@ -130,8 +130,11 @@ uint32 BofMotionBuildEnd(CpuState *cpu, uint32 pc24)
     return 0;
 }
 
+static int s_keep;   /* widescreen wants the builds too (BofMotionKeepBuilds) */
+
 static void ArmHooks(int on)
 {
+    on = on || s_keep;
     static int armed = -1;
     if (armed == on) return;
     armed = on;
@@ -157,9 +160,8 @@ static int Active(void) { return s_env >= 0 ? s_env : s_on; }
 int BofMotionRecord(void) { return Active(); }
 
 /* The build whose object pieces are exactly what the record's OAM shows. */
-static const Build *MatchBuild(const SnesMotionRecord *r)
+static const Build *MatchOam(const uint16_t *oam)
 {
-    const uint16_t *oam = r->oam[0];
     if (!oam) return NULL;
     for (int back = 0; back < kBuilds; back++) {
         const Build *b = &s_builds[((s_build - back) % kBuilds + kBuilds) % kBuilds];
@@ -176,6 +178,32 @@ static const Build *MatchBuild(const SnesMotionRecord *r)
         if (ok) return b;
     }
     return NULL;
+}
+
+static const Build *MatchBuild(const SnesMotionRecord *r) { return MatchOam(r->oam[0]); }
+
+void BofMotionKeepBuilds(int on)
+{
+    if (s_keep == (on != 0)) return;
+    s_keep = on != 0;
+    ArmHooks(Active());
+}
+
+int BofMotionSlotAnchors(const uint16_t *oam, int16_t ax[128], uint8_t owned[128])
+{
+    memset(owned, 0, 128);
+    const Build *b = MatchOam(oam);
+    if (!b) return 0;
+    for (unsigned i = 0; i < b->n; i++) {
+        const unsigned y1 = i + 1 < b->n ? b->e[i + 1].y0 : b->end_y;
+        for (unsigned y = b->e[i].y0; y < y1; y += 4) {
+            const unsigned s = (y - kStaging) / 4;
+            if (s >= kSlots) break;
+            owned[s] = 1;
+            ax[s] = b->e[i].ax;
+        }
+    }
+    return 1;
 }
 
 static void TestField(const SnesMotionRecord *r);
