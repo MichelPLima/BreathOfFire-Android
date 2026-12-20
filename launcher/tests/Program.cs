@@ -200,6 +200,18 @@ try
     Check(snapshot.Values["items.full_bag"].GetString() == "on" && snapshot.Values["fix.nina_exp"].GetString() == "smooth"
         && snapshot.Values["items.auto_sort"].GetString() == "on" && snapshot.Values["menu.equip"].GetString() == "off", "inventory, sort, equip and fix rows read back");
 
+    // ---- gameplay switches (src/bof_defx.c): one word file each, original by default
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["play.shared_exp"].GetString() == "off" && snapshot.Values["play.uncap"].GetString() == "off" && snapshot.Values["play.party_rotate"].GetString() == "off", "gameplay switches default to the original");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["play.shared_exp"] = OptionValue.From("on");
+    values["play.uncap"] = OptionValue.From("on");
+    values["play.party_rotate"] = OptionValue.From("on");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    Check(File.ReadAllText(Path.Combine(game, "shared_exp.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "uncap.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "party_rotate.txt")).Trim() == "on", "the gameplay words the game reads are written");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["play.shared_exp"].GetString() == "on" && snapshot.Values["play.uncap"].GetString() == "on" && snapshot.Values["play.party_rotate"].GetString() == "on", "gameplay switches read back");
+
     // ---- RetroAchievements: blocked by a translation only
     Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("fr") })!.Contains("Français"), "translation blocks achievements, by name");
     Check(adapter.BlockedReason(profile, new Dictionary<string, JsonElement> { [NativeConfig.LanguageId] = OptionValue.From("en") }) is null, "English keeps achievements");

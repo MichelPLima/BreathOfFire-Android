@@ -60,6 +60,56 @@ word; the total of every item is checked before the new bag is written, and only
 uses are touched. AUTO-SORT does the same whenever the field menu or a shop opens. Off by default; the save
 format is unchanged.
 
+## Gameplay switches (design choices, not repairs)
+
+These change how the game plays. The code is in `src/bof_defx.c`. Like everything on this page they start
+off, and with them off the game's memory stays byte for byte what the original makes it.
+
+### Shared EXP (`shared_exp.txt`, "SHARED EXP")
+
+**What the original does.** After a battle (`$83:D0C6`) the EXP total is split evenly between every living
+member of the party, the reserve included, rounded up (`$94:E902`); members marked as away (`$48` bit `$40`)
+stop the count, and members who are out (`$00` = 0) or whose status bars EXP (`$49` bit 7) get nothing. So nobody in the
+reserve falls behind in the original either: everyone gets 1/8 of the total in an eight-member party.
+
+**On.** Every member gets the whole total instead of a share, and the split no longer stops at a member marked
+as away. Several levels at once are handled by the game's own victory sequence, which levels each member as
+long as their EXP allows (`$83:9957`); level 99 and 9,999,999 EXP stay the caps. Members who are out still get
+nothing.
+
+### Uncapped damage and ATK/DEF (`uncap.txt`, "UNCAP DAMAGE AND ATK/DEF")
+
+**What the original does.** A hit can do at most 999 damage (`$84:DE66`, and two other damage paths at
+`$84:D33F` and `$84:D985`). ATK and DEF are capped at 511 by the stat calculation (`$80:DE74`, `DE98`, `DF19`,
+`E024`) and the equipment screen (`$87:F593`, `F5B7`). HP and AP stop at 999.
+
+**On.** Damage can reach 9,999 and ATK and DEF 999. Because ATK × 100 no longer fits the original 16-bit
+step (see the overflow fix above), the ATK/DEF ratio (`$84:DCBA`) is worked out in full and then held to the
+routine's own 16-bit result, so high ATK keeps counting. The battle message already draws four digits
+(`$80:D6F6`); a 4-digit number is moved one tile right so it keeps its space after "Down". HP and AP stay at
+999. STR, INT, ACT, FATE and the other base stats are single bytes in the save, so they cannot go past 255
+without changing the save format; they are left alone.
+
+### Start rotates the party (`party_rotate.txt`, "START ROTATES THE PARTY")
+
+On the field, Start moves the leader to the back of the front row and the next member steps up; B + Start
+turns the other way. The field sprite and its colours follow the new leader, and so does everything the game
+reads from the first party slot, as when the order is changed in the menu. It is the same exchange the game's own party swap makes (`$80:E3CC`: the
+character's data moves, each slot keeps its place on the map) and it only works when you could walk: not in a
+menu, a message, a battle or a cutscene.
+
+L and R are not used: in the original they open pages of the field menu (the button layout at `$7E:500C`).
+Start does nothing on the field in the original, with one exception that keeps priority: on the world map,
+once a particular key item is held (`$87:A1BF`), Start has its own use there.
+
+### Looked into, nothing to switch
+
+| Request | What the code does |
+|---|---|
+| Two-hit weapons should always hit twice | No weapon in this version is marked to hit twice. A party attack strikes once (`$83:A874`); the only multi-hit weapons are the boomerangs (`$5D`-`$5F` in the weapon list), which fly through every enemy in turn (`$83:A7EE`-`A836`) and stop when the targets run out. Nothing skips a second hit. |
+| The Spirit Ring's AP effect should work in the second slot | No accessory touches AP. Every accessory test reads both slots (`$44` and `$46`), every AP cost path (`$87:CBB5` on the field, `$84:D784` in battle) was checked, and the only gear that gives AP is the LoyalRP and EvilCN weapons (+3 per hit, `$84:DE14`). There is no accessory named Spirit Ring in this version's list. |
+| The Wisdom Ring should give its full +30 | See below: it adds 8 INT, in the USA and the Japanese ROM alike. Nothing truncates a 30. |
+
 ## Checked, not changed
 
 | Report | What the code does |

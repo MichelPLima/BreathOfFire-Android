@@ -1,0 +1,312 @@
+/* Gameplay switches. All default to the original game; docs/BUGFIXES.md describes each one for players.
+ *
+ * Shared EXP: the battle reward ($83:D0C6) counts the living members up to the first block marked away ($48 bit
+ * $40) - the reserve included - divides the EXP total $0FB0 by that count ($94:E902, rounded up) and adds the
+ * share to each of them. Each member who crosses a threshold has its slot index added to the level-up list at $30,X
+ * (battle direct page, $80 ends it); the victory sequence then levels each one as many times as its EXP allows
+ * ($83:9957-99A3, re-testing after every level) and stops at Lv 99. On: the count is forced to 1, so everyone gets
+ * the whole total, and the award loop walks every block in the roster ($7E:5038, $FF ends it) instead of stopping
+ * at the first block marked away; the slot to block table ($81:903F) covers all eight slots. Members who are out
+ * ($00 = 0) or whose status bars EXP ($49 bit 7) still get nothing, as before.
+ *
+ * Uncapped damage and ATK/DEF: physical hits on enemies cap at 999 ($84:DE66), and so do the two other damage
+ * paths that end in a cap ($84:D33F, $84:D985); the damage digits are drawn by $80:D6F6, which already prints a
+ * thousands digit (4 BCD digits from $94:E85A). ATK and DEF are capped at 511 by the stat recalc ($80:DE74, DE98,
+ * DF19, E024) and the equipment preview ($87:F593, F5B7). On: damage caps at 9,999 and ATK/DEF at 999. ATK x 100
+ * no longer fits 16 bits, so the ATK / DEF ratio ($84:DCA2-DCC0) is computed in 32 bits here and clamped to
+ * 65,535, the routine's own result width. A 4-digit number fills the blank tile before it, so it is drawn one tile
+ * further right ($90:FD02/FD15). HP and AP were already capped at 999; STR, INT, ACT, FATE and the other base
+ * stats are single bytes in the save (at most 255) and stay as they are.
+ *
+ * Party rotate: on the field, Start (unused there, see BofDefxRotate) rotates the front row with the same exchange
+ * as the game's member swap $80:E3CC, repeated here (see swap_members).
+ *
+ * Diagnostics only (BOF_DEFX_PROBE): logs every physical hit ($84:DC32) and its final damage ($84:DE71).
+ *
+ * mod_hooks and mod_operands in recomp/bank00.cfg, bank03.cfg, bank04.cfg, bank07.cfg and bank10.cfg. */
+#include "bof_defx.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "host_paths.h"
+#include "mod_operand.h"
+#include "snes_settings_menu.h"
+#include "snes/snes.h"
+
+extern int snes_frame_counter;
+
+typedef struct Option {
+    const char *file, *env, *label, *help;
+    int value;
+} Option;
+
+static const char *const kOffOn[] = { "off", "on" };
+static const char *const kOffOnText[] = { "OFF", "ON" };
+
+enum { kSharedExp, kUncap, kRotate, kOptions };
+static Option s_opt[kOptions] = {
+    { "shared_exp.txt", "BOF_SHARED_EXP", "SHARED EXP",
+      "On: every member, the reserve too, gets the whole battle EXP instead of a share. Saves stay compatible.", 0 },
+    { "uncap.txt", "BOF_UNCAP", "UNCAP DAMAGE AND ATK/DEF",
+      "On: damage can reach 9,999 (was 999) and ATK and DEF 999 (was 511). Saves stay compatible.", 0 },
+    { "party_rotate.txt", "BOF_PARTY_ROTATE", "START ROTATES THE PARTY",
+      "On: on the field, Start moves the leader to the back of the front row (B + Start: the other way).", 0 },
+};
+
+/* ---- Shared EXP ----------------------------------------------------------------------------------------- */
+
+/* $83:D0EB LDY $0FB0: the living front-row count in $09 is the divisor. */
+uint32 BofDefxExpCount(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_opt[kSharedExp].value == 1) cpu->ram[(uint16)(cpu->D + 0x09)] = 1;
+    return 0;
+}
+
+/* $83:D105 LDX #$1000: the award loop's count in $08 becomes the whole roster. */
+uint32 BofDefxExpLoop(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_opt[kSharedExp].value != 1) return 0;
+    int n = 0;
+    while (n < 8 && cpu->ram[0x5038 + n] != 0xFF) n++;
+    if (n > 0) cpu->ram[(uint16)(cpu->D + 0x08)] = (uint8)n;
+    return 0;
+}
+
+/* $83:D113 LDA $48,X; BIT #$40; BNE: a reserve block ends the loop. On: straight on to $83:D11A. */
+uint32 BofDefxExpReserve(CpuState *cpu, uint32 pc24)
+{
+    (void)cpu;
+    if (s_opt[kSharedExp].value != 1) return 0;
+    return (pc24 & 0xFF0000u) | 0xD11Au;
+}
+
+/* ---- Uncapped damage and ATK/DEF ------------------------------------------------------------------------ */
+
+typedef struct Operand { uint32 pc; uint16 value; } Operand;
+static const Operand kUncapOperands[] = {
+    { 0x84DE66u, 10000 }, { 0x84DE6Bu, 9999 },   /* physical hit on an enemy */
+    { 0x84D33Fu, 9999 }, { 0x84D344u, 9999 },
+    { 0x84D985u, 9999 }, { 0x84D98Au, 9999 },
+    { 0x80DE74u, 1000 }, { 0x80DE79u, 999 },     /* stat recalc: ATK */
+    { 0x80DE98u, 1000 }, { 0x80DE9Du, 999 },
+    { 0x80DF19u, 1000 }, { 0x80DF1Eu, 999 },     /* DEF */
+    { 0x80E024u, 1000 }, { 0x80E029u, 999 },
+    { 0x87F593u, 1000 }, { 0x87F598u, 999 },     /* equipment preview */
+};
+
+static void apply_uncap(void)
+{
+    for (size_t i = 0; i < sizeof kUncapOperands / sizeof kUncapOperands[0]; i++) {
+        const Operand *o = &kUncapOperands[i];
+        if (s_opt[kUncap].value != 1) snes_mod_operand_clear(o->pc);
+        else if (!snes_mod_operand_set(o->pc, o->value)) fprintf(stderr, "[defx] no mod_operand at $%06X\n", (unsigned)o->pc);
+    }
+}
+
+/* $84:DCBA LDA $5F,Y; STA $0006; JSR $DE78 (16-bit A): ATK x 100 / DEF with only the low 16 bits of the product.
+ * On: the quotient of the full product, clamped to 16 bits, with the divide's other results ($0002 = 0, $0004
+ * shifted out, remainder in A), then on at $84:DCC3. */
+uint32 BofDefxAtkRatio(CpuState *cpu, uint32 pc24)
+{
+    if (s_opt[kUncap].value != 1) return 0;
+    uint8 *r = cpu->ram;
+    const uint16 d = cpu->D, y = cpu->Y;
+    const uint32 atk = r[(uint16)(d + 0x5D)] | r[(uint16)(d + 0x5E)] << 8;
+    const uint32 def = r[(uint16)(y + 0x5F)] | r[(uint16)(y + 0x60)] << 8;
+    const uint32 q = def ? atk * 100u / def : 0xFFFFu;
+    const uint16 qq = q > 0xFFFFu ? 0xFFFF : (uint16)q;
+    r[0] = (uint8)qq; r[1] = (uint8)(qq >> 8);
+    r[2] = r[3] = r[4] = r[5] = 0;
+    r[6] = (uint8)def; r[7] = (uint8)(def >> 8);
+    cpu->A = def ? (uint16)(atk * 100u % def) : 0;
+    return (pc24 & 0xFF0000u) | 0xDCC3u;
+}
+
+/* $87:F5B7 BIT #$FE00; BEQ; LDA #$01FF (16-bit A): the equipment preview's other 511 cap. On: 999. */
+uint32 BofDefxEquipCap(CpuState *cpu, uint32 pc24)
+{
+    if (s_opt[kUncap].value != 1) return 0;
+    if (cpu->A > 999) cpu->A = 999;
+    return (pc24 & 0xFF0000u) | 0xF5BFu;
+}
+
+/* $90:FD02 / $90:FD15 LDX #$04E6: where the battle message draws the damage after "Down" (4 tiles, the first one blank
+ * below 1,000). On, for 1,000 or more: one tile further right, so the number keeps its space. */
+uint32 BofDefxDamageDigits(CpuState *cpu, uint32 pc24)
+{
+    if (s_opt[kUncap].value != 1) return 0;
+    const unsigned v = cpu->ram[0] | cpu->ram[1] << 8;
+    cpu->X = v >= 1000 ? 0x04E8 : 0x04E6;
+    cpu->_flag_Z = 0;
+    cpu->_flag_N = 0;
+    return pc24 + 3;
+}
+
+/* ---- Party rotate --------------------------------------------------------------------------------------- */
+
+/* The game's own member swap is $80:E3CC (X, Y = two party blocks), used by the story's party operations ($84:EB3A).
+ * Its graphics step yields to the game's task scheduler, so it cannot be called from a hook; this repeats it:
+ *  - $80:E412 exchanges the character's bytes, $0E (id), $10-$11 (sprite set), $17-$19 and $40-$77, and keeps
+ *    the slot's own ($0F slot index, position, animation state);
+ *  - for a front-row slot, $80:E3EC clears the animation pointer $12-$13 so the field restarts it from the new
+ *    sprite set, and $84:EA92 copies the character's 16 colours ($8F:8000 + $81:F3F8[id], the $81:F416 set when
+ *    $49 has $60; Nina after flag $1D and Karn while fused have their own) into both palette buffers at
+ *    $0500/$0700 + 32 x slot (slot + 4 on map $56) and sets $00A3 bit 1 to upload them. */
+static uint16 rom_word(uint32 addr)
+{
+    const uint8 *rom = g_snes->cart->rom;
+    const uint32 o = ((addr >> 16) & 0x7Fu) * 0x8000u + (addr & 0x7FFFu);
+    return (uint16)(rom[o] | rom[o + 1] << 8);
+}
+
+static void member_palette(uint8 *r, uint16 blk)
+{
+    const unsigned id = r[blk + 0x0E];
+    unsigned x = id * 2, y;
+    int have_y = 0;
+    if (x == 0x0A) {
+        const unsigned n = (r[0x5030] & 0xF0) >> 4;
+        if (n) x = (n - 1) * 2 + 0x16;
+    } else if (x == 4 && (r[0x5480 + (0x1D >> 3)] & (1u << (0x1D & 7)))) {
+        y = 0x5980; have_y = 1;
+    }
+    if (!have_y) y = rom_word(0x81F3F8u + x);
+    if (r[blk + 0x49] & 0x60) y = rom_word(0x81F416u + x);
+    unsigned slot = r[blk + 0x0F];
+    if ((r[0x0C8E] | r[0x0C8F] << 8) == 0x56) slot += 4;
+    for (unsigned i = 0; i < 32; i++) {
+        const uint8 v = g_snes->cart->rom[0x0Fu * 0x8000u + ((y + i) & 0x7FFFu)];   /* $8F:8000 + y */
+        r[0x0500 + slot * 32 + i] = v;
+        r[0x0700 + slot * 32 + i] = v;
+    }
+    r[0x00A3] |= 2;
+}
+
+static void swap_members(uint8 *r, uint16 a, uint16 b)
+{
+    static const uint8 kRanges[][2] = { { 0x0E, 1 }, { 0x10, 2 }, { 0x17, 3 }, { 0x40, 0x38 } };
+    for (size_t k = 0; k < sizeof kRanges / sizeof kRanges[0]; k++)
+        for (unsigned i = 0; i < kRanges[k][1]; i++) {
+            const uint8 t = r[a + kRanges[k][0] + i];
+            r[a + kRanges[k][0] + i] = r[b + kRanges[k][0] + i];
+            r[b + kRanges[k][0] + i] = t;
+        }
+    const uint16 blk[2] = { a, b };
+    for (int k = 0; k < 2; k++) {
+        if (r[blk[k] + 0x0F] >= 4) continue;
+        r[blk[k] + 0x12] = 0; r[blk[k] + 0x13] = 0;
+        member_palette(r, blk[k]);
+    }
+}
+
+/* $87:A15A, the field's button handler once Select is ruled out ($0C8A = 0, $82 bit 2 clear): Start is unused here.
+ * Its one original use, on the world map with a key item ($87:A1BF), runs earlier in the same frame and skips this
+ * handler, so it keeps priority. The front row is the first four blocks in the party ($00 != 0, as the roster
+ * builder $80:FB8E counts them); the original L and R open menu pages ($7E:500E/F), so they are left alone. */
+uint32 BofDefxRotate(CpuState *cpu, uint32 pc24)
+{
+    if (s_opt[kRotate].value != 1) return 0;
+    const uint8 *r = cpu->ram;
+    if (!(r[0x0CA9] & r[0x0CAB] & 0x10)) return 0;   /* Start, newly pressed */
+    if (r[0x1001] != 2 || r[0x0E28] || r[0x0C89] || r[0x0C8A]) return 0;   /* field, no box, no battle, no menu */
+    int n = 0;
+    while (n < 4 && r[0x1000 + n * 0xA0] != 0 && r[0x100E + n * 0xA0] < 8) n++;
+    if (n < 2) return 0;
+    const int back = (r[0x0CAB] & 0x80) != 0;   /* B held */
+    uint8 *w = cpu->ram;
+    if (!back) for (int i = 0; i + 1 < n; i++) swap_members(w, (uint16)(0x1000 + i * 0xA0), (uint16)(0x1000 + (i + 1) * 0xA0));
+    else for (int i = n - 1; i > 0; i--) swap_members(w, (uint16)(0x1000 + (i - 1) * 0xA0), (uint16)(0x1000 + i * 0xA0));
+    (void)pc24;
+    return 0;
+}
+
+/* ---- Diagnostics ---------------------------------------------------------------------------------------- */
+
+uint32 BofDefxHitProbe(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    const uint16 d = cpu->D;
+    const uint8 *r = cpu->ram;
+    fprintf(stderr, "[defx] hit f=%d att=%04X id=%02X wpn=%02X%02X atk=%u tgt=%04X\n", snes_frame_counter, d,
+            r[(uint16)(d + 0x0E)], r[(uint16)(d + 0x69)], r[(uint16)(d + 0x68)],
+            (unsigned)(r[(uint16)(d + 0x5D)] | r[(uint16)(d + 0x5E)] << 8),
+            (unsigned)(r[(uint16)(d + 0x3C)] | r[(uint16)(d + 0x3D)] << 8));
+    return 0;
+}
+
+/* $84:DE71 STX $0F3A: the physical hit's final damage (X). */
+uint32 BofDefxDamageProbe(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    fprintf(stderr, "[defx] damage f=%d att=%04X tgt=%04X atk=%u def=%u dmg=%u\n", snes_frame_counter, cpu->D, cpu->Y,
+            (unsigned)(cpu->ram[(uint16)(cpu->D + 0x5D)] | cpu->ram[(uint16)(cpu->D + 0x5E)] << 8),
+            (unsigned)(cpu->ram[(uint16)(cpu->Y + 0x5F)] | cpu->ram[(uint16)(cpu->Y + 0x60)] << 8), (unsigned)cpu->X);
+    return 0;
+}
+
+/* ---- Options -------------------------------------------------------------------------------------------- */
+
+static int word_value(const char *w) { return !strcmp(w, "on") ? 1 : !strcmp(w, "off") ? 0 : -1; }
+
+static void load(Option *o)
+{
+    char path[1024], word[32] = "";
+    if (snesrecomp_exe_dir_path(o->file, path, sizeof path)) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            if (fscanf(f, "%31s", word) == 1 && word_value(word) >= 0) o->value = word_value(word);
+            fclose(f);
+        }
+    }
+    const char *e = getenv(o->env);   /* test override; never saved */
+    if (e && word_value(e) >= 0) o->value = word_value(e);
+}
+
+static int opt_get(void *ud) { return ((Option *)ud)->value; }
+static void opt_set(void *ud, int value)
+{
+    Option *o = (Option *)ud;
+    if (value < 0 || value > 1) return;
+    o->value = value;
+    if (o == &s_opt[kUncap]) apply_uncap();
+    char path[1024];
+    if (!snesrecomp_exe_dir_path(o->file, path, sizeof path)) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "[defx] cannot write %s\n", path); return; }
+    fprintf(f, "%s\n", kOffOn[value]);
+    fclose(f);
+}
+
+static void arm(uint32 pc)
+{
+    if (!snes_mod_hook_arm(pc, true)) fprintf(stderr, "[defx] no mod_hook at $%06X in this build\n", (unsigned)pc);
+}
+
+void BofDefxOnMachineReady(void)
+{
+    for (int i = 0; i < kOptions; i++) load(&s_opt[i]);
+    arm(0x83D0EBu); arm(0x83D105u); arm(0x83D113u);
+    arm(0x84DCBAu); arm(0x87F5B7u); arm(0x90FD02u); arm(0x90FD15u);
+    arm(0x87A15Au);
+    apply_uncap();
+    if (getenv("BOF_DEFX_PROBE")) { arm(0x84DC32u); arm(0x84DE71u); }
+    for (int i = 0; i < kOptions; i++) {
+        SnesSettingItem it;
+        memset(&it, 0, sizeof it);
+        it.kind = kSnesSetting_Choice;
+        it.label = s_opt[i].label;
+        it.choices = kOffOnText;
+        it.count = 2;
+        it.get = opt_get;
+        it.set = opt_set;
+        it.ud = &s_opt[i];
+        it.help = s_opt[i].help;
+        snes_settings_menu_add(&it);
+    }
+}
