@@ -120,12 +120,13 @@ try
     values["rando.seed"] = OptionValue.From("  Race night #3\t ");
     values["rando.preset"] = OptionValue.From("custom");
     values["rando.fishing"] = OptionValue.From("on");
+    values["rando.shops"] = OptionValue.From("on");
     adapter.ApplySettings(profile, values, snapshot.Revision);
     var randoIni = File.ReadAllText(Path.Combine(game, NativeConfig.RandomizerFile));
     Check(randoIni.Contains("[Randomizer]") && randoIni.Contains("Race night #3") && !randoIni.Contains("\t"), "randomizer.ini written with the seed as the game reads it");
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values["rando.enabled"].GetString() == "on" && snapshot.Values["rando.seed"].GetString() == "Race night #3"
-        && snapshot.Values["rando.preset"].GetString() == "custom" && snapshot.Values["rando.fishing"].GetString() == "on" && snapshot.Values["rando.traps"].GetString() == "on", "randomizer read back");
+        && snapshot.Values["rando.preset"].GetString() == "custom" && snapshot.Values["rando.fishing"].GetString() == "on" && snapshot.Values["rando.traps"].GetString() == "on" && snapshot.Values["rando.shops"].GetString() == "on", "randomizer read back");
     // The game writes a new random seed back (Seed= and NewSeed=keep); the launcher shows it and keeps other lines.
     File.WriteAllText(Path.Combine(game, NativeConfig.RandomizerFile), "# mine\n[Randomizer]\nEnabled=on\nSeed=QX7K2M9PAB\nNewSeed=keep\nPreset=everything\n");
     snapshot = adapter.ReadSettings(profile);
