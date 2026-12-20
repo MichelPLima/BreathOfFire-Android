@@ -37,6 +37,7 @@
 #include "bof_ap.h"
 #include "bof_gamedata.h"
 #include "bof_defx.h"
+#include "bof_definitive.h"
 #include "bof_widescreen.h"
 #include "bof_stats.h"
 #include "bof_timer.h"
@@ -89,6 +90,7 @@ static void BofOnMachineReady(void)
     BofTtsOnMachineReady();
     BofGameDataOnMachineReady();
     BofDefxOnMachineReady();
+    BofDefinitiveOnMachineReady();
     BofMouseOnMachineReady();
     BofFfAudioOnMachineReady();
     BofJukeboxOnMachineReady();

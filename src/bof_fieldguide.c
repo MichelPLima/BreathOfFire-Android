@@ -30,6 +30,7 @@
  *     a state without it (older builds) leaves the record as it is. Run-ahead rollbacks carry nothing.
  */
 #include "bof_fieldguide.h"
+#include "bof_definitive.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -307,11 +308,13 @@ void BofFgItemName(int item, char *out, size_t cap)
     if (!out[0]) snprintf(out, cap, "-");
 }
 
+/* With the Definitive field changes (src/bof_definitive.c) the list has a 16th place, Prima (name 22, map $0FD),
+ * whose flag is $FF. */
 enum { kPlaces = 15 };
-int BofFgPlaceCount(void) { return kPlaces; }
+int BofFgPlaceCount(void) { return BofDeFieldOn() ? kPlaces + 1 : kPlaces; }
 void BofFgPlaceName(int i, char *out, size_t cap)
 {
-    const unsigned n = Rd(0x87CE94u + (unsigned)i);   /* $87:CE68 -> $80:E25D: name n at $A7:FB00 + 8n */
+    const unsigned n = i == kPlaces ? 22u : Rd(0x87CE94u + (unsigned)i);   /* $87:CE68 -> $80:E25D: name n at $A7:FB00 + 8n */
     decode_name(0xA7FB00u + n * 8, 8, out, cap);
 }
 int BofFgPlaceVisited(int i)
@@ -327,6 +330,7 @@ int BofFgPlaceOfMap(int map)
     const unsigned n = Rd16(0x8190B7u);
     for (unsigned i = 0; i < n && i < kPlaces; i++)
         if (Rd16(0x8190B9u + i * 2) == (unsigned)map) return (int)i;
+    if (BofDeFieldOn() && map == 0x0FD) return kPlaces;
     return -1;
 }
 

@@ -253,6 +253,16 @@ public static class NativeConfig
         new(new("play.de_names", "Gameplay", "Definitive item, gear and enemy names", OptionKind.Choice, OptionValue.From("off"),
             "On: items, gear and enemies use the names from the Definitive Edition hack (Antdt becomes Antidote, BronzSD becomes a sword icon and Long, Slime becomes Goo). Lists show full names next to the count. Dialogue, places and characters keep their original names. English only. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "de_names.txt"),
+        // ---- Definitive Edition gameplay switches (src/bof_definitive.c), one word file each; see DEFINITIVE.md
+        new(new("play.de_field", "Gameplay", "Definitive field changes", OptionKind.Choice, OptionValue.From("off"),
+            "As in the Definitive Edition hack. On: Warp can take you to Prima once you have been there and also works on the Ocean Floor; Karn can walk through woods in any fusion that has Bo in it; Arad and Prima's buildings get the underwater ripple; Camlon's rubble clears once the frog is beaten, so you can walk straight out; and the D.Heart and B.Parts no longer need a trip back to Scande. A save that has visited Romero's basement shows Prima in the Warp list straight away. Dialogue is unchanged and saves stay compatible. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "de_field.txt"),
+        new(new("play.de_fusion", "Gameplay", "Karn fusion order", OptionKind.Choice, OptionValue.From("original"),
+            "Definitive (as in the Definitive Edition hack): Karn's first two fusions swap places, so the one learned first is Debo and the second Shin. Each keeps its own name, look, members and abilities in the field and in battle. Change it while Karn is not fused. Dialogue is unchanged and saves stay compatible. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("original", "Original"), new ChoiceItem("definitive", "Definitive") }), "de_fusion.txt"),
+        new(new("play.de_ngplus", "Gameplay", "Continue after the ending", OptionKind.Choice, OptionValue.From("off"),
+            "As in the Definitive Edition hack. On: when the ending finishes you are back in Drogen instead of the title screen, with your party, levels, items and gold, and can keep playing and save as usual. Dialogue is unchanged and saves stay compatible. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "de_ngplus.txt"),
     };
 
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]

@@ -1,0 +1,348 @@
+/* Definitive Edition gameplay switches (the Breath of Fire Definitive Edition 4.1 hack, reimplemented on the original
+ * game; none of its text). Each is off by default, and off it changes nothing: every hook returns 0, every operand
+ * and data byte is the original. docs/DEFINITIVE.md describes them for players.
+ *
+ * DEFINITIVE FIELD CHANGES (de_field.txt)
+ *  - Warp to Prima. The towns the Warp list shows are flags $F0-$FE, set as each town's map is entered ($80:D450,
+ *    list $81:90B9). Entry 15 of that list ($02E, Romero House Basement) sets flag $FF, which no menu shows. On:
+ *    entering Prima ($0FD) sets flag $FF instead, and the list ($87:CE3B) gets a sixth row whose first slot is Prima
+ *    (place name 22, the other two empty); picking it ($87:C7F3 accepts index 15) goes to Prima's Dragon Shrine
+ *    ($156) at $0C68,$A76C ($87:98C2). A save that visited Romero House Basement already has flag $FF, so Prima
+ *    shows from the start there.
+ *  - Warp underwater: the spell ($87:C9D2) works only on the world map (map 0); on, also on the Ocean Floor ($11F).
+ *  - Woods ($8F:EB14, the world-map woods test): Bo leading passes, Karn leading passes only as Shin. On: any fusion
+ *    that has Bo in it (Shin, Doof, Puka; the hack's code lets Debo through too, against its own readme).
+ *  - The underwater ripple Prima and the Ocean Floor get ($8B:F920) also on Arad ($0B9) and Prima's interiors
+ *    ($154-$165).
+ *  - Scande shortcut: once Nina has rejoined as an adult (flag $1D), the first flag set while byte $549B holds only
+ *    $DF (the G.Bar traded for the Icicle) also sets $D8 (the broken elevator examined) and $DE (Jade asked about the
+ *    D.Heart), so the D.Heart and B.Parts can be had without going back to Scande. Checked after every flag set
+ *    ($80:CE11), as the hack does.
+ *  - Camlon exit: object flag $59 removes the ten rubble objects (type $59, records $8A:B20E-B23B) that block the
+ *    middle of Camlon castle 1F (map $00D) until the story clears it. On, the first flag set while byte $5484
+ *    holds exactly flags $21, $24 and $27 (Sara's stone scene, the frog killed, the intro chest) also sets object
+ *    flag $59 ($7E:54EB bit 1), so after the frog the way out is straight down. Checked headless: walking up from
+ *    the 1F entrance stops at the rubble without the flag and reaches map $00F with it.
+ *
+ * KARN FUSION ORDER (de_fusion.txt): Definitive swaps Karn's first two fusions, so the one learned first is Debo
+ * (Karn, Ox, Gobi) and the second Shin (Karn, Bo, Gobi). The form in $7E:5030 (high nibble 1-4) keeps its number;
+ * everything that names a fusion by that number changes together:
+ *  - the names in the fusion records ($8B:97BD, $8B:97CC: 8 bytes each);
+ *  - data the battle and the field read by form: the members each fusion takes in battle ($81:EFF6 + 3n), the
+ *    battle tables at $81:F05B, $81:F063 (sprite), $81:F0CE, $81:F0D5, $81:F0F7, the field palettes ($81:F40E) and
+ *    sprite sets ($81:F43F), and the event scripts' form masks ($81:F821; the hack leaves this one, so a script that
+ *    reacts to Shin would react to Debo);
+ *  - code: Shin's field actions ($87:8C38, $87:A630), Debo's ($84:FF79), the fusion that needs $0DE1 bit 2
+ *    ($87:CA79), which followers hide ($8A:E262/E272), the members the field check needs ($8A:E2B0 jump table), and
+ *    the woods test above. The AP costs and learn levels stay with the order (the records' other bytes).
+ *
+ * CONTINUE AFTER THE ENDING (de_ngplus.txt): the ending's last step ($85:FD94, cutscene $1C state $0E) warps to the
+ * title screen (map $68). On, as the hack: flags $40-$47 become $7B, flags $C6, $C9 and $CA are set (the hack
+ * toggles them), every member but the leader is back in the party ($48 bit 6 clear), +$83/$84 of all eight blocks are
+ * cleared (the hack skips the leader's, which the ending leaves set and which then freezes him),
+ * $0C89, $1082 and $0DE1 are cleared and $0CAE = 1, and the warp goes to Drogen (map $01) at $0E88,$C4BC instead,
+ * with the party, levels, items and gold as they were. Nothing is saved: the player saves as usual. The hack also
+ * gives Ryu its "Kaiser" form there ($1049 bit 6, read by its own battle code); on the original game that bit is a
+ * status, so it is not set.
+ *
+ * Diagnostics only (BOF_DE_PROBE): every object that loads with its type/flag, every object flag test.
+ * mod_hooks and mod_operands in recomp/bank00, 02, 04, 05, 07, 0a, 0b, 0f.cfg. */
+#include "bof_definitive.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "host_paths.h"
+#include "mod_operand.h"
+#include "snes_settings_menu.h"
+#include "snes/snes.h"
+
+extern int snes_frame_counter;
+
+typedef struct Option {
+    const char *file, *env, *label, *help;
+    const char *const *words, *const *texts;
+    int value;
+} Option;
+
+static const char *const kOffOn[] = { "off", "on" };
+static const char *const kOffOnText[] = { "OFF", "ON" };
+static const char *const kOrder[] = { "original", "definitive" };
+static const char *const kOrderText[] = { "ORIGINAL", "DEFINITIVE" };
+
+enum { kField, kFusion, kNgPlus, kOptions };
+static Option s_opt[kOptions] = {
+    { "de_field.txt", "BOF_DE_FIELD", "DEFINITIVE FIELD CHANGES",
+      "On: Warp can reach Prima and works on the Ocean Floor, Karn walks woods in any fusion with Bo, Arad and Prima's buildings ripple, Camlon's rubble clears after the frog, no trip back to Scande. Saves that saw Romero's basement list Prima already. Dialogue unchanged; saves stay compatible.",
+      kOffOn, kOffOnText, 0 },
+    { "de_fusion.txt", "BOF_DE_FUSION", "KARN FUSION ORDER",
+      "Definitive: Karn's first fusion is Debo and the second Shin (names, looks and abilities). Change it while Karn is not fused. Saves stay compatible.",
+      kOrder, kOrderText, 0 },
+    { "de_ngplus.txt", "BOF_DE_NGPLUS", "CONTINUE AFTER THE ENDING",
+      "On: after the ending you are back in Drogen with your party, levels and items, and can keep playing and save. Dialogue unchanged; saves stay compatible.",
+      kOffOn, kOffOnText, 0 },
+};
+
+static int on(int k) { return s_opt[k].value == 1; }
+int BofDeFieldOn(void) { return on(kField); }
+int BofDeFusionOn(void) { return on(kFusion); }
+
+static uint16 map_now(const uint8 *r) { return (uint16)(r[0x0C8E] | r[0x0C8F] << 8); }
+static uint32 at(uint32 pc24, uint16 pc) { return (pc24 & 0xFF0000u) | pc; }
+
+/* ---- Definitive field changes ---------------------------------------------------------------------------- */
+
+/* $80:D474 LDA $7E549E (16-bit A): the map matched list entry X/2. On: Romero House Basement ($02E) no longer marks. */
+uint32 BofDeWarpVisit(CpuState *cpu, uint32 pc24)
+{
+    if (!on(kField) || map_now(cpu->ram) != 0x02E) return 0;
+    return at(pc24, 0xD484);
+}
+
+/* $80:D484 SEP #$20; RTL, the end of the visited-town update. On: Prima ($0FD) sets flag $FF. */
+uint32 BofDeWarpVisitPrima(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (on(kField) && map_now(cpu->ram) == 0x0FD) cpu->ram[0x549F] |= 0x80;
+    return 0;
+}
+
+/* $87:CE7B LDA $87CE94,X; JSL $80E25D: the name of Warp slot X (flag $F0 + X is set). On: slot 15 is Prima (22);
+ * slots 16-17 of the sixth row test flags $00/$01 (the 8-bit counter wraps) and draw nothing. */
+uint32 BofDeWarpName(CpuState *cpu, uint32 pc24)
+{
+    if (!on(kField)) return 0;
+    const unsigned x = cpu->X & 0xFF;
+    if (x < 15) return 0;
+    if (x > 15) return at(pc24, 0xCE83);
+    cpu->A = (uint16)((cpu->A & 0xFF00) | 22);
+    return at(pc24, 0xCE7F);
+}
+
+/* $87:98CE LDA $8AFD70,X (16-bit, X = slot * 2): the shrine of the chosen town. On: slot 15 is Prima's ($156). */
+uint32 BofDeWarpMap(CpuState *cpu, uint32 pc24)
+{
+    if (!on(kField) || cpu->X != 30) return 0;
+    cpu->A = 0x0156;
+    return at(pc24, 0x98D2);
+}
+
+/* $87:98E3 CMP #$01CF (A = the map, X/Y the spot): Prima's shrine has its own spot. */
+uint32 BofDeWarpXY(CpuState *cpu, uint32 pc24)
+{
+    if (!on(kField) || cpu->A != 0x0156) return 0;
+    cpu->X = 0x0C68;
+    cpu->Y = 0xA76C;
+    return at(pc24, 0x98EE);
+}
+
+/* $87:C9D2 LDX $0C8E; BNE (can't use here): Warp only on the world map. On: also on the Ocean Floor ($11F). */
+uint32 BofDeWarpCast(CpuState *cpu, uint32 pc24)
+{
+    if (!on(kField) || map_now(cpu->ram) != 0x11F) return 0;
+    return at(pc24, 0xC9D7);
+}
+
+/* $8F:EB2D CMP #$10; BNE $EADE (A = Karn's form, $5030 & $F0; Karn leads): Shin passes the woods. The fusion order
+ * moves Shin to form $20; the field switch lets every fusion with Bo pass (all but Debo). A is set so the game's
+ * own compare takes the right branch. */
+uint32 BofDeWoods(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (!on(kField) && !on(kFusion)) return 0;
+    const unsigned f = cpu->A & 0xF0;
+    const unsigned shin = on(kFusion) ? 0x20 : 0x10, debo = on(kFusion) ? 0x10 : 0x20;
+    const int pass = on(kField) ? (f != 0 && f != debo) : f == shin;
+    cpu->A = (uint16)((cpu->A & 0xFF00) | (pass ? 0x10 : 0x00));
+    return 0;
+}
+
+/* $8B:F96A CPX #$00FD (16-bit X = the map): Prima and the Ocean Floor get ripple effects 0 and 2. */
+uint32 BofDeRipple(CpuState *cpu, uint32 pc24)
+{
+    if (!on(kField)) return 0;
+    const uint16 x = cpu->X;
+    if (x != 0x0B9 && !(x >= 0x154 && x < 0x166)) return 0;
+    return at(pc24, 0xF974);
+}
+
+/* $80:CE25, right after the event-flag setter's store. */
+uint32 BofDeFlagSet(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (!on(kField)) return 0;
+    uint8 *r = cpu->ram;
+    if (r[0x5484] == 0x92) r[0x54EB] |= 0x02;                         /* $21, $24, $27 alone -> object flag $59 */
+    if ((r[0x5483] & 0x20) && r[0x549B] == 0x80) r[0x549B] = 0xC1;   /* flag $1D; $DF alone -> + $D8, $DE */
+    return 0;
+}
+
+static void apply_field(void)
+{
+    if (!on(kField)) { snes_mod_operand_clear(0x87CE3Eu); snes_mod_operand_clear(0x87C7F3u); return; }
+    if (!snes_mod_operand_set(0x87CE3Eu, 5) || !snes_mod_operand_set(0x87C7F3u, 0x10))
+        fprintf(stderr, "[de] no mod_operand for the Warp list in this build\n");
+}
+
+/* ---- Karn fusion order ----------------------------------------------------------------------------------- */
+
+/* Byte pairs exchanged in the cartridge data (the two fusions' entries), and the two 8-byte names. */
+typedef struct Pair { uint32 a, b; uint8 n; } Pair;
+static const Pair kFusionData[] = {
+    { 0x81EFF6u, 0x81EFF9u, 1 }, { 0x81F05Bu, 0x81F05Du, 1 }, { 0x81F063u, 0x81F064u, 1 }, { 0x81F0CEu, 0x81F0CFu, 1 },
+    { 0x81F0D5u, 0x81F0D6u, 1 }, { 0x81F0F7u, 0x81F0F8u, 1 }, { 0x81F40Eu, 0x81F410u, 2 }, { 0x81F43Fu, 0x81F440u, 1 },
+    { 0x81F821u, 0x81F822u, 1 }, { 0x8B97BDu, 0x8B97CCu, 8 },
+};
+typedef struct Operand { uint32 pc; uint16 value; } Operand;
+static const Operand kFusionOperands[] = {
+    { 0x84FF79u, 0x10 }, { 0x878C38u, 0x20 }, { 0x87A630u, 0x20 }, { 0x87CA79u, 0x00 }, { 0x8AE262u, 0x10 }, { 0x8AE272u, 0x20 },
+};
+static int s_fusion_swapped;
+
+static uint8 *rom_at(uint32 addr) { return g_snes->cart->rom + ((addr >> 16) & 0x7Fu) * 0x8000u + (addr & 0x7FFFu); }
+
+static void apply_fusion(void)
+{
+    for (size_t i = 0; i < sizeof kFusionOperands / sizeof kFusionOperands[0]; i++) {
+        const Operand *o = &kFusionOperands[i];
+        if (!on(kFusion)) snes_mod_operand_clear(o->pc);
+        else if (!snes_mod_operand_set(o->pc, o->value)) fprintf(stderr, "[de] no mod_operand at $%06X\n", (unsigned)o->pc);
+    }
+    if (!g_snes || !g_snes->cart || !g_snes->cart->rom || s_fusion_swapped == on(kFusion)) return;
+    for (size_t i = 0; i < sizeof kFusionData / sizeof kFusionData[0]; i++)   /* an exchange: applying it again undoes it */
+        for (unsigned k = 0; k < kFusionData[i].n; k++) {
+            uint8 *a = rom_at(kFusionData[i].a + k), *b = rom_at(kFusionData[i].b + k), t = *a;
+            *a = *b; *b = t;
+        }
+    s_fusion_swapped = on(kFusion);
+}
+
+/* $8A:E2B0 JMP ($E2B4,X) (X = fusion slot * 2): the members each fusion needs on the field. Slots 0 and 1 exchange. */
+uint32 BofDeFusionNeeds(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (!on(kFusion)) return 0;
+    if (cpu->X == 0) cpu->X = 2;
+    else if (cpu->X == 2) cpu->X = 0;
+    return 0;
+}
+
+/* ---- Continue after the ending --------------------------------------------------------------------------- */
+
+/* $85:FDA1 LDA #$68; LDX #$0080; LDY #$707C, then JSR $8000 (warp) at $85:FDA9. */
+uint32 BofDeEndingWarp(CpuState *cpu, uint32 pc24)
+{
+    if (!on(kNgPlus)) return 0;
+    uint8 *r = cpu->ram;
+    r[0x5488] = 0x7B;                 /* flags $40-$47 */
+    r[0x5498] |= 0x40;                /* $C6 */
+    r[0x5499] |= 0x06;                /* $C9, $CA */
+    /* The hack clears +$83/+$84 of the followers only (and one block past the party). The ending leaves a
+     * scene offset in the leader's +$83 too, which freezes him in Drogen, so all eight blocks are cleared. */
+    for (unsigned b = 0x1000; b < 0x1500; b += 0xA0) {
+        if (b != 0x1000 && r[b] != 0) r[b + 0x48] &= (uint8)~0x40;
+        r[b + 0x83] = 0; r[b + 0x84] = 0;
+    }
+    r[0x0C89] = 0; r[0x1082] = 0; r[0x0DE1] = 0;
+    r[0x0CAE] = 1; r[0x0CAF] = 0;
+    cpu->A = 0x0001;
+    cpu->X = 0x0E88;
+    cpu->Y = 0xC4BC;
+    fprintf(stderr, "[de] continue after the ending: Drogen at frame %d\n", snes_frame_counter);
+    return at(pc24, 0xFDA9);
+}
+
+/* ---- Diagnostics ----------------------------------------------------------------------------------------- */
+
+static int s_probe;
+
+/* $82:A00C STA $39: an object from the records at $8A:AD00 (Y) loads with its type, which is also its flag. */
+uint32 BofDeObjectProbe(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_probe) fprintf(stderr, "[de] object f=%d map=%03X rec=$8A:%04X type=%02X\n", snes_frame_counter,
+                         map_now(cpu->ram), (unsigned)(0xAD00u + cpu->Y) & 0xFFFF, cpu->A & 0xFF);
+    return 0;
+}
+
+/* $84:E2B3 STA $0010 (A = the object flag tested). */
+uint32 BofDeBFlagProbe(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_probe) fprintf(stderr, "[de] object flag test f=%d map=%03X flag=%02X\n", snes_frame_counter,
+                         map_now(cpu->ram), cpu->A & 0xFF);
+    return 0;
+}
+
+/* ---- Options --------------------------------------------------------------------------------------------- */
+
+static int word_value(const Option *o, const char *w)
+{
+    for (int i = 0; i < 2; i++)
+        if (!strcmp(w, o->words[i])) return i;
+    return -1;
+}
+
+static void load(Option *o)
+{
+    char path[1024], word[32] = "";
+    if (snesrecomp_exe_dir_path(o->file, path, sizeof path)) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            if (fscanf(f, "%31s", word) == 1 && word_value(o, word) >= 0) o->value = word_value(o, word);
+            fclose(f);
+        }
+    }
+    const char *e = getenv(o->env);   /* test override; never saved */
+    if (e && word_value(o, e) >= 0) o->value = word_value(o, e);
+}
+
+static int opt_get(void *ud) { return ((Option *)ud)->value; }
+static void opt_set(void *ud, int value)
+{
+    Option *o = (Option *)ud;
+    if (value < 0 || value > 1) return;
+    o->value = value;
+    if (o == &s_opt[kField]) apply_field();
+    if (o == &s_opt[kFusion]) apply_fusion();
+    char path[1024];
+    if (!snesrecomp_exe_dir_path(o->file, path, sizeof path)) return;
+    FILE *f = fopen(path, "wb");
+    if (!f) { fprintf(stderr, "[de] cannot write %s\n", path); return; }
+    fprintf(f, "%s\n", o->words[value]);
+    fclose(f);
+}
+
+static void arm(uint32 pc)
+{
+    if (!snes_mod_hook_arm(pc, true)) fprintf(stderr, "[de] no mod_hook at $%06X in this build\n", (unsigned)pc);
+}
+
+void BofDefinitiveOnMachineReady(void)
+{
+    for (int i = 0; i < kOptions; i++) load(&s_opt[i]);
+    /* Every hook returns 0 while its switch is off; armed once, so a switch flipped in the menu applies at once. */
+    static const uint32 kHooks[] = { 0x80D474u, 0x80D484u, 0x80CE25u, 0x87CE7Bu, 0x8798CEu, 0x8798E3u, 0x87C9D2u,
+                                     0x8FEB2Du, 0x8BF96Au, 0x8AE2B0u, 0x85FDA1u };
+    for (size_t i = 0; i < sizeof kHooks / sizeof kHooks[0]; i++) arm(kHooks[i]);
+    s_probe = getenv("BOF_DE_PROBE") != NULL;
+    if (s_probe) { arm(0x82A00Cu); arm(0x84E2B3u); }
+    apply_field();
+    apply_fusion();
+    for (int i = 0; i < kOptions; i++) {
+        SnesSettingItem it;
+        memset(&it, 0, sizeof it);
+        it.kind = kSnesSetting_Choice;
+        it.label = s_opt[i].label;
+        it.choices = s_opt[i].texts;
+        it.count = 2;
+        it.get = opt_get;
+        it.set = opt_set;
+        it.ud = &s_opt[i];
+        it.help = s_opt[i].help;
+        snes_settings_menu_add(&it);
+    }
+}
