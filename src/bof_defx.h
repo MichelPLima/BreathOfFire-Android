@@ -8,6 +8,8 @@
 /* Gameplay switches (src/bof_defx.c): shared EXP, uncapped damage and ATK/DEF, party rotate. All default to the
  * original game. */
 void BofDefxOnMachineReady(void);
+/* Nonzero while the Definitive item/enemy names are in the ROM image. */
+int BofDefxNamesOn(void);
 uint32 BofDefxExpCount(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpLoop(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpReserve(CpuState *cpu, uint32 pc24);

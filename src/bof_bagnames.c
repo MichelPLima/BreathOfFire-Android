@@ -1,0 +1,265 @@
+/* Full item names in counted list cells, drawn by the HUD in the game's own font.
+ *
+ * The item cell printer $80:E177 gives a stackable item (id below $20) with a count 6 name tiles, an "x" tile
+ * and a digit tile; any other item gets 8 name tiles. The original names of stackables fit in 6 letters; longer
+ * ones (Definitive names: Antidote, MultiVit, Moontear) are cut to 6. Here every counted cell the game has put on
+ * BG1 is found in VRAM (6 letters, then "x" over a blank top, then a digit, all from the character table
+ * $81:8905: two 8x8 tiles per character, top and bottom), the item is identified as the stackable whose name
+ * starts with those 6 letters, and the cell is drawn again over the game's picture: the full name followed by
+ * "xN", both in the game's own glyphs and palette, packed by each glyph's inked width so they fit the cell's 64
+ * pixels. A cell whose name already fits, or that cannot be identified, or that would not fit, is left alone.
+ *
+ * Only while the Definitive names are on (BofDefxNamesOn): with the original names the game's own cells are left
+ * exactly as they are. Presentation only: nothing here writes guest memory, so replays, save states and netplay are untouched. The
+ * cell's background is the window's solid colour 3 (the space tile $003 is a solid fill), so the game's cut name
+ * is painted over cleanly. A cell covered by BG3 (a popup window) is skipped. */
+#include "bof_bagnames.h"
+
+#include <string.h>
+
+#include "common_rtl.h"
+#include "snes_overlay_draw.h"
+#include "snes/ppu.h"
+#include "bof_hud.h"
+#include "bof_defx.h"
+
+static uint8_t rd(uint32_t a)
+{
+    if ((a & 0xFFFF) < 0x8000) return 0;
+    const uint8 *p = RomPtr(a);
+    return p ? *p : 0;
+}
+static uint16_t rd16(uint32_t a) { return (uint16_t)(rd(a) | rd(a + 1) << 8); }
+
+/* Character code to its two BG1 tiles ($81:8905 + code*4: top word, bottom word); the reverse for decoding. */
+enum { kCountX = 0x058 };
+static uint16_t s_top[256], s_bot[256];
+static int s_table_ok;
+/* (top, bottom) tile pair -> character, open-addressed; the first code wins, as in a linear search. */
+enum { kHash = 1024 };
+static uint32_t s_key[kHash];
+static int16_t s_val[kHash];
+static unsigned slot_of(uint32_t key) { return (key * 2654435761u) >> 22; }
+static void load_table(void)
+{
+    for (int c = 0; c < 256; c++) {
+        s_top[c] = rd16(0x818905u + (uint32_t)c * 4) & 0x3FF;
+        s_bot[c] = rd16(0x818907u + (uint32_t)c * 4) & 0x3FF;
+    }
+    for (int i = 0; i < kHash; i++) s_val[i] = -1;
+    for (int c = 0x20; c < 0x100; c++) {
+        const uint32_t key = (uint32_t)s_top[c] << 10 | s_bot[c];
+        unsigned i = slot_of(key);
+        while (s_val[i] >= 0 && s_key[i] != key) i = (i + 1) & (kHash - 1);
+        if (s_val[i] < 0) { s_key[i] = key; s_val[i] = (int16_t)c; }
+    }
+    s_table_ok = 1;
+}
+static int char_of(uint16_t top, uint16_t bot)
+{
+    const uint32_t key = (uint32_t)top << 10 | bot;
+    for (unsigned i = slot_of(key); s_val[i] >= 0; i = (i + 1) & (kHash - 1))
+        if (s_key[i] == key) return s_val[i];
+    return -1;
+}
+
+static uint16_t map_entry(const Ppu *ppu, int layer, int col, int row)
+{
+    const unsigned base = PPU_bgTilemapAdr(ppu, layer);
+    col &= 63; row &= 63;
+    unsigned a = base + (unsigned)((row & 31) << 5) + (unsigned)(col & 31);
+    if ((col & 32) && PPU_bgTilemapWider(ppu, layer)) a += 0x400;
+    if ((row & 32) && PPU_bgTilemapHigher(ppu, layer)) a += PPU_bgTilemapWider(ppu, layer) ? 0x800 : 0x400;
+    return ppu->vram[a & 0x7FFF];
+}
+
+/* One 8x8 4bpp tile of BG1 as colour indices. */
+static int s_layer;   /* the layer being scanned: glyphs come from its character base */
+static void tile_px(const Ppu *ppu, unsigned tile, uint8_t out[64])
+{
+    const unsigned base = PPU_bgTileAdr(ppu, s_layer) + tile * 16;
+    for (int y = 0; y < 8; y++) {
+        const uint16_t p01 = ppu->vram[(base + (unsigned)y) & 0x7FFF], p23 = ppu->vram[(base + 8u + (unsigned)y) & 0x7FFF];
+        for (int x = 0; x < 8; x++) {
+            const int b = 7 - x;
+            out[y * 8 + x] = (uint8_t)(((p01 >> b) & 1) | ((p01 >> (b + 8)) & 1) << 1 | ((p23 >> b) & 1) << 2 |
+                                       ((p23 >> (b + 8)) & 1) << 3);
+        }
+    }
+}
+
+/* A character as an 8x16 index image, with its inked columns [x0, x1). Index 3 is the background. */
+typedef struct Glyph { uint8_t px[16][8]; int x0, x1; } Glyph;
+static void glyph_tiles(const Ppu *ppu, unsigned top, unsigned bot, Glyph *g)
+{
+    uint8_t t[64], b[64];
+    tile_px(ppu, top, t);
+    tile_px(ppu, bot, b);
+    g->x0 = 8; g->x1 = 0;
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 8; x++) {
+            const uint8_t v = y < 8 ? t[y * 8 + x] : b[(y - 8) * 8 + x];
+            g->px[y][x] = v;
+            if (v != 3 && v != 0) { if (x < g->x0) g->x0 = x; if (x + 1 > g->x1) g->x1 = x + 1; }
+        }
+    if (g->x1 <= g->x0) { g->x0 = 0; g->x1 = 3; }   /* a space: 3 px */
+}
+static void glyph(const Ppu *ppu, int c, Glyph *g) { glyph_tiles(ppu, s_top[c], s_bot[c], g); }
+
+static uint32_t rgb(const Ppu *ppu, int pal, int idx)
+{
+    const uint16_t c = ppu->cgram[(pal * 16 + idx) & 0xFF];
+    const uint32_t r5 = c & 31u, g5 = (c >> 5) & 31u, b5 = (c >> 10) & 31u;   /* as the host expands 5 bits */
+    const uint32_t r = r5 << 3 | r5 >> 2, g = g5 << 3 | g5 >> 2, b = b5 << 3 | b5 >> 2;
+    return 0xFF000000u | r << 16 | g << 8 | b;
+}
+
+/* Item names as the cell printer finds them: $81:92F2 + 4*category gives the table in bank $A7, $81:92F4 its
+ * stride (items $F200/14, weapons $E200/16, armour $E800/16). Names are 8 bytes, 0-padded; shown padded with $7F. */
+typedef struct NameTab { uint32_t base; unsigned stride, count; } NameTab;
+static const NameTab kTabs[] = { { 0xA7F200u, 14, 0x93 }, { 0xA7E200u, 16, 0x60 }, { 0xA7E800u, 16, 0xA0 } };
+
+static void name_of(int tab, int id, uint8_t out[8])
+{
+    for (int k = 0; k < 8; k++) {
+        const uint8_t c = rd(kTabs[tab].base + (uint32_t)id * kTabs[tab].stride + (uint32_t)k);
+        out[k] = c ? c : 0x7F;
+    }
+}
+
+/* The name whose first `n` shown characters are `shown` (n = 6 for a counted stackable, item ids below $20 only;
+ * n = 8 for a full cell). Copies it, trailing spaces cut, into out; 0 when none or several distinct names match. */
+static int find_name(const uint8_t *shown, int n, uint8_t out[9])
+{
+    int found = 0;
+    uint8_t best[8];
+    for (int t = 0; t < (n == 6 ? 1 : 3); t++) {
+        const unsigned count = n == 6 ? 0x20 : kTabs[t].count;
+        for (unsigned id = 0; id < count; id++) {
+            uint8_t nm[8];
+            name_of(t, (int)id, nm);
+            if (memcmp(nm, shown, (size_t)n)) continue;
+            if (found && memcmp(nm, best, 8)) return 0;
+            memcpy(best, nm, 8);
+            found = 1;
+        }
+    }
+    if (!found) return 0;
+    int len = 8;
+    while (len > 0 && best[len - 1] == 0x7F) len--;
+    if (len < 2) return 0;
+    memcpy(out, best, (size_t)len);
+    out[len] = 0;
+    return len;
+}
+
+static void put(uint32_t *px, int stride, int w, int h, int x, int y, uint32_t c)
+{
+    const int X = 2 * x, Y = 2 * y;
+    if (X < 0 || Y < 0 || X + 1 >= w || Y + 1 >= h) return;
+    px[Y * stride + X] = px[Y * stride + X + 1] = px[(Y + 1) * stride + X] = px[(Y + 1) * stride + X + 1] = c;
+}
+
+/* Draws one cell (8 tiles, 64x16 px at screen sx, sy) again: the name packed by inked width with 1 px between
+ * glyphs, and the count ("x" and digit) right-aligned when there is one. 0 when it would not fit. */
+static int draw_cell(const Ppu *ppu, uint32_t *px, int stride, int w, int h, int ox, int sx, int sy, int pal,
+                     const uint8_t *name, int digit)
+{
+    Glyph g[11];
+    int n = 0, width = 0;
+    for (int k = 0; name[k] && n < 8; k++) { glyph(ppu, name[k], &g[n]); width += g[n].x1 - g[n].x0 + 1; n++; }
+    const int name_n = n;
+    int count_w = 0;
+    if (digit >= 0) {
+        glyph_tiles(ppu, s_top[0x7F], kCountX, &g[n++]);
+        glyph(ppu, digit, &g[n++]);
+        count_w = (g[name_n].x1 - g[name_n].x0) + 1 + (g[name_n + 1].x1 - g[name_n + 1].x0);
+    }
+    int gap = 1;
+    if (width - 1 + (count_w ? 3 + count_w : 0) > 64) { gap = 0; width -= name_n; }
+    if (width - 1 + (count_w ? 2 + count_w : 0) > 64) return 0;
+    const uint32_t bg = rgb(ppu, pal, 3);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 64; x++) put(px, stride, w, h, ox + sx + x, sy + y, bg);
+    int x = 0;
+    for (int i = 0; i < n; i++) {
+        if (i == name_n) x = 64 - count_w;
+        for (int y = 0; y < 16; y++)
+            for (int gx = g[i].x0; gx < g[i].x1; gx++) {
+                const uint8_t v = g[i].px[y][gx];
+                if (v != 3 && v != 0) put(px, stride, w, h, ox + sx + x + gx - g[i].x0, sy + y, rgb(ppu, pal, v));
+            }
+        x += g[i].x1 - g[i].x0 + (i + 1 < name_n ? gap : 1);
+    }
+    return 1;
+}
+
+/* A tile of a layer in front over any of the cell's 16 tiles (a popup window): leave the cell alone. In front of
+ * BG2 is BG1; BG3 is checked for both (its windows open over the lists). */
+static int covered(const Ppu *ppu, int layer, int sx, int sy)
+{
+    for (int l = 0; l < 3; l++) {
+        if (l == layer || (l == 1 && layer == 0) || !(ppu->screenEnabled[0] & (1 << l))) continue;
+        for (int k = 0; k < 8; k++)
+            for (int r = 0; r < 2; r++) {
+                const int cx = (sx + k * 8 + (ppu->hScroll[l] & 0x3FF)) >> 3, cy = (sy + r * 8 + (ppu->vScroll[l] & 0x3FF)) >> 3;
+                if (map_entry(ppu, l, cx, cy) & 0x3FF) return 1;
+            }
+    }
+    return 0;
+}
+
+static int scan_layer(const Ppu *ppu, int L, uint32_t *px, int stride, int w, int h, int pillar)
+{
+    s_layer = L;
+    /* The count's "x" is its own tile ($80:E1DE writes $2058 under a blank $2003), not the letter x. */
+    const uint16_t blank = s_top[0x7F];
+    const int hs = ppu->hScroll[L] & 0x3FF, vs = ppu->vScroll[L] & 0x3FF;
+    const int c0 = hs >> 3, r0 = vs >> 3;
+#define AT(c, r) (map_entry(ppu, L, c0 + (c), r0 + (r)) & 0x3FF)
+    int drawn = 0;
+    for (int row = 0; row + 1 < 28; row++) {
+        for (int col = 0; col + 8 <= 32; col++) {
+            /* A cell starts after anything but a letter: the list's leading space, the menu cursor ($27E/$27F) or
+             * a window border. */
+            const int before = char_of(AT(col - 1, row), AT(col - 1, row + 1));
+            if (before >= 0 && before != 0x7F) continue;
+            uint8_t shown[8];
+            int bad = 0, letters = 0;
+            for (int k = 0; k < 8 && !bad; k++) {
+                const int c = col + k < 32 + 1 ? char_of(AT(col + k, row), AT(col + k, row + 1)) : -1;
+                if (c < 0) { shown[k] = 0; if (k < 6) bad = 1; } else { shown[k] = (uint8_t)c; if (c != 0x7F) letters++; }
+            }
+            if (bad || letters < 2 || shown[0] == 0x7F) continue;
+            int digit = -1;
+            if (AT(col + 6, row + 1) == kCountX && AT(col + 6, row) == blank) {
+                digit = char_of(AT(col + 7, row), AT(col + 7, row + 1));
+                if (digit < 0x30 || digit > 0x39) continue;
+            }
+            /* A stackable (id below $20) is printed 6 letters wide either way: with its count by $80:E167, and
+             * alone, padded with two spaces, by $80:E16F (the selected-item box). */
+            uint8_t name[9];
+            const int padded = digit < 0 && shown[6] == 0x7F && shown[7] == 0x7F;
+            const int found = digit >= 0 ? find_name(shown, 6, name)
+                            : (padded && find_name(shown, 6, name) > 6) || find_name(shown, 8, name);
+            if (!found) continue;
+            const int sx = col * 8 - (hs & 7), sy = row * 8 - (vs & 7);
+            if (sx < 0 || sx + 64 > 256 || sy < 0 || sy + 16 > 224 || covered(ppu, L, sx, sy)) continue;
+            const int pal = (map_entry(ppu, L, c0 + col, r0 + row + 1) >> 10) & 7;
+            if (draw_cell(ppu, px, stride, w, h, pillar, sx, sy, pal, name, digit)) { drawn = 1; col += 7; }
+        }
+    }
+#undef AT
+    return drawn;
+}
+
+int BofBagNamesDraw(uint32_t *px, int stride, int w, int h, int pillar)
+{
+    const Ppu *ppu = g_ppu;
+    if (!ppu || !BofDefxNamesOn() || !BofHudPictureVisible() || (ppu->bgmode & 7) != 1) return 0;
+    if (!s_table_ok) load_table();
+    int drawn = 0;
+    for (int L = 0; L < 2; L++)   /* the lists are on BG1 in the field menu and on BG2 in battle */
+        if (ppu->screenEnabled[0] & (1 << L)) drawn |= scan_layer(ppu, L, px, stride, w, h, pillar);
+    return drawn;
+}

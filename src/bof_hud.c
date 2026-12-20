@@ -32,6 +32,7 @@
 #include "snes_overlay_draw.h"
 #include "snes/ppu.h"
 #include "bof_menuinfo.h"
+#include "bof_bagnames.h"
 #include "bof_timer.h"
 #include "bof_tts.h"
 
@@ -132,7 +133,11 @@ static void hp_set(void *ud, int v)
 
 /* ---------------------------------------------------------------- the registered elements */
 
-static int draw_menus(uint32_t *px, int stride, int w, int h) { return BofMenuInfoDraw(px, stride, w, h, pillar_of(w)); }
+static int draw_menus(uint32_t *px, int stride, int w, int h)
+{
+    const int a = BofBagNamesDraw(px, stride, w, h, pillar_of(w));
+    return BofMenuInfoDraw(px, stride, w, h, pillar_of(w)) | a;
+}
 static int draw_timer(uint32_t *px, int stride, int w, int h) { return BofTimerHudDraw(px, stride, w, h); }
 static int draw_captions(uint32_t *px, int stride, int w, int h) { return BofTtsCaptionDraw(px, stride, w, h); }
 

@@ -318,6 +318,8 @@ static void apply_names(void)
     s_name_on = want;
 }
 
+int BofDefxNamesOn(void) { return s_name_on; }
+
 static void arm(uint32 pc)
 {
     if (!snes_mod_hook_arm(pc, true)) fprintf(stderr, "[defx] no mod_hook at $%06X in this build\n", (unsigned)pc);
