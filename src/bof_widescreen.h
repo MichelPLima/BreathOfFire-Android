@@ -9,5 +9,7 @@ const struct SnesWidescreenMod *BofWideMod(void);
 void BofWideAfterConfig(void);
 void BofWideDrawPpuFrame(void);
 void BofWideOnMachineReady(void);   /* battle sides option */
+/* The last drawn field was a battle picture (smooth motion leaves battles alone). */
+int BofWideInBattle(void);
 
 #endif

@@ -702,6 +702,8 @@ static void BattleSides(void)
     }
 }
 
+int BofWideInBattle(void) { return s_battle; }
+
 static void Observe(const struct Ppu *ppu, unsigned line, void *context)
 {
     (void)context;
