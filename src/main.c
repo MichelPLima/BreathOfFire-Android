@@ -108,6 +108,12 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
     BofPalPackAfterFrame();
 }
 
+/* At a real frame boundary, before the frame runs: the bag sort writes WRAM here (src/bof_gamedata.c). */
+static void BofBeforeRunFrame(void)
+{
+    BofGameDataBeforeFrame();
+}
+
 static void BofOnShutdown(void)
 {
     BofApOnShutdown();
@@ -166,6 +172,7 @@ static const SnesDesktopHostGame kGameHost = {
     .on_rom_loaded       = BofOnRomLoaded,
     .on_machine_ready    = BofOnMachineReady,
     /* Lifetime stats and the speedrun timer (src/bof_stats.c, src/bof_timer.c), TTS worker shutdown. */
+    .before_run_frame    = BofBeforeRunFrame,
     .after_run_frame     = BofAfterRunFrame,
     .on_reset            = BofStatsOnReset,
     .on_state_loaded     = BofOnStateLoaded,

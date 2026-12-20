@@ -51,6 +51,15 @@ The bag holds 48 items until Ox joins, then 64 (`$80:DBD4`, keyed to the event f
 this on, it holds 64 from the start. The save always stores 64 slots, so a save made with this on and loaded
 with it off keeps every item; the original game just will not add to the last 16 slots until Ox joins.
 
+### Sort items (`bag_sort.txt`, "ITEMS: AUTO-SORT", and "SORT ITEMS NOW")
+
+The original has no sort. SORT ITEMS NOW (Esc menu, while walking or with the menu bar open) puts the bag in
+the game's own category order (items, weapons, armour, each by index) and merges stacks exactly where the
+game's own merge (`$80:DAD8`) would: items below index `$20`, 9 to a stack. Key items and gear move word for
+word; the total of every item is checked before the new bag is written, and only the 48 or 64 slots the game
+uses are touched. AUTO-SORT does the same whenever the field menu or a shop opens. Off by default; the save
+format is unchanged.
+
 ## Checked, not changed
 
 | Report | What the code does |
