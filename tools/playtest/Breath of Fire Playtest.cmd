@@ -3,7 +3,7 @@ rem Breath of Fire playtest (a developer's own copy; release builds never ship i
 rem Everything lands in diagnostics\, stamped with the launch time:
 rem   B key            bug mark: save state + screenshot + 3 s clip + map/position (mark-*)
 rem   N key            a note for the last mark
-rem   M key            copy for agent: mark-*-prompt.md, also on the clipboard
+rem   , (comma) key    copy for agent: mark-*-prompt.md, also on the clipboard
 rem   session-*.txt    every map change, mark, rewind/state-load jump
 rem   inputs-*.txt     every button change, so the session can be replayed exactly
 rem   hashes-*.txt     a WRAM hash once a second

@@ -489,7 +489,8 @@ static int attr_at(unsigned x, unsigned y, int world, int *metatile)
 }
 
 /* The field is on screen and the hero is walking it: not a battle, a menu command, a fade, Mode 7, a special
- * scene (kind 4), or a travel mode whose view is not traced ($7E:5030 bit 1). */
+ * scene (kind 4), or a travel mode whose view is not traced ($7E:5030 bit 1). $0C8A is non-zero while a field
+ * message box is open (2 for the length of the intro's lines, 0 once it closes). */
 static int field_frame(void)
 {
     if (!BofStatsInGame() || g_ram[0x0101] != 2 || g_ram[0x0C89] || (g_ram[0x0088] & 0x80) || g_ram[0x0C8A]) return 0;
@@ -497,6 +498,9 @@ static int field_frame(void)
     if (!g_ppu || (g_ppu->inidisp & 0x80) || (g_ppu->inidisp & 0x0F) < 8 || (g_ppu->bgmode & 7) != 1) return 0;
     return 1;
 }
+
+/* The Field Guide opens only here, never over a battle, a message, a menu or a transition. */
+int BofFgFreeField(void) { return field_frame(); }
 
 static void scan_notes(int map, int cam_x, int cam_y)
 {
@@ -941,7 +945,7 @@ static int det_get(void *ud) { (void)ud; return s_details_always; }
 static void det_set(void *ud, int v) { (void)ud; if (v == 0 || v == 1) { s_details_always = v; write_word("bestiary.txt", kDetailNames[v]); } }
 static int win_get(void *ud) { (void)ud; return s_window; }
 static void win_set(void *ud, int v) { (void)ud; if (v == 0 || v == 1) { s_window = v; write_word("fieldguide_window.txt", kWindowNames[v]); } }
-static void open_action(void *ud) { (void)ud; snes_settings_menu_close(); BofFgUiRequestOpen(); }
+static void open_action(void *ud) { (void)ud; snes_settings_menu_close(); if (BofFgFreeField()) BofFgUiRequestOpen(); }
 
 int BofFieldGuideHandleEvent(const union SDL_Event *ev)
 {
@@ -949,7 +953,7 @@ int BofFieldGuideHandleEvent(const union SDL_Event *ev)
     if (SNESRECOMP_SDL_EVENT_REPEAT(*ev)) return 0;
     if (SNESRECOMP_SDL_EVENT_MOD(*ev) & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI)) return 0;
     if ((int)SNESRECOMP_SDL_EVENT_KEY(*ev) != (int)kKeyNames[s_key][0]) return 0;
-    if (!BofStatsInGame()) return 0;
+    if (!BofFgFreeField()) return 0;
     BofFgUiRequestOpen();
     return 1;
 }
@@ -959,7 +963,7 @@ uint32_t BofFieldGuideTitleInputs(uint32_t human)
 {
     static int held;
     const int now = (SnesInputSeat(human, 0) & 0x1000) != 0;
-    if (now && !held && BofStatsInGame()) BofFgUiRequestOpen();
+    if (now && !held && BofFgFreeField()) BofFgUiRequestOpen();
     held = now;
     return 0;
 }
