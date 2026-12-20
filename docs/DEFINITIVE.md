@@ -10,8 +10,8 @@ reimplements a few of those rules on the original game as separate switches. You
 - Each switch has a row in the Companion launcher (group **Gameplay**) and in the in-game settings menu (Esc), and
   takes effect at once.
 
-Addresses are SNES `bank:address` in the USA ROM (1.0). The code is in `src/bof_definitive.c` and
-`src/bof_defx.c`. Each hook checks the exact ROM bytes it was written against when the game is generated
+Addresses are SNES `bank:address` in the USA ROM (1.0). The code is in `src/bof_definitive.c`,
+`src/bof_defx.c` and `src/bof_debalance.c`. Each hook checks the exact ROM bytes it was written against when the game is generated
 (`expect_bytes` in `recomp/*.cfg`).
 
 ## Definitive field changes (`de_field.txt`, "DEFINITIVE FIELD CHANGES")
@@ -92,6 +92,87 @@ It differs from the hack in three ways:
 **Stats:** the playtime statistics keep counting the same game, because no new game starts. A new game is only
 counted when the title screen clears the game block.
 
+## Definitive balance (`de_balance.txt`, "DEFINITIVE BALANCE")
+
+On gives the game the hack's battle and gear balance. Off, none of it runs: every hook returns at once, every
+patched constant is the original, and the cartridge image holds the original bytes.
+
+**Where the numbers come from.** `tools/defx/gen_balance.py` reads your own ROM and the hack's patch, applies the
+patch in memory and writes every value that differs into `src/bof_debalance_data.c`. Nothing is typed by hand. The
+patch and the ROM stay on your machine; only the tables are in the repository. With the switch on, the tables are
+written over the loaded cartridge image (the game reads them from there each time), and the original bytes go
+back when it is turned off.
+
+### Battle math
+- **Physical hits** use ATK x 65 (was x 100, `$84:DCAC`), and the chapter divisors become 5/4/3/2/1 (were
+  10/8/6/4/2). Together a hit is about x1.3 the original. The damage-overflow fix and the uncap read the live
+  multiplier, so they stay right.
+- **Elements.** The original has no per-enemy elements, only a x1.5 "slayer" bonus (`$84:DE9A`). The hack gives
+  each enemy a row of eight element codes: null (no damage), absorb, x1.5, x2, x3, x0.75, x0.5 and x0.25. The
+  element of a weapon or spell is the lowest bit set in its element byte. Party members, dragons and fusions get
+  rows for the spells that hit them (`$84:D2C1`). An enemy's type is not changed; its row is found from its id.
+  - **Absorb heals.** Checked: a Flame on Blaze (fire code: absorb, x0.5) took the 43 damage to 21 and the
+    enemy's HP went *up* by 21.
+  - The armour guard against enemy physical hits stays the original's: the hack points it at the enemy's id by
+    mistake.
+- **Undead** (Banish, Expel, Kyrie) is a bit in the enemy's row instead of its type (`$84:D13E`).
+- **Wisdom.** Every spell and breath is multiplied by about 1 + 0.625 x INT / 256 of the caster (`$84:D1F1`), and
+  every magic hit takes the x220/256 cut that the original gives only to a defending target (`$84:D21D`).
+- **Spells.** The hack's AP costs, learn levels, elements and effects. Kyrie becomes a holy attack on undead.
+  Might and the ATK items add 50% / 25% of ATK (cap 999), zombies included. Exalt, AP drain and Combust use the
+  hack's amounts, and status spells land twice as often.
+- **Spell lists.** Bo, Nina, Ox, Mogu and Deis get the hack's lists (they fit the original's space at
+  `$8B:AF90`-`$AFD9`). Bo and Ox learn their spells by level instead of knowing them from the start, and the
+  level-up message names the spell learned (`$83:D4A1`). The battle Magic command and the field Magic menu read
+  the same lists. Spell names stay the original's.
+- **Enemies.** 19 enemy records take the hack's numbers (early enemies trade ATK for DEF, bosses gain ATK).
+
+### Gear
+- Weapon, armour and item records take the hack's numbers. The gear slots that only the hack fills get its names
+  (with the icon when the Definitive names switch is on).
+- **Caps.** ATK can reach 999 and DEF 655. With the stat uncap switch on as well, its 999 DEF wins. The equipment
+  notes (compare, effect lines) follow the same caps.
+- **Effects:** the Aries shield adds ATK +10 (`$80:DE6C`); the Wisdom rings add INT +30; the Royal sword, Firangi,
+  Scramsax, Twin bow and Flame sword act twice (every other action: the turn is repeated once; the state is kept
+  in the port, not in saved RAM); the Spirit ring halves AP costs, rounding up, in either slot (all six places
+  the game reads a cost); the Ivory charm halves magic damage and blocks instant death; the Life armour, Ivory
+  charm and Cupid lyre each heal 1 HP a step and stack (`$87:A71A`); the Light bangle cures its wearer's status
+  in every battle frame, for every member who wears one.
+- The Star shield keeps its death immunity. The hack compares the wrong slot and loses it; that is treated as a
+  bug.
+- A member's ATK and DEF from gear are recalculated by the game when their equipment changes, as in the original.
+  Turning the switch on or off does not recalculate them at once.
+
+### Dragons
+- Breaths cost AP (3 to 26) and breaths of the same level have the same power (125 / 250 / 375). HolyLite hits
+  every enemy. The dragon forms' AP costs drop (7/10/12/20/27/30/40/50/60 become 5/5/5/13/13/13/13/24/52), and
+  Puka's goes from 40 to 45.
+- A dragon that runs out of AP turns back into Ryu with 1 AP (`$84:D79B`).
+
+### Shops, flea market and chests
+- 27 shop rows in 17 shops sell the hack's stock (`$87:F637`, `$87:F753`), the flea market sells its stock in
+  all three stages (stage 3 has the ultimate weapons; `$87:ED24`), and five chests hold its items (Tock's top
+  holds Oroboros; `$87:940F`).
+- **Randomizer.** With the randomizer on, it wins for whatever it shuffles: a randomized chest or a shuffled shop
+  keeps the randomizer's item. Shops it does not shuffle and chests it leaves alone get the hack's stock.
+
+### How it was checked
+Headless runs from a chapter-5 party, the switch off and on:
+- A physical hit at ATK 200 on DEF 20 (chapter 2 divisor): 150/166/183 off, 195/216/238 on (x1.3).
+- An IcyDR hit on a Blurb (ice x3): 216 became 648. Bleu's Frost on a Blurb: 66 became 198, and its HP dropped by
+  198. Wisdom: Flame's base 40 became 51 at INT 120, Frost's 60 became 77.
+- Spirit ring: two Frosts (hack cost 4) took 8 AP without it and 4 with it; off, the ring changed nothing.
+- Flame sword: 11 hits by Ryu in 6 turns on, 6 off.
+- Ivory charm: Blaze's fire spell did 32/30/35 to the party without it and 16/15/17 with it; off, no change.
+- Walking 10 steps at 50 HP: Life armour or Ivory charm +10 (as the original), Cupid lyre +10 (original: 0),
+  Life armour and Ivory together +20 (original: +10).
+- Light bangle: two wearers' status bytes cleared in battle, a member without one kept them.
+- Bleu's and Ox's battle spell lists show the hack's lists; Sap shows the hack's AP 5.
+
+Not checked in a running game: the shops, the flea market and the chests (no test reaches them yet; they use the
+same read sites the randomizer was checked on), the dragon AP costs and AP exhaustion (no test save has a dragon),
+and the level-up spell message.
+
 ## New choices of existing options
 
 - **Shared EXP** (`shared_exp.txt`) has three choices:
@@ -113,5 +194,15 @@ These are features of the hack that nobody could locate in its code or data, so 
 - torches
 - the desert tiles
 
-The hack's dialogue is left out on purpose. So are its balance, element, spell, gear, shop, chest and flea-market
-changes, which belong to a separate switch.
+The hack's dialogue is left out on purpose, and so are its spell names and help texts.
+
+Parts of the hack's balance are also left out:
+- its zombie stat rewrite and zombie immunity to sleep and silence (which also wipes other statuses);
+- an effect it runs for every actor after each action (`$83:AA19`);
+- two item effects it re-points (`$84:CC9B`, `$84:CCE1`);
+- its battle EXP cap of 19,999 (`$83:D04F`): the victory message has four digits and shows 19,999 as "9999", so
+  the cap stays 9999;
+- Ryu's and Gobi's spell lists: they need the field white magic and Gobi's fish-form command, which the original
+  does not have. Both keep no list.
+- The fusion multipliers that the hack swaps (`$81:F3B6`) go with the fusion order, not with the balance; the
+  fusion order switch keeps the original multipliers.

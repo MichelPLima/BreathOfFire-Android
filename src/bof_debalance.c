@@ -32,7 +32,8 @@
  *    costs in either slot (6 readers), Ivory charm halves magic and blocks instant death, walking heals stack
  *    (Life armour, Ivory, Cupid: +1 HP a step each), Light bangle cures its wearers' status every battle frame.
  *    The Star shield keeps its death immunity (the hack compares the wrong slot and loses it).
- *  - Caps (src/bof_defx.c): damage 9,999, ATK 999, DEF 655 (uncap on: 999), battle EXP total 19,999.
+ *  - Caps (src/bof_defx.c): damage 9,999, ATK 999, DEF 655 (uncap on: 999). The hack's 19,999 EXP a battle is left
+ *    out: the victory message shows four digits.
  *  - Dragons: breaths cost AP (3 to 26), same-level breaths have the same power (125/250/375), HolyLite hits every
  *    enemy, and a dragon that runs out of AP turns back into Ryu with 1 AP ($84:D79B).
  *  - Shops, the flea market (its stage 3 sells the ultimate weapons) and five chests (Tock's top holds Oroboros)
@@ -109,10 +110,14 @@ void BofDeBalanceNames(void)
 
 static int is_defx_site(uint32 pc) { return pc == 0x80DF19u || pc == 0x80DF1Eu; }   /* the DEF cap: src/bof_defx.c */
 
+/* The hack raises a battle's EXP cap to 19,999 ($83:D04F/D054), but the victory message has four digits and shows
+ * 19,999 as "9999" (checked: Ruga at 16x EXP). Left at the original 9999 so what the message says is what is given. */
+static int is_left_out(uint32 pc) { return pc == 0x83D04Fu || pc == 0x83D054u; }
+
 static void apply_ops(int want)
 {
     for (int i = 0; i < kBofDeOpCount; i++) {
-        if (is_defx_site(kBofDeOps[i].pc24)) continue;
+        if (is_defx_site(kBofDeOps[i].pc24) || is_left_out(kBofDeOps[i].pc24)) continue;
         if (!want) snes_mod_operand_clear(kBofDeOps[i].pc24);
         else if (!snes_mod_operand_set(kBofDeOps[i].pc24, kBofDeOps[i].value))
             fprintf(stderr, "[de-balance] no mod_operand at $%06X\n", (unsigned)kBofDeOps[i].pc24);
