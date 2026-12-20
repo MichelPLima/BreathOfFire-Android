@@ -193,6 +193,9 @@ static const SnesDesktopHostGame kGameHost = {
      * on OpenGL, split the frozen picture (snesrecomp docs/SETTINGS_MENU.md, "Previewable rows"). */
     .settings_preview    = 1,
     .smoothing_supported = 1,
+    /* The host's SHADER row (assets/shaders/*.glslp, *.slangp). BoF's own compare page listed the presets
+     * until it was retired for the rows above; without this flag the Esc menu had no shader choice at all. */
+    .shader_supported    = 1,
     /* The Esc menu's Jukebox page plays songs on a private sound chip while the game stays frozen. */
     .settings_menu_audio = BofJukeboxMenuAudio,
     /* Smooth motion (src/bof_motion.c): pictures between frames on screens faster than 60 Hz. */
