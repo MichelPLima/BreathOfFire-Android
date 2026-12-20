@@ -31,6 +31,7 @@
  * Options: menu_compare.txt, menu_exp.txt, menu_spell.txt, menu_owned.txt (on/off), Companion Launcher rows and
  * in-game rows. Tests: BOF_MENU_LOG=1 logs what each panel shows; BOF_MENU=on|off overrides all four. */
 #include "bof_menuinfo.h"
+#include "bof_rando.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -191,7 +192,8 @@ static uint16_t shop_word(void)
     const int shop = g_ram[0x0E0E], row = g_ram[0x0F10];
     if (shop >= 36 || row >= 8) return 0;
     const uint8_t *p = rom(0xA7F900u + shop * 2);
-    const uint8_t id = rom(0xA70000u + (p[0] | p[1] << 8))[row];
+    uint8_t id = rom(0xA70000u + (p[0] | p[1] << 8))[row];
+    BofRandoShopRow(shop, row, &id);                     /* the randomizer's shop stock, when it shuffles shops */
     if (shop < 18) return (uint16_t)(0x0100 | id);
     return id < 0x60 ? (uint16_t)(0x1100 | id) : (uint16_t)(0x2100 | (id - 0x60));
 }

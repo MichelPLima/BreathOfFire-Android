@@ -35,6 +35,7 @@ typedef struct BofRandoOptions {
     int hidden;            /* hidden search spots */
     int fishing;           /* the four one-time fishing secret spots that hold equipment */
     int traps;             /* trapped chests (container 1-6) */
+    int shops;             /* shop stock (v2): part of the seed key only when on, so v1 seeds keep their hash */
 } BofRandoOptions;
 
 /* All candidate locations in the image, in a fixed order (chests by list, hidden spots by list, fishing in code
@@ -58,6 +59,17 @@ int BofRandoEligible(const BofRandoLoc *loc, const BofRandoOptions *opt);
  * Returns the number of locations that take part. */
 int BofRandoGenerate(const BofRandoLoc *locs, int n, const BofRandoOptions *opt, uint64_t key,
                      uint16_t *out_words);
+
+/* Shops: 36 lists of 8 one-byte ids at the pointers in $A7:F900 (shops 0-17 sell items, 18-35 equipment: id < $60
+ * a weapon, else armour id + $60; a zero ends a list early). kBofShopBytes covers every list ($A7:F964-$FA9F,
+ * 9 bytes a shop: 8 ids and the shop's own byte). */
+enum { kBofShops = 36, kBofShopItemShops = 18, kBofShopBase = 0xF964, kBofShopBytes = 36 * 9 };
+/* Fill out[] (indexed by bank-$A7 address - kBofShopBase) with the shop bytes, shuffled when opt->shops: each class's
+ * ids among its own shops, key items and list ends left in place, no shop selling one id twice. Returns -1 if the
+ * shop table is not laid out as in the USA ROM, else the number of slots that take part. */
+int BofRandoShops(const uint8_t *rom, size_t size, const BofRandoOptions *opt, uint64_t key, uint8_t *out);
+/* The shop slot's item word (for names and checks). */
+uint16_t BofRandoShopWord(int shop, uint8_t id);
 
 /* The item's name from its record in the image (8 bytes, the game's letter codes), for the spoiler log. */
 void BofRandoItemName(const uint8_t *rom, size_t size, uint16_t word, char *out, size_t cap);

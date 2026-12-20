@@ -155,8 +155,9 @@ int BofRandoEligible(const BofRandoLoc *l, const BofRandoOptions *opt)
 uint64_t BofRandoSeedKey(const char *seed_text, const BofRandoOptions *opt)
 {
     char canon[512];
-    snprintf(canon, sizeof canon, "%s|seed=%s|hidden=%d|fishing=%d|traps=%d", BOF_RANDO_GENERATOR,
-             seed_text ? seed_text : "", opt->hidden ? 1 : 0, opt->fishing ? 1 : 0, opt->traps ? 1 : 0);
+    snprintf(canon, sizeof canon, "%s|seed=%s|hidden=%d|fishing=%d|traps=%d%s", BOF_RANDO_GENERATOR,
+             seed_text ? seed_text : "", opt->hidden ? 1 : 0, opt->fishing ? 1 : 0, opt->traps ? 1 : 0,
+             opt->shops ? "|shops=1" : "");
     uint64_t h = 0xCBF29CE484222325ull;
     for (const unsigned char *p = (const unsigned char *)canon; *p; p++) { h ^= *p; h *= 0x100000001B3ull; }
     return h;
@@ -238,6 +239,66 @@ int BofRandoGenerate(const BofRandoLoc *locs, int n, const BofRandoOptions *opt,
     return m;
 }
 
+/* ---- shops ---------------------------------------------------------------------------------------------- */
+
+uint16_t BofRandoShopWord(int shop, uint8_t id)
+{
+    if (shop < kBofShopItemShops) return (uint16_t)(0x0100 | id);
+    return id < 0x60 ? (uint16_t)(0x1100 | id) : (uint16_t)(0x2100 | (id - 0x60));
+}
+
+/* Shop stock uses its own PCG32 stream (key ^ "SHOP"), so turning shops on never changes the chest placement of
+ * the same seed text beyond the key's own change. Per class: Fisher-Yates over the eligible slots in shop order,
+ * then any shop that sells one id twice swaps the repeat with a random eligible slot of another shop that takes
+ * it without a repeat on either side (up to 64 tries a repeat; a repeat that cannot be fixed is left). */
+int BofRandoShops(const uint8_t *rom, size_t size, const BofRandoOptions *opt, uint64_t key, uint8_t *out)
+{
+    if (!rom || size < lorom(0xA7, 0xFFFF)) return -1;
+    for (int b = 0; b < kBofShopBytes; b++) out[b] = rom[lorom(0xA7, kBofShopBase + b)];
+    for (int sh = 0; sh < kBofShops; sh++)
+        if (rd16(rom, lorom(0xA7, 0xF900 + sh * 2)) != kBofShopBase + sh * 9) return -1;
+    if (!opt->shops) return 0;
+    uint64_t s = key ^ 0x53484F5053484F50ull;
+    const uint64_t b0 = splitmix64(&s), c0 = splitmix64(&s);
+    Pcg32 rng;
+    pcg32_seed(&rng, b0, c0);
+    int total = 0;
+    for (int cls = 0; cls < 2; cls++) {
+        int slot[kBofShopBytes], m = 0;
+        const int first = cls ? kBofShopItemShops : 0, last = cls ? kBofShops : kBofShopItemShops;
+        for (int sh = first; sh < last; sh++)
+            for (int r = 0; r < 8; r++) {
+                const int at = sh * 9 + r;
+                if (!out[at]) break;                                     /* list end */
+                if (BofRandoIsKey(BofRandoShopWord(sh, out[at]))) continue;
+                slot[m++] = at;
+            }
+        for (int i = m - 1; i >= 1; i--) {
+            const int j = (int)pcg32_bounded(&rng, (uint32_t)(i + 1));
+            const uint8_t t = out[slot[i]]; out[slot[i]] = out[slot[j]]; out[slot[j]] = t;
+        }
+        for (int i = 0; i < m; i++) {
+            const int sh = slot[i] / 9;
+            for (int tries = 0; tries < 64; tries++) {
+                int dup = 0;
+                for (int r = 0; r < 8; r++) dup |= sh * 9 + r != slot[i] && out[sh * 9 + r] == out[slot[i]];
+                if (!dup) break;
+                const int k = slot[pcg32_bounded(&rng, (uint32_t)m)], sk = k / 9;
+                if (sk == sh) continue;
+                int bad = 0;
+                for (int r = 0; r < 8; r++) {
+                    bad |= out[sk * 9 + r] == out[slot[i]] && sk * 9 + r != k;     /* repeat in the other shop */
+                    bad |= out[sh * 9 + r] == out[k] && sh * 9 + r != slot[i];     /* or in this one */
+                }
+                if (bad) continue;
+                const uint8_t t = out[slot[i]]; out[slot[i]] = out[k]; out[k] = t;
+            }
+        }
+        total += m;
+    }
+    return total;
+}
+
 /* ---- names for the spoiler ------------------------------------------------------------------------------- */
 
 void BofRandoItemName(const uint8_t *rom, size_t size, uint16_t word, char *out, size_t cap)
@@ -264,6 +325,7 @@ void BofRandoItemName(const uint8_t *rom, size_t size, uint16_t word, char *out,
         else if (c >= 0x81 && c <= 0x9A) ch = (char)('a' + c - 0x81);
         else if (c >= 0x30 && c <= 0x39) ch = (char)c;
         else if (c == 0x2E || c == 0x28 || c == 0x29 || c == 0x2D) ch = (char)c;
+        else if (c == 0x7F) ch = ' ';                         /* the gap in "Herb x9" */
         else ch = '?';
         out[n++] = ch;
     }

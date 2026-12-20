@@ -47,7 +47,7 @@ static const char kIni[] = "randomizer.ini";
 static const char *const kPresets[] = { "standard", "chests", "everything", "custom" };
 
 typedef struct Config {
-    int enabled, new_seed, preset;
+    int enabled, new_seed, preset, shops;
     BofRandoOptions custom;
     char seed[65];
 } Config;
@@ -63,6 +63,8 @@ static int s_eligible, s_moved;
 static BofRandoLoc s_locs[kBofRandoMaxLocs];
 static uint16_t s_words[kBofRandoMaxLocs];
 static int s_n;
+static uint8_t s_shop[kBofShopBytes];   /* shop bytes as sold this seed */
+static int s_shops_on;
 
 /* ---- randomizer.ini --------------------------------------------------------------------------------------- */
 
@@ -103,23 +105,28 @@ static void read_config(Config *c)
             else if (!strcmp(key, "Hidden")) c->custom.hidden = on_word(val);
             else if (!strcmp(key, "Fishing")) c->custom.fishing = on_word(val);
             else if (!strcmp(key, "Traps")) c->custom.traps = on_word(val);
+            else if (!strcmp(key, "Shops")) c->shops = on_word(val);
         }
         if (f) fclose(f);
     }
     const char *e;
     if ((e = getenv("BOF_RANDO")) && *e) c->enabled = on_word(e);
     if ((e = getenv("BOF_RANDO_SEED")) && *e) { clean_seed(e, c->seed, sizeof c->seed); c->new_seed = 0; }
+    if ((e = getenv("BOF_RANDO_SHOPS")) && *e) c->shops = on_word(e);
     if ((e = getenv("BOF_RANDO_PRESET")) && *e) for (int i = 0; i < 4; i++) if (!strcmp(e, kPresets[i])) c->preset = i;
 }
 
 static BofRandoOptions options_of(const Config *c)
 {
+    BofRandoOptions o;
     switch (c->preset) {
-    case 1: return (BofRandoOptions){ 0, 0, 1 };   /* chests: every chest, drawer and pot, traps included */
-    case 2: return (BofRandoOptions){ 1, 1, 1 };   /* everything */
-    case 3: return c->custom;
-    default: return (BofRandoOptions){ 1, 0, 1 };  /* standard: chests and hidden spots */
+    case 1: o = (BofRandoOptions){ 0, 0, 1, 0 }; break;   /* chests: every chest, drawer and pot, traps included */
+    case 2: o = (BofRandoOptions){ 1, 1, 1, 0 }; break;   /* everything */
+    case 3: o = c->custom; break;
+    default: o = (BofRandoOptions){ 1, 0, 1, 0 }; break;  /* standard: chests and hidden spots */
     }
+    o.shops = c->shops;                                    /* its own row, with any preset */
+    return o;
 }
 
 /* A new seed text: 10 letters and digits (no 0/O/1/I) from the clock and the process. */
@@ -267,9 +274,9 @@ static void write_files(const uint8_t *rom, size_t size)
         if (f) {
             fprintf(f, "{\n  \"generator\": \"%s\",\n  \"seed\": \"", BOF_RANDO_GENERATOR);
             for (const char *p = s_cfg.seed; *p; p++) fprintf(f, (*p == '"' || *p == '\\') ? "\\%c" : "%c", *p);
-            fprintf(f, "\",\n  \"hash\": \"%s\",\n  \"options\": {\"preset\": \"%s\", \"hidden\": %s, \"fishing\": %s, \"traps\": %s},\n",
+            fprintf(f, "\",\n  \"hash\": \"%s\",\n  \"options\": {\"preset\": \"%s\", \"hidden\": %s, \"fishing\": %s, \"traps\": %s, \"shops\": %s},\n",
                     s_hash, kPresets[s_cfg.preset], s_opt.hidden ? "true" : "false", s_opt.fishing ? "true" : "false",
-                    s_opt.traps ? "true" : "false");
+                    s_opt.traps ? "true" : "false", s_opt.shops ? "true" : "false");
             fprintf(f, "  \"placement\": [\n");
             int first = 1;
             for (int i = 0; i < s_n; i++) {
@@ -304,6 +311,18 @@ static void write_files(const uint8_t *rom, size_t size)
                 fprintf(f, "%-7s %4d  %03X  %4d  %5d  %-10s (%s)\n", kind, s_locs[i].flag, s_locs[i].map,
                         s_locs[i].x / 16, s_locs[i].y / 16, now, was);
         }
+        if (s_shops_on) {
+            fprintf(f, "\nShops (number as the game counts them; 0-17 items, 18-35 equipment)\n");
+            for (int sh = 0; sh < kBofShops; sh++) {
+                fprintf(f, "shop %2d:", sh);
+                for (int r = 0; r < 8 && s_shop[sh * 9 + r]; r++) {
+                    char name[24];
+                    BofRandoItemName(rom, size, BofRandoShopWord(sh, s_shop[sh * 9 + r]), name, sizeof name);
+                    fprintf(f, " %s", name);
+                }
+                fprintf(f, "\n");
+            }
+        }
         fclose(f);
     }
 }
@@ -336,6 +355,25 @@ uint32 BofRandoHiddenItem(CpuState *cpu, uint32 pc24)
     if (!s_active || !w) return 0;
     g_ram[0] = (uint8)w;
     g_ram[1] = (uint8)(w >> 8);
+    return 0;
+}
+
+int BofRandoShopRow(int shop, int row, uint8_t *id)
+{
+    if (!s_active || !s_shops_on || shop < 0 || shop >= kBofShops || row < 0 || row >= 8) return 0;
+    *id = s_shop[shop * 9 + row];
+    return 1;
+}
+
+/* Shop stock reads (recomp/bank07.cfg): X = the bank-$A7 address the id was just loaded from. */
+uint32 BofRandoShopId(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    const unsigned at = (unsigned)cpu->X - kBofShopBase;
+    if (!s_active || !s_shops_on || at >= kBofShopBytes || at % 9 == 8) return 0;
+    if (getenv("BOF_RANDO_PROBE") && (cpu->A & 0xFF) != s_shop[at])
+        fprintf(stderr, "[rando-probe] shop %d row %u at %06X: %02X -> %02X\n", g_ram[0x0E0E], at % 9, pc24, cpu->A & 0xFF, s_shop[at]);
+    cpu->A = (uint16)((cpu->A & 0xFF00) | s_shop[at]);
     return 0;
 }
 
@@ -390,6 +428,16 @@ void BofRandoApply(void)
             break;
         }
     }
+    if (s_opt.shops) {
+        static const uint32 kShopHooks[] = { 0x87F637u, 0x87F753u, 0x87FEF2u, 0x87FF14u };
+        if (BofRandoShops(rom, size, &s_opt, s_key, s_shop) < 0) fprintf(stderr, "[rando] the shop table is not where the USA ROM has it; shops stay\n");
+        else {
+            s_shops_on = 1;
+            for (size_t i = 0; i < sizeof kShopHooks / sizeof kShopHooks[0]; i++)
+                if (!snes_mod_hook_arm(kShopHooks[i], true)) s_shops_on = 0;
+            if (!s_shops_on) fprintf(stderr, "[rando] no shop mod_hooks in this build; shops stay\n");
+        }
+    }
     /* Chests and hidden spots: mod_hooks give the placed word, so the cartridge image is never written and no
      * compiled body is invalidated (writing the tables in memory sent 533 of them to the interpreter). */
     if (!snes_mod_hook_arm(kChestHook, true) || !snes_mod_hook_arm(kHiddenHook, true)) {
@@ -417,6 +465,10 @@ void BofRandoOnMachineReady(void)
     /* armed again here, after the machine exists, like every other hook in this port */
     snes_mod_hook_arm(kChestHook, true);
     snes_mod_hook_arm(kHiddenHook, true);
+    if (s_shops_on) {
+        static const uint32 kShopHooks[] = { 0x87F637u, 0x87F753u, 0x87FEF2u, 0x87FF14u };
+        for (size_t i = 0; i < sizeof kShopHooks / sizeof kShopHooks[0]; i++) snes_mod_hook_arm(kShopHooks[i], true);
+    }
     write_files(g_snes->cart->rom, g_snes->cart->romImageSize);
     if (!RtlSetSaveBaseRoot(s_root)) fprintf(stderr, "[rando] could not use %s for saves\n", s_root);
     else fprintf(stderr, "[rando] saves in %s\n", s_root);
@@ -462,6 +514,12 @@ void BofRandoBeforeFrame(void)
     const int jump = abs(hx - px) > 32 || abs(hy - py) > 32;
     px = hx; py = hy;
     if (here != map || jump) {
+        /* Test only: BOF_RANDO_PROBE_GOLD=n gives the party n gold on arriving in a new map (shop buy tests). */
+        const char *g = getenv("BOF_RANDO_PROBE_GOLD");
+        if (g && here != map && map >= 0) {
+            const unsigned n = (unsigned)strtoul(g, NULL, 10);
+            g_ram[0x5020] = (uint8_t)n; g_ram[0x5021] = (uint8_t)(n >> 8); g_ram[0x5022] = (uint8_t)(n >> 16);
+        }
         map = here;
         fprintf(stderr, "[rando-probe] frame %u map %03X at %d,%d\n", frame, here, g_ram[0x0C94] | g_ram[0x0C95] << 8, g_ram[0x0C96] | g_ram[0x0C97] << 8);
     }

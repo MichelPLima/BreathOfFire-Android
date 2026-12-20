@@ -234,6 +234,9 @@ public static class NativeConfig
             "With the Custom preset: shuffle the Dragon gear from the four secret fishing spots. A fishing spot never gets a gold bag.", Choices: OnOffItems), "Fishing"),
         (new("rando.traps", "Randomizer", "Trapped chests (Custom)", OptionKind.Choice, OptionValue.From("on"),
             "With the Custom preset: shuffle trapped chests too. The trap still springs, then the chest gives its new item.", Choices: OnOffItems), "Traps"),
+        (new("rando.shops", "Randomizer", "Shops", OptionKind.Choice, OptionValue.From("off"),
+            "On shuffles what the shops sell, with any preset: items among the item shops, weapons and armour among the equipment shops. Prices stay each item's own, no shop sells the same thing twice, and the rods, bait and G.Bar stay where they are.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "Shops"),
     };
 
     // ---------------------------------------------------------------- keys kept in lists and in keybinds.ini

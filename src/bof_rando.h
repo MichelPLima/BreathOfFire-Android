@@ -16,5 +16,9 @@ void BofRandoBeforeFrame(void);
 /* mod_hooks in recomp/bank07.cfg */
 uint32 BofRandoChestItem(CpuState *cpu, uint32 pc24);
 uint32 BofRandoHiddenItem(CpuState *cpu, uint32 pc24);
+uint32 BofRandoShopId(CpuState *cpu, uint32 pc24);
+/* The id a shop sells in a row this run (the shuffled one when shop stock is on). Returns 0 when the randomizer
+ * does not change shops, and the caller reads the ROM as usual. */
+int BofRandoShopRow(int shop, int row, uint8_t *id);
 
 #endif

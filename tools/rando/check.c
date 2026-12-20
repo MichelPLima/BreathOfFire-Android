@@ -35,7 +35,7 @@ int main(int argc, char **argv)
     int fail = 0;
     if (n < 0 || counts[0] != 335 || counts[1] != 25 || counts[2] != 4) { printf("FAIL: location counts\n"); fail = 1; }
 
-    static const BofRandoOptions presets[] = { { 1, 0, 1 }, { 0, 0, 1 }, { 1, 1, 1 }, { 0, 1, 0 }, { 1, 0, 0 } };
+    static const BofRandoOptions presets[] = { { 1, 0, 1, 0 }, { 0, 0, 1, 0 }, { 1, 1, 1, 0 }, { 0, 1, 0, 0 }, { 1, 0, 0, 0 } };
     static const char *const pname[] = { "standard", "chests", "everything", "fish-only+chests", "no-traps" };
     static uint16_t a[kBofRandoMaxLocs], b[kBofRandoMaxLocs], s1[kBofRandoMaxLocs], s2[kBofRandoMaxLocs];
     for (size_t p = 0; p < sizeof presets / sizeof presets[0] && n > 0; p++) {
@@ -61,8 +61,42 @@ int main(int argc, char **argv)
                (double)moved / seeds, bad ? "FAIL" : "ok");
         fail |= bad != 0;
     }
+    /* Shops: per class the multiset is kept, key items and list ends stay, no shop sells one id twice (counted). */
+    {
+        static uint8_t base[kBofShopBytes], a1[kBofShopBytes], a2[kBofShopBytes];
+        BofRandoOptions off = { 1, 0, 1, 0 }, on = { 1, 0, 1, 1 };
+        int bad = 0, slots = 0;
+        long repeats = 0, moved = 0;
+        if (BofRandoShops(rom, size, &off, 0, base) != 0) { printf("FAIL: shop table layout\n"); bad++; }
+        for (int s = 0; s < seeds && bad < 5; s++) {
+            char text[32];
+            snprintf(text, sizeof text, "%d", s);
+            const uint64_t key = BofRandoSeedKey(text, &on);
+            slots = BofRandoShops(rom, size, &on, key, a1);
+            BofRandoShops(rom, size, &on, key, a2);
+            if (memcmp(a1, a2, sizeof a1)) { printf("FAIL shops seed %s: not deterministic\n", text); bad++; }
+            for (int cls = 0; cls < 2; cls++) {
+                int h1[256] = { 0 }, h2[256] = { 0 };
+                for (int sh = cls ? 18 : 0; sh < (cls ? 36 : 18); sh++)
+                    for (int r = 0; r < 9; r++) {
+                        const int at = sh * 9 + r;
+                        if (r == 8) { if (a1[at] != base[at]) { printf("FAIL shops seed %s: shop byte 8 changed\n", text); bad++; } continue; }
+                        h1[base[at]]++; h2[a1[at]]++;
+                        moved += a1[at] != base[at];
+                        const int keyb = !base[at] || BofRandoIsKey(BofRandoShopWord(sh, base[at]));
+                        const int keya = !a1[at] || BofRandoIsKey(BofRandoShopWord(sh, a1[at]));
+                        if ((keyb || keya) && a1[at] != base[at]) { printf("FAIL shops seed %s: key item or list end moved\n", text); bad++; }
+                        for (int q = 0; q < r; q++) repeats += a1[at] && a1[sh * 9 + q] == a1[at] && base[sh * 9 + q] != base[at];
+                    }
+                if (memcmp(h1, h2, sizeof h1)) { printf("FAIL shops seed %s: stock duplicated or lost\n", text); bad++; }
+            }
+        }
+        printf("%-18s %d seeds, %d slots take part, %.1f moved per seed, %ld new repeats in a shop: %s\n", "shops", seeds, slots,
+               (double)moved / seeds, repeats, bad || repeats ? "FAIL" : "ok");
+        fail |= bad != 0 || repeats != 0;
+    }
     /* Golden fingerprint: same seed and options must give this on every machine. */
-    const BofRandoOptions std = { 1, 0, 1 };
+    const BofRandoOptions std = { 1, 0, 1, 0 };
     const uint64_t key = BofRandoSeedKey("BOF", &std);
     char h8[9];
     BofRandoHash8(key, h8);
