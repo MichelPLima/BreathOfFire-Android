@@ -13,6 +13,9 @@ int BofDefxNamesOn(void);
 int BofDefxUncapOn(void);
 unsigned BofDefxDefCap(void);   /* 511, 655 (Definitive balance) or 999 (uncap) */
 void BofDefxApplyCaps(void);    /* after the uncap or the Definitive balance switch changes */
+/* Reloads a front-row member's field palette as $84:EA92 does (Kaiser's for Ryu after the ending) and has the game
+ * upload it. Field only, at a frame boundary. */
+void BofDefxMemberPalette(uint8 *ram, uint16 blk);
 uint32 BofDefxExpCount(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpLoop(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpReserve(CpuState *cpu, uint32 pc24);

@@ -1,9 +1,9 @@
 /* Archipelago network client: the protocol on a worker thread (see bof_ap_net.h and docs/ARCHIPELAGO.md).
  *
- * Transport: libcurl WebSocket in detached mode (CURLOPT_CONNECT_ONLY = 2, curl_ws_send / curl_ws_recv), TLS by
- * Schannel for wss://. libcurl offers no permessage-deflate, so the server (Python websockets, which only enables
- * compression when the client asks for it) talks to us uncompressed. A host with no scheme is tried as wss://
- * first, then ws://, as Archipelago's own clients do. libcurl answers the server's pings itself.
+ * Transport: src/bof_ws.c, a WebSocket client on a libcurl connection (TLS by Schannel for wss://) that asks for
+ * permessage-deflate (RFC 7692), as Archipelago's server wants (it warns clients that do not compress); a server
+ * that declines gets an uncompressed connection. A host with no scheme is tried as wss:// first, then ws://, as
+ * Archipelago's own clients do. bof_ws answers the server's pings and closes politely when the client stops.
  *
  * Protocol (Archipelago "network protocol.md"): RoomInfo -> GetDataPackage (the room's games) -> Connect
  * (items_handling 7: the server sends every item, our own included, so it is the only source of truth) ->
@@ -24,6 +24,8 @@
 #ifdef BOF_ARCHIPELAGO
 #include <curl/curl.h>
 #include <yyjson.h>
+
+#include "bof_ws.h"
 #endif
 
 #ifdef _WIN32
@@ -108,20 +110,13 @@ static void read_item(yyjson_val *o, BofApNetItem *it)
 
 /* ---------------------------------------------------------------- socket */
 
-typedef struct Conn { CURL *curl; char *msg; size_t msg_n, msg_cap; } Conn;
+typedef struct Conn { BofWs *ws; } Conn;
 
 static int ws_send_text(Conn *c, const char *text, size_t n)
 {
-    size_t off = 0;
-    int spins = 0;
-    while (off < n) {
-        size_t sent = 0;
-        const CURLcode r = curl_ws_send(c->curl, text + off, n - off, &sent, 0, CURLWS_TEXT);
-        off += sent;
-        if (r == CURLE_AGAIN) { if (++spins > 2000) return 0; Sleep(5); continue; }
-        if (r != CURLE_OK) { fprintf(stderr, "[ap] send failed: %s\n", curl_easy_strerror(r)); return 0; }
-    }
-    return 1;
+    if (bof_ws_send_text(c->ws, text, n)) return 1;
+    fprintf(stderr, "[ap] send failed: %s\n", bof_ws_error(c->ws));
+    return 0;
 }
 
 static int send_doc(Conn *c, yyjson_mut_doc *doc)
@@ -406,33 +401,17 @@ static int handle_message(Conn *c, const char *text, size_t n)
 
 /* ---------------------------------------------------------------- worker */
 
+static int on_message(void *ud, const char *data, size_t n, int binary)
+{
+    (void)binary;
+    return handle_message((Conn *)ud, data, n);
+}
+
 static int pump(Conn *c)
 {
-    for (;;) {
-        char buf[16384];
-        size_t got = 0;
-        const struct curl_ws_frame *meta = NULL;
-        const CURLcode r = curl_ws_recv(c->curl, buf, sizeof buf, &got, &meta);
-        if (r == CURLE_AGAIN) return 1;
-        if (r != CURLE_OK) { fprintf(stderr, "[ap] connection lost: %s\n", curl_easy_strerror(r)); return 0; }
-        if (!meta) return 1;
-        if (meta->flags & CURLWS_CLOSE) { fprintf(stderr, "[ap] the server closed the connection\n"); return 0; }
-        if (!(meta->flags & (CURLWS_TEXT | CURLWS_BINARY | CURLWS_CONT))) continue;   /* ping/pong */
-        if (c->msg_n + got > c->msg_cap) {
-            size_t cap = c->msg_cap ? c->msg_cap : 65536;
-            while (cap < c->msg_n + got) cap *= 2;
-            char *m = (char *)realloc(c->msg, cap);
-            if (!m) return 0;
-            c->msg = m; c->msg_cap = cap;
-        }
-        memcpy(c->msg + c->msg_n, buf, got);
-        c->msg_n += got;
-        if (meta->bytesleft == 0 && !(meta->flags & CURLWS_CONT)) {
-            const int ok = handle_message(c, c->msg, c->msg_n);
-            c->msg_n = 0;
-            if (!ok) return 0;
-        }
-    }
+    if (bof_ws_poll(c->ws, on_message, c)) return 1;
+    fprintf(stderr, "[ap] %s\n", bof_ws_error(c->ws));
+    return 0;
 }
 
 static int flush_out(Conn *c)
@@ -487,20 +466,12 @@ static int flush_out(Conn *c)
 
 static int open_url(Conn *c, const char *url)
 {
-    c->curl = curl_easy_init();
-    if (!c->curl) return 0;
-    curl_easy_setopt(c->curl, CURLOPT_URL, url);
-    curl_easy_setopt(c->curl, CURLOPT_CONNECT_ONLY, 2L);
-    curl_easy_setopt(c->curl, CURLOPT_CONNECTTIMEOUT, 10L);
-    curl_easy_setopt(c->curl, CURLOPT_USERAGENT, "BreathOfFireRecomp-AP");
-    const CURLcode r = curl_easy_perform(c->curl);
-    if (r != CURLE_OK) {
-        fprintf(stderr, "[ap] %s: %s\n", url, curl_easy_strerror(r));
-        curl_easy_cleanup(c->curl);
-        c->curl = NULL;
-        return 0;
-    }
-    fprintf(stderr, "[ap] connected to %s\n", url);
+    char err[300];
+    const char *nd = getenv("BOF_AP_NO_DEFLATE");   /* test only: connect without asking for compression */
+    c->ws = bof_ws_open(url, nd && *nd && strcmp(nd, "0") ? 0 : kBofWs_OfferDeflate, "BreathOfFireRecomp-AP", err, sizeof err);
+    if (!c->ws) { fprintf(stderr, "[ap] %s: %s\n", url, err); return 0; }
+    if (bof_ws_deflate(c->ws)) fprintf(stderr, "[ap] connected to %s (compressed: %s)\n", url, bof_ws_extensions(c->ws));
+    else fprintf(stderr, "[ap] connected to %s (uncompressed: the server did not take permessage-deflate)\n", url);
     return 1;
 }
 
@@ -535,9 +506,8 @@ static DWORD WINAPI worker(LPVOID arg)
                 if (!pump(&c) || !flush_out(&c)) break;
                 Sleep(15);
             }
-            curl_easy_cleanup(c.curl);
+            bof_ws_close(c.ws, s_stop ? 1000 : 0);   /* stopping: a polite close; a failed link is just dropped */
         }
-        free(c.msg);
         EnterCriticalSection(&s_lock);
         const int refused = s_state == kBofApNet_Refused;
         const int was_connected = s_state == kBofApNet_Connected;

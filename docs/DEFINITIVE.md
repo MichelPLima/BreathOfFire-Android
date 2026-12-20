@@ -10,6 +10,13 @@ reimplements a few of those rules on the original game as separate switches. You
 - Each switch has a row in the Companion launcher (group **Gameplay**) and in the in-game settings menu (Esc), and
   takes effect at once.
 
+Item, gear and enemy names, the balance gear records and the fusion order are data in the cartridge image. They
+are changed through the engine's guarded image edit (`src/bof_romedit.c`), one edit for all three, so the engine
+knows the image differs from the generated code: while any of them is on, the compiled bodies that the generator
+could only certify for the unchanged image (526 of 11,260) run in the interpreter instead, and the boot report
+says `excluded=526`. That costs about 1% of the native share and nothing in behaviour. With all of them off again
+the image is byte for byte the original (the same fingerprint) and the count is back to 0.
+
 Addresses are SNES `bank:address` in the USA ROM (1.0). The code is in `src/bof_definitive.c`,
 `src/bof_defx.c` and `src/bof_debalance.c`. Each hook checks the exact ROM bytes it was written against when the game is generated
 (`expect_bytes` in `recomp/*.cfg`).
@@ -118,6 +125,14 @@ ACT 255 and MAG 253, with gold hair in Drogen. In battle he has gold hair, a whi
 (SnoDr chosen). Switch off: blue hair and ATK 113 / DEF 109. Over 30,000 frames of auto-battle against enemies
 that silence, Ryu was silenced 0 times with Kaiser and 5 times without it (the other members 1-6 times each, in
 both runs).
+
+Checked again with the guarded image edit (2026-12-20): Kaiser earned, saved at the Dragon Lord to the battery
+save, the game closed, a new process started and Save1 loaded: `$53C0` = `$4B`, INT 255 / ACT 255 and the gold field
+palette. Deis's Sleep forced at Ryu 30 times from one battle state: asleep
+0 times with the switch on and 27 times with it off (balance on or off made no difference). Turning the switch
+on or off while Kaiser is earned recolours Ryu at once, in the field (the palette is reloaded the way the game
+loads it, unless a menu is open, then it waits) and in battle (when his palette is the plain or the gold one;
+a dragon form or a status colour is left to the game's next load).
 
 **Stats:** the playtime statistics keep counting the same game, because no new game starts. A new game is only
 counted when the title screen clears the game block.

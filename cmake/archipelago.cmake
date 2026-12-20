@@ -1,7 +1,10 @@
-# Archipelago client dependencies (src/bof_ap_net.c), fetched at configure time and pinned by SHA-256, never
-# committed: libcurl (curl licence, MIT-style) for the WebSocket, with Schannel for wss:// so no OpenSSL or CA
+# Archipelago client dependencies (src/bof_ap_net.c, src/bof_ws.c), fetched at configure time and pinned by SHA-256,
+# never committed: libcurl (curl licence, MIT-style) for the connection, with Schannel for wss:// so no OpenSSL or CA
 # bundle ships; yyjson (MIT) for JSON. BOF_ARCHIPELAGO=OFF builds the game without the client.
+# permessage-deflate (src/bof_ws.c) uses zlib, found here: the toolchain's static libz, which the engine's
+# persistence core already links, so nothing new is fetched or shipped for it.
 include(FetchContent)
+find_package(ZLIB 1.2.9 REQUIRED)
 
 FetchContent_Declare(bof_curl
     URL https://curl.se/download/curl-8.24.0.tar.xz

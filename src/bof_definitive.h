@@ -14,7 +14,10 @@ int BofDeBalanceOn(void);  /* Definitive balance (src/bof_debalance.c) */
 int BofDeKaiserSet(const uint8_t *ram);                  /* Kaiser unlocked: $7E:53C0 == 'K' (set by the ending) */
 int BofDeKaiser(const uint8_t *ram, uint16_t blk);       /* blk is Ryu's block, Kaiser unlocked, the switch on */
 void BofDeKaiserStats(uint8_t *blk);                     /* Kaiser's ATK/DEF x2 (cap 999), INT/ACT 255 */
-const uint8_t *BofDeKaiserFieldPalette(const uint8_t *ram, uint16_t blk);   /* 32 bytes, or NULL */
+/* After Ryu's usual field palette was copied to $0500/$0700 + at (src/bof_defx.c's party rotate): Kaiser's colours
+ * over it while the switch is on, and noted so a flip of the switch recolours him at once. */
+void BofDeKaiserFieldLoaded(uint8_t *ram, uint16_t blk, unsigned at);
+void BofDefinitiveBeforeFrame(void);   /* src/main.c: Ryu's colours right after CONTINUE AFTER THE ENDING flips */
 uint32 BofDeWarpVisit(CpuState *cpu, uint32 pc24);
 uint32 BofDeWarpVisitPrima(CpuState *cpu, uint32 pc24);
 uint32 BofDeWarpName(CpuState *cpu, uint32 pc24);

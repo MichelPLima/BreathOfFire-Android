@@ -7,10 +7,9 @@
 
 /* Definitive balance (src/bof_debalance.c); the switch itself is BofDeBalanceOn() in src/bof_definitive.c. */
 void BofDeBalanceOnMachineReady(void);
-void BofDeBalanceApply(void);          /* after the switch changes: data, operands */
+void BofDeBalanceApply(void);          /* after the switch changes: operands now, data at the next frame boundary */
 void BofDeBalanceBeforeFrame(void);    /* src/main.c: the members' stat recalc the switch asked for */
 void BofDeBalanceRequestRecalc(void);  /* recalculate the members' stats at the next frame out of battle */
-void BofDeBalanceNames(void);          /* after the Definitive names change: the hack-only gear names */
 int BofDeBalanceOp(uint32 pc24, uint16 *value);   /* the Definitive value of an operand the switch owns, while on */
 unsigned BofDeBalanceAtkMul(void);     /* the physical ATK multiplier in force: 65 on, 100 off */
 int BofDeBalanceShopId(unsigned at, uint8_t *id);     /* at = shop byte - $A7:F964 */
