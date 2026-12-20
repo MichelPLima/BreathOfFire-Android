@@ -429,7 +429,7 @@ void BofRandoApply(void)
         }
     }
     if (s_opt.shops) {
-        static const uint32 kShopHooks[] = { 0x87F637u, 0x87F753u, 0x87FEF2u, 0x87FF14u };
+        static const uint32 kShopHooks[] = { 0x87F637u, 0x87F753u };
         if (BofRandoShops(rom, size, &s_opt, s_key, s_shop) < 0) fprintf(stderr, "[rando] the shop table is not where the USA ROM has it; shops stay\n");
         else {
             s_shops_on = 1;
@@ -466,7 +466,7 @@ void BofRandoOnMachineReady(void)
     snes_mod_hook_arm(kChestHook, true);
     snes_mod_hook_arm(kHiddenHook, true);
     if (s_shops_on) {
-        static const uint32 kShopHooks[] = { 0x87F637u, 0x87F753u, 0x87FEF2u, 0x87FF14u };
+        static const uint32 kShopHooks[] = { 0x87F637u, 0x87F753u };
         for (size_t i = 0; i < sizeof kShopHooks / sizeof kShopHooks[0]; i++) snes_mod_hook_arm(kShopHooks[i], true);
     }
     write_files(g_snes->cart->rom, g_snes->cart->romImageSize);
