@@ -68,7 +68,9 @@ typedef struct FgDoor {
 /* The door records of `map` ($A7:AA00, read by $87:ABE2). Returns the count, up to `cap`. */
 int  BofFgDoors(int map, FgDoor *out, int cap);
 /* A chest of `map` at sheet cell (x & ~15, y & ~15): 1 opened, 0 closed, -1 none ($8A:A000, flags $7E:5400). */
-int  BofFgChestState(int map, unsigned x, unsigned y);
+typedef struct FgChest { uint16_t x, y; uint8_t opened; } FgChest;
+/* The map's chests from the game's own list, with their opened flags as of now. */
+int  BofFgChests(int map, FgChest *out, int cap);
 
 typedef struct FgEnemy {
     int used;                 /* met in a random group, the world map or a story battle */
@@ -85,9 +87,12 @@ void BofFgItemName(int item, char *out, size_t cap);
 int  BofFgPlaceCount(void);
 void BofFgPlaceName(int i, char *out, size_t cap);
 int  BofFgPlaceVisited(int i);
+/* The warp-list place whose town is `map` (the map a world entrance leads to), or -1. */
+int  BofFgPlaceOfMap(int map);
 
 /* ---- options ---------------------------------------------------------------- */
 int  BofFgDetailsAlways(void);  /* bestiary: show an enemy's numbers before it is defeated */
+int  BofFgWindowOn(void);       /* the map also in a second window */
 
 /* ---- host wiring (src/main.c, src/game_rtl.c) ------------------------------- */
 void BofFieldGuideOnMachineReady(void);
@@ -103,6 +108,11 @@ int  BofFieldGuideStatePreflight(const void *data, size_t size);
 /* UI side (src/bof_fieldguide_ui.c). */
 void BofFgUiRegister(void);
 void BofFgUiRequestOpen(void);
+void BofFgUiTestFrame(void);   /* BOF_FG_PUSH_KEYS test hook, once per real frame */
+/* SnesDesktopHostGame.secondary_view: the map in a second OS window when the Map window option is on. */
+struct SnesSecondaryView;
+int  BofFgSecondaryView(const uint8_t *field, int width, int height, unsigned index,
+                        int drawable_width, int drawable_height, struct SnesSecondaryView *out);
 
 #ifdef __cplusplus
 }
