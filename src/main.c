@@ -27,6 +27,7 @@
 
 #include "host_main.h"
 #include "game_rtl.h"
+#include "bof_romedit.h"
 #include "bof_lang.h"
 #include "bof_music.h"
 #include "bof_text.h"
@@ -92,6 +93,7 @@ static void BofOnMachineReady(void)
     BofGameDataOnMachineReady();
     BofDefxOnMachineReady();
     BofDefinitiveOnMachineReady();
+    BofRomEditApplyNow();          /* the Definitive data those switches want in the image (src/bof_romedit.c) */
     BofMouseOnMachineReady();
     BofFfAudioOnMachineReady();
     BofJukeboxOnMachineReady();
@@ -116,6 +118,8 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
 /* At a real frame boundary, before the frame runs: the bag sort writes WRAM here (src/bof_gamedata.c). */
 static void BofBeforeRunFrame(void)
 {
+    BofRomEditBeforeFrame();     /* first: the stat recalc below reads the tables a switch may have changed */
+    BofDefinitiveBeforeFrame();  /* Kaiser's colours when CONTINUE AFTER THE ENDING flips (src/bof_definitive.c) */
     BofGameDataBeforeFrame();
     BofDeBalanceBeforeFrame();   /* the members' stats after the Definitive balance changes (src/bof_debalance.c) */
 }

@@ -66,6 +66,7 @@
 #include "bof_debalance.h"
 #include "bof_debalance_data.h"
 #include "bof_defx.h"
+#include "bof_romedit.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,11 +116,13 @@ int BofDeFusionOn(void) { return on(kFusion); }
 enum { kKaiserAt = 0x53C0, kKaiserMark = 0x4B };   /* 'K' */
 int BofDeKaiserSet(const uint8 *r) { return r[kKaiserAt] == kKaiserMark; }
 /* Ryu's member block (any of the eight), Kaiser unlocked, the switch on. */
-int BofDeKaiser(const uint8 *r, uint16 blk)
+/* Ryu's block with Kaiser unlocked, whatever the switch says. */
+static int kaiser_ryu(const uint8 *r, uint16 blk)
 {
-    return on(kNgPlus) && blk >= 0x1000 && blk < 0x1500 && (blk - 0x1000) % 0xA0 == 0 && r[blk] != 0 &&
-           r[blk + 0x0E] == 0 && BofDeKaiserSet(r);
+    return blk >= 0x1000 && blk < 0x1500 && (blk - 0x1000) % 0xA0 == 0 && r[blk] != 0 && r[blk + 0x0E] == 0 &&
+           BofDeKaiserSet(r);
 }
+int BofDeKaiser(const uint8 *r, uint16 blk) { return on(kNgPlus) && kaiser_ryu(r, blk); }
 
 static uint16 map_now(const uint8 *r) { return (uint16)(r[0x0C8E] | r[0x0C8F] << 8); }
 static uint32 at(uint32 pc24, uint16 pc) { return (pc24 & 0xFF0000u) | pc; }
@@ -232,9 +235,10 @@ typedef struct Operand { uint32 pc; uint16 value; } Operand;
 static const Operand kFusionOperands[] = {
     { 0x84FF79u, 0x10 }, { 0x878C38u, 0x20 }, { 0x87A630u, 0x20 }, { 0x87CA79u, 0x00 }, { 0x8AE262u, 0x10 }, { 0x8AE272u, 0x20 },
 };
-static int s_fusion_swapped;
+static uint8 s_fusion_orig[sizeof kFusionData / sizeof kFusionData[0]][2][8];
+static int s_fusion_saved;
 
-static uint8 *rom_at(uint32 addr) { return g_snes->cart->rom + ((addr >> 16) & 0x7Fu) * 0x8000u + (addr & 0x7FFFu); }
+static uint32 image_off(uint32 addr) { return ((addr >> 16) & 0x7Fu) * 0x8000u + (addr & 0x7FFFu); }
 
 static void apply_fusion(void)
 {
@@ -243,13 +247,30 @@ static void apply_fusion(void)
         if (!on(kFusion)) snes_mod_operand_clear(o->pc);
         else if (!snes_mod_operand_set(o->pc, o->value)) fprintf(stderr, "[de] no mod_operand at $%06X\n", (unsigned)o->pc);
     }
-    if (!g_snes || !g_snes->cart || !g_snes->cart->rom || s_fusion_swapped == on(kFusion)) return;
-    for (size_t i = 0; i < sizeof kFusionData / sizeof kFusionData[0]; i++)   /* an exchange: applying it again undoes it */
-        for (unsigned k = 0; k < kFusionData[i].n; k++) {
-            uint8 *a = rom_at(kFusionData[i].a + k), *b = rom_at(kFusionData[i].b + k), t = *a;
-            *a = *b; *b = t;
+    BofRomEditRequest();   /* the data pairs: at the next frame boundary (src/bof_romedit.c) */
+}
+
+/* The data pairs exchanged while on, the player's bytes while off, written into the edit's copy of the image
+ * (src/bof_romedit.c). The first fill sees the player's image and keeps both sides of every pair. */
+void BofDefinitiveFillFusion(uint8_t *image, size_t size)
+{
+    const size_t n = sizeof kFusionData / sizeof kFusionData[0];
+    if (!s_fusion_saved) {
+        for (size_t i = 0; i < n; i++) {
+            const uint32 a = image_off(kFusionData[i].a), b = image_off(kFusionData[i].b);
+            if (a + kFusionData[i].n > size || b + kFusionData[i].n > size) continue;
+            memcpy(s_fusion_orig[i][0], image + a, kFusionData[i].n);
+            memcpy(s_fusion_orig[i][1], image + b, kFusionData[i].n);
         }
-    s_fusion_swapped = on(kFusion);
+        s_fusion_saved = 1;
+    }
+    const int sw = on(kFusion);
+    for (size_t i = 0; i < n; i++) {
+        const uint32 a = image_off(kFusionData[i].a), b = image_off(kFusionData[i].b);
+        if (a + kFusionData[i].n > size || b + kFusionData[i].n > size) continue;
+        memcpy(image + a, s_fusion_orig[i][sw ? 1 : 0], kFusionData[i].n);
+        memcpy(image + b, s_fusion_orig[i][sw ? 0 : 1], kFusionData[i].n);
+    }
 }
 
 /* $8A:E2B0 JMP ($E2B4,X) (X = fusion slot * 2): the members each fusion needs on the field. Slots 0 and 1 exchange. */
@@ -316,17 +337,31 @@ static void kaiser_palette(uint8 *r, unsigned at_, const uint8 *pal)
     for (unsigned i = 0; i < 32; i++) { r[(0x0500 + at_ + i) & 0xFFFF] = pal[i]; r[(0x0700 + at_ + i) & 0xFFFF] = pal[i]; }
 }
 
-/* For src/bof_defx.c (party rotate), which loads the field palettes itself: Kaiser's, or NULL. */
-const uint8 *BofDeKaiserFieldPalette(const uint8 *r, uint16 blk)
+/* Where Ryu's battle palette was last loaded and the colours the game loaded there: flipping CONTINUE AFTER THE
+ * ENDING in battle swaps them in place at once (kaiser_refresh). The field reloads his palette instead. */
+static struct { int valid; unsigned at; uint8 normal[32]; } s_kbattle;
+static int s_kpal_pending;
+
+/* After the game (or the party rotate) copied Ryu's usual 32 bytes to $0500/$0700 + at: note them, then Kaiser's
+ * colours over them while the switch is on. */
+static void kaiser_loaded(uint8 *r, uint16 blk, unsigned at_, int battle)
 {
-    return BofDeKaiser(r, blk) ? kBofDeKaiserField : NULL;
+    if (!kaiser_ryu(r, blk)) return;
+    at_ &= 0xFFFF;
+    if (battle) {
+        s_kbattle.valid = 1; s_kbattle.at = at_;
+        for (unsigned i = 0; i < 32; i++) s_kbattle.normal[i] = r[(0x0500 + at_ + i) & 0xFFFF];
+    }
+    if (on(kNgPlus)) kaiser_palette(r, at_, battle ? kBofDeKaiserBattle : kBofDeKaiserField);
 }
+
+void BofDeKaiserFieldLoaded(uint8 *r, uint16 blk, unsigned at_) { kaiser_loaded(r, blk, at_, 0); }
 
 /* $84:EB0E SEP #$20, after a member's field palette was copied to $0500/$0700 + slot * 32 (Y is past its end). */
 uint32 BofDeKaiserFieldPal(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (BofDeKaiser(cpu->ram, cpu->D)) kaiser_palette(cpu->ram, (uint16)(cpu->Y - 32), kBofDeKaiserField);
+    kaiser_loaded(cpu->ram, cpu->D, (uint16)(cpu->Y - 32), 0);
     return 0;
 }
 
@@ -335,9 +370,59 @@ uint32 BofDeKaiserFieldPal(CpuState *cpu, uint32 pc24)
 uint32 BofDeKaiserBattlePal(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (BofDeKaiser(cpu->ram, cpu->D) && !(cpu->ram[(uint16)(cpu->D + 0x48)] & 0x08))
-        kaiser_palette(cpu->ram, (uint16)(cpu->Y - 32), kBofDeKaiserBattle);
+    if (!(cpu->ram[(uint16)(cpu->D + 0x48)] & 0x08)) kaiser_loaded(cpu->ram, cpu->D, (uint16)(cpu->Y - 32), 1);
     return 0;
+}
+
+/* The switch flipped. On the field, Ryu's palette is reloaded the way the game loads it (src/bof_defx.c, the
+ * party rotate's copy of $84:EA92), which the Kaiser hook colours; with the field menu open, after it closes. In
+ * battle, where a buffer still holds exactly the colours Ryu had before (his usual ones, or Kaiser's), the other
+ * set goes there and the game uploads the buffers ($00A3 bit 1, as the battle loader does); "before" is what the
+ * battle loader last loaded for him, or, with no load seen since start-up (a save state loaded mid-battle), the
+ * plain choice the loader makes. A buffer that holds anything else (a dragon form, a status palette, a fade in
+ * progress) is left to the game's next load, which the hooks colour.
+ * Returns 0 to try again at the next frame. */
+static int kaiser_refresh(uint8 *r)
+{
+    if (!BofDeKaiserSet(r)) return 1;
+    if (r[0x1001] == 2 && !r[0x0C89]) {   /* the field ($80:E3CC's test, as the party rotate) */
+        if (r[0x0C8A]) return 0;
+        for (uint16 blk = 0x1000; blk < 0x1500; blk += 0xA0)
+            if (kaiser_ryu(r, blk) && r[blk + 0x0F] < 4) BofDefxMemberPalette(r, blk);
+        return 1;
+    }
+    if (!r[0x0C89]) return 1;   /* neither field nor battle: the next load colours him */
+    const int now = on(kNgPlus);
+    int any = 0;
+    for (uint16 blk = 0x1000; blk < 0x1500; blk += 0xA0) {
+        if (!kaiser_ryu(r, blk) || (r[blk + 0x48] & 0x08)) continue;   /* a dragon keeps its colours */
+        const unsigned at_ = (unsigned)r[blk + 0x0F] * 32u;           /* $83:B483: the battler's slot x 32 */
+        uint8 normal[32];
+        if (s_kbattle.valid && s_kbattle.at == at_) memcpy(normal, s_kbattle.normal, 32);
+        else if (!(r[blk + 0x48] & 0x20) && g_snes && g_snes->cart && g_snes->cart->rom) {
+            /* no load seen since start-up (a save state loaded in battle): $83:B45B's plain choice,
+             * $8F:8000 + the word at $81:F045 + id x 2 (Ryu: id 0) */
+            const uint8 *rom = g_snes->cart->rom;
+            const uint32 t = image_off(0x81F045u);
+            const uint16 y = (uint16)(rom[t] | rom[t + 1] << 8);
+            for (unsigned i = 0; i < 32; i++) normal[i] = rom[image_off(0x8F8000u) + ((y + i) & 0x7FFFu)];
+        } else continue;
+        const uint8 *from = now ? normal : kBofDeKaiserBattle, *to = now ? kBofDeKaiserBattle : normal;
+        int same = 1;
+        for (unsigned i = 0; i < 32 && same; i++)
+            same = r[(0x0500 + at_ + i) & 0xFFFF] == from[i] && r[(0x0700 + at_ + i) & 0xFFFF] == from[i];
+        if (!same) continue;
+        kaiser_palette(r, at_, to);
+        any = 1;
+    }
+    if (any) r[0x00A3] |= 2;
+    return 1;
+}
+
+/* src/main.c, at a frame boundary before the frame runs. */
+void BofDefinitiveBeforeFrame(void)
+{
+    if (s_kpal_pending && kaiser_refresh(g_ram)) s_kpal_pending = 0;
 }
 
 /* $84:D040 AND #$3F; ORA #$40; STA $0074,Y (sleep lands on Y) and $84:D06E ORA #$80; STA $0074,Y (silence): Kaiser
@@ -405,7 +490,7 @@ static void opt_set(void *ud, int value)
     if (o == &s_opt[kField]) apply_field();
     if (o == &s_opt[kFusion]) apply_fusion();
     if (o == &s_opt[kBalance]) { BofDeBalanceApply(); BofDefxApplyCaps(); }
-    if (o == &s_opt[kNgPlus]) BofDeBalanceRequestRecalc();   /* Kaiser's stats on or off */
+    if (o == &s_opt[kNgPlus]) { BofDeBalanceRequestRecalc(); s_kpal_pending = 1; }   /* Kaiser's stats and colours */
     char path[1024];
     if (!snesrecomp_exe_dir_path(o->file, path, sizeof path)) return;
     FILE *f = fopen(path, "wb");
