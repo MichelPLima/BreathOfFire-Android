@@ -364,10 +364,12 @@ uint32 BofStatsBattleStart(CpuState *cpu, uint32 pc24)
 uint32 BofStatsEnemySeen(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (!live() || !s_enabled) return 0;
+    if (!live()) return 0;
     const int id = cpu->A & 0xFF;
     if (s_seen_battle[id]) return 0;
     s_seen_battle[id] = 1;
+    emit(kBofEv_EnemySeen, id, 0, 0);   /* the Field Guide's bestiary listens with the stats off too */
+    if (!s_enabled) return 0;
     s_global.seen[id]++; s_session.seen[id]++; s_live.seen[id]++;
     return 0;
 }
@@ -375,9 +377,10 @@ uint32 BofStatsEnemySeen(CpuState *cpu, uint32 pc24)
 uint32 BofStatsEnemyDefeated(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (!live() || !s_enabled) return 0;
+    if (!live()) return 0;
     if (s_in_battle && !s_battle_tracked) return 0;   /* the rest of a battle a save state dropped us into */
     const int id = g_ram[(cpu->D + 0x0E) & 0xFFFF];
+    if (!s_enabled) { emit(kBofEv_EnemyDefeated, id, 0, 0); return 0; }
     add(kBofStat_Enemies, 1);
     s_global.kills[id]++; s_session.kills[id]++; s_live.kills[id]++;
     if (s_log) fprintf(stderr, "[stats] enemy %02X defeated at frame %d\n", id, snes_frame_counter);

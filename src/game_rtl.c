@@ -41,6 +41,7 @@
 #include "bof_playtest.h"
 #include "bof_rando.h"
 #include "bof_widescreen.h"
+#include "bof_fieldguide.h"
 
 void GameRunOneFrame(void)
 {
@@ -91,6 +92,8 @@ void GameSessionReset(void)
     snes_beam_frame_driver_reset();
 }
 
+static bool FgPreflight(const void *data, size_t size) { return BofFieldGuideStatePreflight(data, size) != 0; }
+
 const RtlGameInfo kGameInfo = {
     .title = "breathoffire",
     .initialize = &GameInitialize,
@@ -99,9 +102,10 @@ const RtlGameInfo kGameInfo = {
     .save_name_prefix = "save",
     .session_reset = &GameSessionReset,
     .hardware_reset = &GameSessionReset,
-    .state_save_extra = &snes_beam_frame_driver_state_save,
-    .state_load_extra = &snes_beam_frame_driver_state_load,
+    /* The beam driver's chunk, then the Field Guide's map (src/bof_fieldguide.c). */
+    .state_save_extra = &BofFieldGuideStateSave,
+    .state_load_extra = &BofFieldGuideStateLoad,
     .on_state_loaded = &snes_beam_frame_driver_state_loaded,
     .snapshot_guard_identity = &snes_beam_frame_driver_state_identity,
-    .snapshot_preflight = &snes_beam_frame_driver_state_preflight,
+    .snapshot_preflight = &FgPreflight,
 };
