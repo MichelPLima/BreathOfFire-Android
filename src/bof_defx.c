@@ -260,8 +260,9 @@ static void member_palette(uint8 *r, uint16 blk)
     if (r[blk + 0x49] & 0x60) y = rom_word(0x81F416u + x);
     unsigned slot = r[blk + 0x0F];
     if ((r[0x0C8E] | r[0x0C8F] << 8) == 0x56) slot += 4;
+    const uint8 *kaiser = BofDeKaiserFieldPalette(r, blk);   /* Ryu after the ending (src/bof_definitive.c) */
     for (unsigned i = 0; i < 32; i++) {
-        const uint8 v = g_snes->cart->rom[0x0Fu * 0x8000u + ((y + i) & 0x7FFFu)];   /* $8F:8000 + y */
+        const uint8 v = kaiser ? kaiser[i] : g_snes->cart->rom[0x0Fu * 0x8000u + ((y + i) & 0x7FFFu)];   /* $8F:8000 + y */
         r[0x0500 + slot * 32 + i] = v;
         r[0x0700 + slot * 32 + i] = v;
     }
@@ -392,6 +393,8 @@ static void opt_set(void *ud, int value)
  * pack brings its own names. */
 enum { kMaxNames = 512 };
 static uint8_t s_name_orig[kMaxNames][8];
+static uint8_t s_name_long[kMaxNames];   /* the Definitive name is longer than the original */
+static int name_len(const uint8_t *b);
 static int s_name_saved, s_name_on;
 
 static void apply_names(void)
@@ -412,10 +415,34 @@ static void apply_names(void)
         memcpy(rom + o, want ? kBofDeNames[i].bytes : s_name_orig[i], 8);
     }
     s_name_on = want;
+    for (int i = 0; i < kBofDeNameCount && i < kMaxNames; i++)
+        s_name_long[i] = name_len(kBofDeNames[i].bytes) > name_len(s_name_orig[i]);
     BofDeBalanceNames();   /* the gear only the Definitive balance hands out: with or without its icon */
 }
 
 int BofDefxNamesOn(void) { return s_name_on; }
+
+/* Item names in dialogue. Control code $0A ($80:B727) points $18-$1A at an item's 8-byte name record and the glyph
+ * loop prints it a byte at a time ($80:BA15 LDA [$18]; a 0 byte ends it). The original script's lines were written
+ * for the original names, so a longer Definitive name (Iron Ore for IronOre) pushes the line past the window's
+ * frame, and the letters outside it are never cleared. Where the Definitive name is longer than the original, the
+ * dialogue prints the original; the menus, shops and battle keep the Definitive name. */
+static int name_len(const uint8_t *b) { int n = 0; while (n < 8 && b[n]) n++; return n; }
+
+uint32 BofDefxNameGlyph(CpuState *cpu, uint32 pc24)
+{
+    if (!s_name_on) return 0;
+    const uint16 d = cpu->D;
+    const uint32 p = cpu->ram[(uint16)(d + 0x18)] | cpu->ram[(uint16)(d + 0x19)] << 8 | (uint32)cpu->ram[(uint16)(d + 0x1A)] << 16;
+    for (int i = 0; i < kBofDeNameCount && i < kMaxNames; i++) {
+        if (!s_name_long[i] || p < kBofDeNames[i].pc24 || p >= kBofDeNames[i].pc24 + 8) continue;
+        const uint8_t ch = s_name_orig[i][p - kBofDeNames[i].pc24];
+        if (!ch) return (pc24 & 0xFF0000u) | 0xBA0Fu;           /* the original name ends here */
+        cpu->A = ch;                                              /* as LDA [$18] left it (B is 0, from the XBA) */
+        return (pc24 & 0xFF0000u) | 0xBA19u;
+    }
+    return 0;
+}
 
 static void arm(uint32 pc)
 {
@@ -428,6 +455,7 @@ void BofDefxOnMachineReady(void)
     arm(0x83D0EBu); arm(0x83D105u); arm(0x83D113u); arm(0x83D124u); arm(0x83D181u);
     arm(0x84DCBAu); arm(0x87F5B7u); arm(0x90FD02u); arm(0x90FD15u);
     arm(0x87A15Au);
+    arm(0x80BA15u);
     apply_uncap();
     apply_names();
     if (getenv("BOF_DEFX_PROBE")) { arm(0x84DC32u); arm(0x84DE71u); }

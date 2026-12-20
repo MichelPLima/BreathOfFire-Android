@@ -23,6 +23,7 @@ uint32 BofDefxEquipCap(CpuState *cpu, uint32 pc24);
 uint32 BofDefxDamageDigits(CpuState *cpu, uint32 pc24);
 uint32 BofDefxRotate(CpuState *cpu, uint32 pc24);
 uint32 BofDefxHitProbe(CpuState *cpu, uint32 pc24);
+uint32 BofDefxNameGlyph(CpuState *cpu, uint32 pc24);
 uint32 BofDefxDamageProbe(CpuState *cpu, uint32 pc24);
 
 #endif

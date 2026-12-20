@@ -4,8 +4,8 @@
  *
  *   Shop compare  (on)   buy list of an equipment shop: for every member who can equip the highlighted item, the
  *                        change it makes to ATK (weapons), DEF (armour) or the stat an accessory moves; "E" when it
- *                        is already worn. Drawn in the empty part of the shop's right-hand window, or in the right
- *                        widescreen margin when that is wide enough, where ACT (weight) is shown too.
+ *                        is already worn. Drawn in the right widescreen margin (16:9 and wider), or at the bottom of the
+ *                        portrait window in 4:3; from 21:9 the margin also shows ACT (weight). Lists every member.
  *   EXP to next   (on)   the status sheet (ST): a NEXT row under A P, from the EXP table the game levels by.
  *   Spell info    (off)  the magic list: targets (one or all), element and where it can be cast, under the list.
  *                        The game itself already shows the AP cost ("AP Used").
@@ -179,12 +179,17 @@ typedef struct Member { unsigned block; int id; char name[5]; } Member;
 
 static int party(Member *out)
 {
-    int n = 0;
+    /* Every live member block, in block order. The roster at $5038 is not in block order (a Winlan save has roster
+     * 02 08 09 00 0A with Ryu in block 0 and Nina in block 1), so the blocks are read directly: a block is a member
+     * when its id (+$0E) is a playable character (0-7), it has a level and a name, and that id is in the roster. */
+    int n = 0, seen = 0;
     for (int i = 0; i < 8; i++) {
-        const int id = g_ram[0x5038 + i];
-        if (id == 0xFF) break;
         const unsigned b = 0x1000 + i * 0xA0;
-        if (g_ram[b + 0x0E] != id || id > 7) continue;
+        const int id = g_ram[b + 0x0E];
+        if (id > 7 || (seen & 1 << id) || !g_ram[b + 0x4A]) continue;
+        int joined = 0;
+        for (int r = 0; r < 8 && g_ram[0x5038 + r] != 0xFF; r++) if (g_ram[0x5038 + r] == id) { joined = 1; break; }
+        if (!joined) continue;
         out[n].block = b; out[n].id = id;
         int k = 0;
         for (; k < 4; k++) {
@@ -193,7 +198,9 @@ static int party(Member *out)
             else if (c >= 0x81 && c <= 0x9A) out[n].name[k] = (char)('A' + c - 0x81);
             else break;
         }
+        if (!k) continue;
         out[n].name[k] = 0;
+        seen |= 1 << id;
         n++;
     }
     return n;
@@ -345,10 +352,15 @@ static void draw_shop(const Canvas *c, int margin)
     if (compare) build_compare(w, &cmp);
     int bag = 0, stored = 0;
     if (s_opt[kOwned].value) owned(w, &bag, &stored);
-    const int wide = margin >= 116;   /* the right widescreen margin fits name + two columns */
-    const int x = wide ? 256 + 4 : 164, y = wide ? 50 : 92, bw = wide ? 112 : 80;
+    /* Where it goes: the right widescreen margin when it is wide enough (116+: name, stat and ACT columns; 70+:
+     * name and stat), never over the shop's own windows. In 4:3 there is no margin, so it sits at the bottom of the
+     * portrait window, clear of the first portraits. */
+    const int wide = margin >= 116, side = wide || margin >= 70;
     int lines = (compare ? 1 + (cmp.rows ? cmp.rows : 1) : 0) + (s_opt[kOwned].value ? (stored ? 2 : 1) : 0);
     if (!lines) return;
+    const int bw = wide ? 112 : side ? margin - 2 : 80;
+    const int x = wide ? 256 + 4 : side ? 256 + 1 : 164;
+    const int y = side ? 50 : 210 - (lines * 10 + 4);
     box(c, x, y, bw, lines * 10 + 4);
     int ty = y + 3;
     char buf[16];
