@@ -231,6 +231,16 @@ public static class NativeConfig
         new(new("fix.damage_overflow", "Bug fixes", "High ATK damage", OptionKind.Choice, OptionValue.From("off"),
             "Bug fix. The damage sum keeps only part of ATK x 100, so a fighter with 656 ATK or more (a zombie in battle doubles ATK) hits far too weakly. On: those hits count as 655 ATK instead of wrapping. Nothing changes below 656. See BUGFIXES.md. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "fix_damage_overflow.txt"),
+        // ---- gameplay switches (src/bof_defx.c), one word file each
+        new(new("play.shared_exp", "Gameplay", "Shared EXP", OptionKind.Choice, OptionValue.From("off"),
+            "A design choice. The original splits a battle's EXP evenly between the living members, the reserve included. On: every member gets the whole amount, so the party levels much faster. Saves stay compatible. See BUGFIXES.md. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "shared_exp.txt"),
+        new(new("play.uncap", "Gameplay", "Uncapped damage and ATK/DEF", OptionKind.Choice, OptionValue.From("off"),
+            "A design choice. On: a hit can do up to 9,999 damage instead of 999, and ATK and DEF can reach 999 instead of 511. HP, AP and the other stats keep their limits. Saves stay compatible. See BUGFIXES.md. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "uncap.txt"),
+        new(new("play.party_rotate", "Gameplay", "Start rotates the party", OptionKind.Choice, OptionValue.From("off"),
+            "On: on the field, Start sends the leader to the back of the front row and the next member leads; B + Start turns the other way. L and R keep their menu shortcuts. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "party_rotate.txt"),
     };
 
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
