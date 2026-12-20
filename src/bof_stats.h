@@ -73,6 +73,7 @@ void BofStatsListen(BofEventListener fn);
 void BofStatsOnMachineReady(void);
 void BofStatsAfterFrame(void);
 void BofStatsOnReset(void);
+void BofStatsOnStateLoaded(int source);   /* SnesDesktopHostGame.on_state_loaded */
 void BofStatsOnShutdown(void);
 /* From src/bof_run.c's D-pad step hook ($87:9E1B), which owns that PC. */
 void BofStatsOnPadStep(void);

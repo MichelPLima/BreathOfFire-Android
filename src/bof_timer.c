@@ -37,7 +37,9 @@
 #include "common_rtl.h"
 #include "host_paths.h"
 #include "snes_settings_menu.h"
+#include "snes_overlay_draw.h"
 #include "bof_stats.h"
+#include "bof_hud.h"
 
 enum { kMaxSplits = 96 };
 static const double kFps = 60.0988;
@@ -96,6 +98,10 @@ static const char *const kStartText[kStarts] = { "NEW GAME", "LOAD A SAVE" };
 static const char *const kListNames[kLists] = { "bosses", "file" };
 static const char *const kListText[kLists] = { "ALL BOSSES", "SPLITS.JSON" };
 
+enum { kCornerTopRight, kCornerTopLeft, kCornerBottomRight, kCornerBottomLeft, kCornerOff, kCorners };
+static const char *const kCornerNames[kCorners] = { "top-right", "top-left", "bottom-right", "bottom-left", "off" };
+static const char *const kCornerText[kCorners] = { "TOP RIGHT", "TOP LEFT", "BOTTOM RIGHT", "BOTTOM LEFT", "OFF" };
+static int s_corner;
 static int s_mode, s_start, s_list;
 static int s_start_now;                  /* BOF_TIMER_START=now (tests): start on the first in-game frame */
 static int s_log;
@@ -434,6 +440,42 @@ void BofTimerOnShutdown(void)
     if (s_state == kBofTimer_Running) write_current();
 }
 
+/* ---------------------------------------------------------------- on-screen timer (HUD, src/bof_hud.c) */
+
+/* The timer box in its corner of the HUD canvas (twice the field): real and/or game time as the mode says, the last
+ * split reached, PRACTICE for a practice run; gold once finished. Shown while a run is going or finished. */
+int BofTimerHudDraw(uint32_t *px, int stride, int w, int h)
+{
+    if (s_corner == kCornerOff || s_mode == kModeOff) return 0;
+    if (s_state != kBofTimer_Running && s_state != kBofTimer_Finished) return 0;
+    char line[3][48];
+    int n = 0;
+    char r[32], g[32];
+    BofTimerFormat(BofTimerRealSeconds(), r, sizeof r);
+    BofTimerFormat(s_frames / kFps, g, sizeof g);
+    if (s_mode == kModeRta || s_mode == kModeBoth) snprintf(line[n++], sizeof line[0], "%s", r);
+    if (s_mode == kModeIgt) snprintf(line[n++], sizeof line[0], "%s", g);
+    if (s_mode == kModeBoth) snprintf(line[n++], sizeof line[0], "IGT %s", g);
+    int last = -1;
+    uint32_t best = 0;
+    for (int i = 0; i < s_count; i++) if (s_splits[i].frames && s_splits[i].frames >= best) { best = s_splits[i].frames; last = i; }
+    if (s_practice) snprintf(line[n++], sizeof line[0], "PRACTICE");
+    else if (last >= 0) snprintf(line[n++], sizeof line[0], "%.14s", s_splits[last].name);
+    int tw = 0;
+    for (int i = 0; i < n; i++) { const int lw = 16 * (int)strlen(line[i]); if (lw > tw) tw = lw; }
+    const int bw = tw + 12, bh = n * 20 + 8, m = 8;
+    const int right = s_corner == kCornerTopRight || s_corner == kCornerBottomRight;
+    const int bottom = s_corner == kCornerBottomRight || s_corner == kCornerBottomLeft;
+    const int x = right ? w - bw - m : m, y = bottom ? h - bh - m : m;
+    snes_ovl_fill_rect(px, stride, h, x, y, bw, bh, 0xC0000000u);
+    const uint32_t main_col = s_state == kBofTimer_Finished ? 0xFFFFD24Du : 0xFFFFFFFFu;
+    for (int i = 0; i < n; i++) {
+        const uint32_t col = i == 0 ? main_col : (s_practice && i == n - 1) ? 0xFFFF8060u : 0xFFB0B8C8u;
+        snes_ovl_draw_text(px, stride, h, x + 6, y + 6 + 20 * i, line[i], col, 2);
+    }
+    return 1;
+}
+
 /* ---------------------------------------------------------------- options */
 
 typedef struct Opt { const char *file, *env; const char *const *names; int count; int *value; } Opt;
@@ -441,6 +483,7 @@ static Opt s_opts[] = {
     { "timer.txt", "BOF_TIMER", kModeNames, kModes, &s_mode },
     { "timer_start.txt", "BOF_TIMER_START", kStartNames, kStarts, &s_start },
     { "splits.txt", "BOF_SPLITS", kListNames, kLists, &s_list },
+    { "timer_corner.txt", "BOF_TIMER_CORNER", kCornerNames, kCorners, &s_corner },
 };
 
 static void opt_load(Opt *o)
@@ -501,13 +544,14 @@ void BofTimerOnMachineReady(void)
     BofStatsListen(on_event);
 
     static const char *const help[] = {
-        "Speedrun timer. Real time is the wall clock; game time counts the game's frames (60.0988 a second, lag included, Esc menu excluded). Times and splits are kept in the speedrun folder. The on-screen timer is coming; for now it shows here.",
+        "Speedrun timer. Real time is the wall clock; game time counts the game's frames (60.0988 a second, lag included, Esc menu excluded). Times and splits are kept in the speedrun folder. It shows on screen in the corner chosen below, and here.",
         "When the timer starts: on New Game, or when a save is loaded.",
         "All bosses: a split for each boss, in any order, ending on the last Goddess phase. splits.json: your own list in the speedrun folder (see splits.example.json).",
+        "Where the timer shows over the game: a corner, or off (it still times, and shows here).",
     };
-    static const char *const labels[] = { "SPEEDRUN TIMER", "TIMER START", "SPLITS" };
-    static const char *const *choices[] = { kModeText, kStartText, kListText };
-    for (int i = 0; i < 3; i++) {
+    static const char *const labels[] = { "SPEEDRUN TIMER", "TIMER START", "SPLITS", "TIMER ON SCREEN" };
+    static const char *const *choices[] = { kModeText, kStartText, kListText, kCornerText };
+    for (int i = 0; i < 4; i++) {
         SnesSettingItem it;
         memset(&it, 0, sizeof it);
         it.kind = kSnesSetting_Choice;

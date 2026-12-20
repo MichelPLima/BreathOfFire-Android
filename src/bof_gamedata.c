@@ -125,6 +125,19 @@ uint32 BofNinaExp(CpuState *cpu, uint32 pc24)
     return pc24 + 4;   /* past the LDA long,X */
 }
 
+/* Total EXP character `ch` (0..7) needs to reach level+1, as the game reads it (Nina's smooth row when that option
+ * is on); 0 for level 99 or a character without a row. */
+uint32_t BofGameDataExpForNext(int ch, int level)
+{
+    if (ch < 0 || ch > 7 || level < 1 || level >= 99) return 0;
+    if (ch == kNina && s_opt[kNinaExp].value == 1) {
+        if (s_row_ok < 0) build_row();
+        if (s_row_ok == 1) return s_row[level - 1];
+    }
+    if (!g_snes || !g_snes->cart || !g_snes->cart->rom || g_snes->cart->romImageSize < 0x5C000 + 8 * 0x126) return 0;
+    return exp_entry(g_snes->cart->rom, ch, level - 1);
+}
+
 /* ---- Bag ------------------------------------------------------------------------------------ */
 
 uint32 BofFullBag(CpuState *cpu, uint32 pc24)

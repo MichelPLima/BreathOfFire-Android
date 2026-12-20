@@ -41,6 +41,14 @@ try
         && snapshot.Values["access.tts_rate"].GetString() == "normal" && snapshot.Values["access.tts_voice"].GetString() == "default", "stats on, timer and speech off by default");
     Check(snapshot.Values["input.mouse"].GetString() == "off" && snapshot.Values["input.mouse_pointer"].GetString() == "auto", "mouse off, pointer auto-hide by default");
     Check(snapshot.Values["video.smooth_motion"].GetString() == "off", "smooth motion off by default");
+    Check(snapshot.Values["menu.compare"].GetString() == "on" && snapshot.Values["menu.exp_next"].GetString() == "on" && snapshot.Values["menu.spell"].GetString() == "off"
+        && snapshot.Values["menu.owned"].GetString() == "off" && snapshot.Values["battle.enemy_hp"].GetString() == "off" && snapshot.Values["speedrun.timer_corner"].GetString() == "top-right"
+        && snapshot.Values["access.tts_captions"].GetString() == "off", "menu notes: compare and EXP on, the rest off; enemy HP and captions off; timer top right");
+    values["menu.compare"] = OptionValue.From("off");
+    values["menu.spell"] = OptionValue.From("on");
+    values["battle.enemy_hp"] = OptionValue.From("numbers");
+    values["speedrun.timer_corner"] = OptionValue.From("bottom-left");
+    values["access.tts_captions"] = OptionValue.From("on");
     values["video.scale"] = OptionValue.From(4);
     values[NativeConfig.LanguageId] = OptionValue.From("fr");
     values["access.tts"] = OptionValue.From("on");
@@ -58,7 +66,11 @@ try
     Check(File.ReadAllText(Path.Combine(game, "tts.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "timer.txt")).Trim() == "both", "tts.txt and timer.txt written");
     Check(File.ReadAllText(Path.Combine(game, "mouse.txt")).Trim() == "on" && File.ReadAllText(Path.Combine(game, "mouse_pointer.txt")).Trim() == "shown", "mouse.txt and mouse_pointer.txt written");
     Check(File.ReadAllText(Path.Combine(game, "smooth_motion.txt")).Trim() == "on", "smooth_motion.txt written");
+    Check(File.ReadAllText(Path.Combine(game, "menu_compare.txt")).Trim() == "off" && File.ReadAllText(Path.Combine(game, "menu_spell.txt")).Trim() == "on"
+        && File.ReadAllText(Path.Combine(game, "enemy_hp.txt")).Trim() == "numbers" && File.ReadAllText(Path.Combine(game, "timer_corner.txt")).Trim() == "bottom-left"
+        && File.ReadAllText(Path.Combine(game, "tts_captions.txt")).Trim() == "on", "menu, enemy HP, timer corner and caption files written");
     snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["menu.spell"].GetString() == "on" && snapshot.Values["battle.enemy_hp"].GetString() == "numbers", "menu and enemy HP read back");
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
     Check(snapshot.Values["video.smooth_motion"].GetString() == "on", "smooth motion read back");
 

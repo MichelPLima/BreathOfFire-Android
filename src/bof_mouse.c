@@ -162,6 +162,13 @@ static int find_screen(void)
     return -1;
 }
 
+/* The menu screen up now, by its kScreens name, or NULL (src/bof_menuinfo.c draws beside the same screens). */
+const char *BofMouseScreenName(void)
+{
+    const int i = find_screen();
+    return i >= 0 ? kScreens[i].name : NULL;
+}
+
 static int hit(const BofMouseScreen *s, int x, int y, int *c, int *r)
 {
     if (x < 0 || y < 0) return 0;

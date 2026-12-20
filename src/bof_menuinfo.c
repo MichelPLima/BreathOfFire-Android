@@ -1,0 +1,469 @@
+/* Better menus (M11): small notes the HUD layer draws inside the game's own menu windows. Presentation only: nothing
+ * here writes WRAM, VRAM or a register, so replays, rewind, save states and netplay are untouched, and with every
+ * switch off the picture is the original's.
+ *
+ *   Shop compare  (on)   buy list of an equipment shop: for every member who can equip the highlighted item, the
+ *                        change it makes to ATK (weapons), DEF (armour) or the stat an accessory moves; "E" when it
+ *                        is already worn. Drawn in the empty part of the shop's right-hand window, or in the right
+ *                        widescreen margin when that is wide enough, where ACT (weight) is shown too.
+ *   EXP to next   (on)   the status sheet (ST): a NEXT row under A P, from the EXP table the game levels by.
+ *   Spell info    (off)  the magic list: targets (one or all), element and where it can be cast, under the list.
+ *                        The game itself already shows the AP cost ("AP Used").
+ *   Items owned   (off)  shop buy list: how many of the highlighted item the party has (bag and worn), and storage.
+ *
+ * Where the data comes from (verified by disassembly and headless RAM dumps, docs/research/design-game-data.md):
+ *   screens        src/bof_mouse.c's table ($0F02/$0F03/$0F0C, the menu state machine at direct page $0F00).
+ *   shop           $0E0E = shop number; its 8 ids at $A7:F900[n] (id < $60 weapon, else armour id - $60; shops 0-17
+ *                  sell items); highlighted row $0F10.
+ *   members        roster $7E:5038 (ids, $FF ends it); member n's block is $1000 + n*$A0 with its id at +$0E.
+ *   stat math      a C copy of $80:DDB8 (ATK/DEF/ACT/INT/FATE, every item-specific constant in it, weight, the
+ *                  zombie rule with the time phase $7E:5023) and of the equip classifier $80:DC83 (equip mask
+ *                  $81:959F, slot from the record's flags). Equipping a two-handed weapon also takes off the
+ *                  shield ($87:E567). Old and new stats both come from the copy, so a delta is exact; the copy is
+ *                  checked against the game's own stored stats every time a shop list opens (BOF_MENU_LOG=1 prints).
+ *   status sheet   $0F02 = $18, $0F03 = 4: the member's block address is the word $0F0C.
+ *   magic list     $0F02 = $22, $0F03 = 6: block $0F0C; index = $0F12 + $0F10*3 + $0F0F into the character's list
+ *                  ($8B:AF80[id] - $80 = X; count $8B:AF7F,X; ids $8B:AF80,X), learned when level >= spell +$0E
+ *                  (Bo and Ox know their whole list), as the battle menu decides at $83:CA6C. Spell record
+ *                  $8B:900C + id*17: +8 bit 0 all targets ($83:B1C3), bit 5 can target the fallen ($83:92A3), bit 7
+ *                  field, bit 6 battle; +$0A element ($40 fire, $20 ice).
+ *
+ * Options: menu_compare.txt, menu_exp.txt, menu_spell.txt, menu_owned.txt (on/off), Companion Launcher rows and
+ * in-game rows. Tests: BOF_MENU_LOG=1 logs what each panel shows; BOF_MENU=on|off overrides all four. */
+#include "bof_menuinfo.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common_rtl.h"
+#include "host_paths.h"
+#include "snes_settings_menu.h"
+#include "snes_overlay_draw.h"
+#include "bof_gamedata.h"
+#include "bof_hud.h"
+#include "bof_mouse.h"
+
+enum { kCompare, kExpNext, kSpell, kOwned, kOptions };
+
+typedef struct Option { const char *file, *label, *help; int value; } Option;
+static Option s_opt[kOptions] = {
+    { "menu_compare.txt", "SHOP: COMPARE GEAR",
+      "In an equipment shop, shows how the highlighted item changes ATK, DEF or the stat it moves for every member "
+      "who can equip it (E = already worn). Applies at once.", 1 },
+    { "menu_exp.txt", "STATUS: EXP TO NEXT",
+      "Adds a NEXT row to the status sheet: the EXP still needed for the next level. Applies at once.", 1 },
+    { "menu_spell.txt", "MAGIC: SPELL INFO",
+      "Under the magic list: whether the highlighted spell hits one target or all, its element, and where it can be "
+      "cast. The game already shows its AP. Applies at once.", 0 },
+    { "menu_owned.txt", "SHOP: ITEMS OWNED",
+      "In a shop, how many of the highlighted item you have (bag and worn) and in storage. Applies at once.", 0 },
+};
+static int s_log;
+
+static uint16_t rd16(unsigned a) { return (uint16_t)(g_ram[a] | g_ram[a + 1] << 8); }
+static uint16_t rd16w(const uint8_t *b, int o) { return (uint16_t)(b[o] | b[o + 1] << 8); }
+static const uint8_t *rom(uint32_t a) { return RomPtr(a); }
+
+/* ---------------------------------------------------------------- item records and the stat math */
+
+/* $80:DBE1: the record of an item word (high byte bits $30 = category, low byte = index), through the base/stride
+ * table at $81:92F2. */
+static const uint8_t *record(uint16_t w)
+{
+    const unsigned cat = (w >> 12) & 3;
+    const uint8_t *t = rom(0x8192F2u + cat * 4);
+    const unsigned base = t[0] | t[1] << 8, stride = t[2];
+    return rom(0xA70000u + ((base + (w & 0xFF) * stride) & 0xFFFF));
+}
+
+typedef struct Stats { int atk, def, act, intl, fate; } Stats;
+
+static int cap(int v, int max) { return v > max ? max : v; }
+static int acc_count(const uint8_t *b, uint16_t item)
+{
+    return (rd16w(b, 0x44) == item) + (rd16w(b, 0x46) == item);
+}
+
+/* The weapon part of the ATK routine ($80:DE34), on top of `atk`. */
+static int atk_gear(const uint8_t *b, int atk)
+{
+    const uint16_t wpn = rd16w(b, 0x68);
+    if (wpn) atk = cap(atk + record(wpn)[0x0F], 511);
+    atk = cap(atk + 10 * acc_count(b, 0x0127), 511);   /* Sash */
+    atk = cap(atk + 10 * acc_count(b, 0x013C), 511);   /* Ring */
+    if (rd16w(b, 0x6C) == 0x2114) atk = cap(atk + 10, 511);   /* SpineCL worn */
+    return atk;
+}
+
+/* $80:DDB8 on a copy of a member block. */
+static void recalc(const uint8_t *b, Stats *s)
+{
+    int act = b[0x5A], fate = b[0x5C], wt = 0, intl = b[0x59];
+    int atk = atk_gear(b, b[0x57]);
+    int def = b[0x58];
+    for (int o = 0x6A; o <= 0x6E; o += 2) { const uint16_t w = rd16w(b, o); if (w) def = cap(def + record(w)[0x0F], 511); }
+    def = cap(def + 10 * acc_count(b, 0x2186), 511);   /* SkullRG */
+    for (int o = 0x68; o <= 0x6E; o += 2) { const uint16_t w = rd16w(b, o); if (w) wt = cap(wt + record(w)[0x0E], 255); }
+    act = act > wt ? act - wt : 0;
+    act = cap(act + 10 * acc_count(b, 0x0131), 255);   /* Clog */
+    act = cap(act + 20 * acc_count(b, 0x2142), 255);   /* WindBR */
+    act = cap(act + 20 * acc_count(b, 0x2145), 255);   /* DarkBR */
+    if (rd16w(b, 0x6C) == 0x210F) fate = cap(fate + 20, 255);   /* PrisnCL worn */
+    fate = cap(fate + 20 * acc_count(b, 0x2145), 255);
+    intl = cap(intl + 8 * acc_count(b, 0x214C), 255);   /* MagicRG */
+    intl = cap(intl + 8 * acc_count(b, 0x218C), 255);   /* SmartRG */
+    if (b[0x49] & 0x10) fate = 1;
+    if (b[0x49] & 0x40) {   /* zombie */
+        const uint8_t phase = g_ram[0x5023];
+        if (phase >= 2 && phase < 5) { atk = 5; def = 1; }
+        else { atk = cap(2 * atk_gear(b, b[0x57]), 511); def = 10; }
+    }
+    s->atk = atk; s->def = def; s->act = act; s->intl = intl; s->fate = fate;
+}
+
+/* $80:DC83: where member id `id` would wear item word w: 0 weapon, 1 two-handed weapon, 2 shield, 3 body, 4 helmet,
+ * 5 accessory; -1 cannot. */
+static int classify(uint16_t w, int id)
+{
+    if (id < 0 || id > 7 || !((w >> 8) & 0x0F)) return -1;
+    const uint8_t mask = rom(0x81959Fu)[id], *r = record(w);
+    switch ((w >> 12) & 3) {
+    case 0: return (r[8] & 0x10) || (r[0x0C] & mask) ? -1 : 5;
+    case 1: return r[0x0C] & mask ? -1 : (r[8] & 0x20) ? 1 : 0;
+    case 2:
+        if (r[0x0C] & mask) return -1;
+        if (r[8] & 0x01) return 5;
+        if (r[8] & 0x02) return 4;
+        if (r[8] & 0x04) return 3;
+        if (r[8] & 0x08) return 2;
+        return -1;
+    default: return -1;
+    }
+}
+
+/* ---------------------------------------------------------------- party */
+
+typedef struct Member { unsigned block; int id; char name[5]; } Member;
+
+static int party(Member *out)
+{
+    int n = 0;
+    for (int i = 0; i < 8; i++) {
+        const int id = g_ram[0x5038 + i];
+        if (id == 0xFF) break;
+        const unsigned b = 0x1000 + i * 0xA0;
+        if (g_ram[b + 0x0E] != id || id > 7) continue;
+        out[n].block = b; out[n].id = id;
+        int k = 0;
+        for (; k < 4; k++) {
+            const uint8_t c = g_ram[b + 0x40 + k];
+            if (c >= 0xC1 && c <= 0xDA) out[n].name[k] = (char)('A' + c - 0xC1);
+            else if (c >= 0x81 && c <= 0x9A) out[n].name[k] = (char)('A' + c - 0x81);
+            else break;
+        }
+        out[n].name[k] = 0;
+        n++;
+    }
+    return n;
+}
+
+static void stored_stats(unsigned b, Stats *s)
+{
+    s->atk = rd16(b + 0x5D); s->def = rd16(b + 0x5F); s->act = g_ram[b + 0x62]; s->intl = g_ram[b + 0x61]; s->fate = g_ram[b + 0x63];
+}
+
+/* ---------------------------------------------------------------- shop compare */
+
+enum { kStatAtk, kStatDef, kStatAct, kStatInt, kStatFate, kStatCount };
+static const char *const kStatName[kStatCount] = { "ATK", "DEF", "ACT", "INT", "FATE" };
+static int stat_of(const Stats *s, int k)
+{
+    switch (k) { case kStatAtk: return s->atk; case kStatDef: return s->def; case kStatAct: return s->act;
+                 case kStatInt: return s->intl; default: return s->fate; }
+}
+
+typedef struct CompareRow { char name[5]; int worn; int delta[kStatCount]; } CompareRow;
+typedef struct Compare { int rows; int stat; CompareRow row[8]; } Compare;
+
+static uint16_t shop_word(void)
+{
+    const int shop = g_ram[0x0E0E], row = g_ram[0x0F10];
+    if (shop >= 36 || row >= 8) return 0;
+    const uint8_t *p = rom(0xA7F900u + shop * 2);
+    const uint8_t id = rom(0xA70000u + (p[0] | p[1] << 8))[row];
+    if (shop < 18) return (uint16_t)(0x0100 | id);
+    return id < 0x60 ? (uint16_t)(0x1100 | id) : (uint16_t)(0x2100 | (id - 0x60));
+}
+
+static int s_checked_shop = -1;
+
+static void build_compare(uint16_t w, Compare *c)
+{
+    Member m[8];
+    const int n = party(m);
+    int changed[kStatCount] = { 0 };
+    c->rows = 0;
+    for (int i = 0; i < n; i++) {
+        const int slot = classify(w, m[i].id);
+        if (slot < 0) continue;
+        uint8_t b[0xA0];
+        memcpy(b, &g_ram[m[i].block], sizeof b);
+        Stats before, after;
+        recalc(b, &before);
+        CompareRow *r = &c->row[c->rows++];
+        memcpy(r->name, m[i].name, sizeof r->name);
+        static const int kSlotOff[] = { 0x68, 0x68, 0x6A, 0x6C, 0x6E };
+        if (slot == 5) {
+            r->worn = rd16w(b, 0x44) == w || rd16w(b, 0x46) == w;
+            const int o = !rd16w(b, 0x44) ? 0x44 : !rd16w(b, 0x46) ? 0x46 : 0x44;   /* an empty slot, else the first */
+            b[o] = (uint8_t)w; b[o + 1] = (uint8_t)(w >> 8);
+        } else {
+            r->worn = rd16w(b, kSlotOff[slot]) == w;
+            b[kSlotOff[slot]] = (uint8_t)w; b[kSlotOff[slot] + 1] = (uint8_t)(w >> 8);
+            if (slot == 1 && (b[0x6B] & 0x0F)) { b[0x6A] = 0; b[0x6B] = 0; }   /* two hands: the shield comes off */
+        }
+        recalc(b, &after);
+        for (int k = 0; k < kStatCount; k++) {
+            r->delta[k] = r->worn ? 0 : stat_of(&after, k) - stat_of(&before, k);
+            if (r->delta[k]) changed[k] = 1;
+        }
+    }
+    const int cat = (w >> 12) & 3;
+    c->stat = cat == 1 ? kStatAtk : kStatDef;
+    if (cat == 0 || (cat == 2 && (record(w)[8] & 0x01))) {   /* an accessory: the stat it moves */
+        c->stat = kStatAtk;
+        for (int k = 0; k < kStatCount; k++) if (changed[k]) { c->stat = k; break; }
+    }
+}
+
+/* The game's stored stats against the copy of its math, once per shop visit: a mismatch is logged, never shown. */
+static void check_replica(void)
+{
+    if (s_checked_shop == g_ram[0x0E0E]) return;
+    s_checked_shop = g_ram[0x0E0E];
+    Member m[8];
+    const int n = party(m);
+    int bad = 0;
+    for (int i = 0; i < n; i++) {
+        Stats a, b;
+        recalc(&g_ram[m[i].block], &a);
+        stored_stats(m[i].block, &b);
+        if (memcmp(&a, &b, sizeof a)) {
+            bad++;
+            fprintf(stderr, "[menuinfo] stat copy differs for %s: ATK %d/%d DEF %d/%d ACT %d/%d INT %d/%d FATE %d/%d\n", m[i].name,
+                    a.atk, b.atk, a.def, b.def, a.act, b.act, a.intl, b.intl, a.fate, b.fate);
+        }
+    }
+    if (s_log) fprintf(stderr, "[menuinfo] shop %d: stat copy matches the game for %d of %d members\n", g_ram[0x0E0E], n - bad, n);
+}
+
+static void owned(uint16_t w, int *bag, int *stored)
+{
+    *bag = *stored = 0;
+    const uint16_t key = w & 0x30FF;
+    for (int i = 0; i < 64; i++) { const uint16_t v = rd16(0x5140 + i * 2); if ((v & 0x30FF) == key) *bag += (v >> 8) & 0x0F; }
+    for (int i = 0; i < 127; i++) { const uint16_t v = rd16(0x5040 + i * 2); if ((v & 0x30FF) == key) *stored += (v >> 8) & 0x0F; }
+    Member m[8];
+    const int n = party(m);
+    for (int i = 0; i < n; i++)
+        for (int o = 0x44; o <= 0x6E; o += 2)
+            if ((o <= 0x46 || o >= 0x68) && rd16(m[i].block + o) == w) (*bag)++;
+}
+
+/* ---------------------------------------------------------------- drawing */
+
+enum { kBg = 0xF0182848u, kEdge = 0xFFC8D0E0u, kText = 0xFFFFFFFFu, kDim = 0xFF98A0B0u, kUp = 0xFF70E070u,
+       kDown = 0xFFFF7070u, kGold = 0xFFFFD24Du };
+
+typedef struct Canvas { uint32_t *px; int stride, w, h, ox; } Canvas;   /* ox: canvas x of field x 0 of the menus */
+
+static void box(const Canvas *c, int x, int y, int w, int h)
+{
+    snes_ovl_fill_rect(c->px, c->stride, c->h, c->ox + 2 * x, 2 * y, 2 * w, 2 * h, kBg);
+    snes_ovl_stroke_rect(c->px, c->stride, c->h, c->ox + 2 * x, 2 * y, 2 * w, 2 * h, kEdge);
+}
+static void text(const Canvas *c, int x, int y, const char *s, uint32_t col)
+{
+    snes_ovl_draw_text(c->px, c->stride, c->h, c->ox + 2 * x, 2 * y, s, col, 2);
+}
+static void text_right(const Canvas *c, int right, int y, const char *s, uint32_t col) { text(c, right - 8 * (int)strlen(s), y, s, col); }
+
+static void delta_text(int d, char *out, size_t cap) { if (d) snprintf(out, cap, "%+d", d); else snprintf(out, cap, "="); }
+static uint32_t delta_col(int d) { return d > 0 ? kUp : d < 0 ? kDown : kDim; }
+
+static int s_last_word = -1;
+
+static void draw_shop(const Canvas *c, int margin)
+{
+    const uint16_t w = shop_word();
+    if (!w) return;
+    check_replica();
+    const int compare = s_opt[kCompare].value && g_ram[0x0E0E] >= 18;
+    Compare cmp;
+    cmp.rows = 0;
+    if (compare) build_compare(w, &cmp);
+    int bag = 0, stored = 0;
+    if (s_opt[kOwned].value) owned(w, &bag, &stored);
+    const int wide = margin >= 116;   /* the right widescreen margin fits name + two columns */
+    const int x = wide ? 256 + 4 : 164, y = wide ? 50 : 92, bw = wide ? 112 : 80;
+    int lines = (compare ? 1 + (cmp.rows ? cmp.rows : 1) : 0) + (s_opt[kOwned].value ? (stored ? 2 : 1) : 0);
+    if (!lines) return;
+    box(c, x, y, bw, lines * 10 + 4);
+    int ty = y + 3;
+    char buf[16];
+    if (compare) {
+        text(c, x + 3, ty, kStatName[cmp.stat], kGold);
+        if (wide && cmp.stat != kStatAct) text_right(c, x + bw - 3, ty, "ACT", kGold);
+        ty += 10;
+        if (!cmp.rows) { text(c, x + 3, ty, "NO ONE", kDim); ty += 10; }
+        for (int i = 0; i < cmp.rows; i++, ty += 10) {
+            const CompareRow *r = &cmp.row[i];
+            text(c, x + 3, ty, r->name, kText);
+            if (r->worn) { text_right(c, x + (wide ? 72 : bw - 3), ty, "E", kGold); continue; }
+            delta_text(r->delta[cmp.stat], buf, sizeof buf);
+            text_right(c, x + (wide ? 72 : bw - 3), ty, buf, delta_col(r->delta[cmp.stat]));
+            if (wide && cmp.stat != kStatAct) {
+                delta_text(r->delta[kStatAct], buf, sizeof buf);
+                text_right(c, x + bw - 3, ty, buf, delta_col(r->delta[kStatAct]));
+            }
+        }
+    }
+    if (s_opt[kOwned].value) {
+        snprintf(buf, sizeof buf, "OWN %d", bag);
+        text(c, x + 3, ty, buf, kText); ty += 10;
+        if (stored) { snprintf(buf, sizeof buf, "STORED %d", stored); text(c, x + 3, ty, buf, kDim); }
+    }
+    if (s_log && (int)w != s_last_word) {
+        s_last_word = w;
+        fprintf(stderr, "[menuinfo] shop %d row %d item %04X %s:", g_ram[0x0E0E], g_ram[0x0F10], w, compare ? kStatName[cmp.stat] : "-");
+        for (int i = 0; i < cmp.rows; i++) {
+            if (cmp.row[i].worn) fprintf(stderr, " %s E", cmp.row[i].name);
+            else fprintf(stderr, " %s %+d(ACT %+d)", cmp.row[i].name, cmp.row[i].delta[cmp.stat], cmp.row[i].delta[kStatAct]);
+        }
+        if (s_opt[kOwned].value) fprintf(stderr, " | own %d stored %d", bag, stored);
+        fprintf(stderr, "\n");
+    }
+}
+
+static int s_last_next = -1;
+
+static void draw_status(const Canvas *c)
+{
+    if (!s_opt[kExpNext].value) return;
+    const unsigned b = rd16(0x0F0C);
+    if (b < 0x1000 || b > 0x1460 || (b - 0x1000) % 0xA0) return;
+    const int id = g_ram[b + 0x0E], level = g_ram[b + 0x4A];
+    const uint32_t exp = g_ram[b + 0x54] | g_ram[b + 0x55] << 8 | (uint32_t)g_ram[b + 0x56] << 16;
+    const uint32_t need = BofGameDataExpForNext(id, level);
+    char buf[16];
+    if (level >= 99 || !need) snprintf(buf, sizeof buf, "MAX");
+    else snprintf(buf, sizeof buf, "%u", (unsigned)(need > exp ? need - exp : 0));
+    /* The sheet's left column has four rows (LEVEL, EXP, H P, A P, 16 px apart from y 72); the fifth is free. */
+    box(c, 14, 137, 116, 12);
+    text(c, 18, 139, "NEXT", kText);
+    text_right(c, 128, 139, buf, kGold);
+    if (s_log && (int)(b ^ level << 16) != s_last_next) {
+        s_last_next = (int)(b ^ level << 16);
+        fprintf(stderr, "[menuinfo] status %04X id %d Lv %d EXP %u next-level total %u -> NEXT %s\n", b, id, level, (unsigned)exp, (unsigned)need, buf);
+    }
+}
+
+static int s_last_spell = -1;
+
+static void draw_magic(const Canvas *c)
+{
+    if (!s_opt[kSpell].value) return;
+    const unsigned b = rd16(0x0F0C);
+    if (b < 0x1000 || b > 0x1460 || (b - 0x1000) % 0xA0) return;
+    const int id = g_ram[b + 0x0E];
+    if (id > 7) return;
+    const int x = (rom(0x8BAF80u + id * 2)[0] - 0x80) & 0xFF;
+    const int count = rom(0x8BAF7Fu + x)[0];
+    const int idx = g_ram[0x0F12] + g_ram[0x0F10] * 3 + g_ram[0x0F0F];
+    if (idx >= count) return;
+    const int spell = rom(0x8BAF80u + x + idx)[0];
+    if (spell >= 80) return;
+    const uint8_t *r = rom(0x8B900Cu + spell * 17);
+    if (id != 1 && id != 3 && g_ram[b + 0x4A] < r[0x0E]) return;   /* not learned yet: the game shows a blank */
+    char line[40];
+    const char *elem = r[0x0A] & 0x40 ? "FIRE " : r[0x0A] & 0x20 ? "ICE " : "";
+    const char *where = (r[8] & 0xC0) == 0xC0 ? "FIELD+BATTLE" : (r[8] & 0x80) ? "FIELD ONLY" : "BATTLE ONLY";
+    snprintf(line, sizeof line, "%s %s%s%s", r[8] & 0x01 ? "ALL" : "ONE", elem, where, r[8] & 0x20 ? " +KO" : "");
+    box(c, 12, 199, 232, 12);
+    text(c, 16, 201, line, kText);
+    if (s_log && spell != s_last_spell) {
+        s_last_spell = spell;
+        fprintf(stderr, "[menuinfo] magic id %d index %d spell %02X flags %02X AP %d element %02X -> %s\n", id, idx, spell, r[8], r[9], r[0x0A], line);
+    }
+}
+
+int BofMenuInfoDraw(uint32_t *px, int stride, int w, int h, int pillar)
+{
+    if (!BofHudPictureVisible()) return 0;
+    const char *scr = BofMouseScreenName();
+    if (!scr) { s_checked_shop = -1; return 0; }
+    Canvas c = { px, stride, w, h, 2 * pillar };
+    const int margin = (w / 2 - 256) / 2;
+    if (!strcmp(scr, "shop list") && g_ram[0x0F02] == 0x12) draw_shop(&c, margin);
+    else if (!strcmp(scr, "status sheet")) draw_status(&c);
+    else if (!strcmp(scr, "magic list")) draw_magic(&c);
+    else return 0;
+    return 1;
+}
+
+/* ---------------------------------------------------------------- options */
+
+static void write_word(const char *file, const char *word)
+{
+    char path[1024];
+    if (!snesrecomp_exe_dir_path(file, path, sizeof path)) return;
+    FILE *f = fopen(path, "wb");
+    if (f) { fprintf(f, "%s\n", word); fclose(f); }
+}
+static int read_word(const char *file, char *out, size_t cap)
+{
+    char path[1024];
+    out[0] = 0;
+    if (!snesrecomp_exe_dir_path(file, path, sizeof path)) return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char fmt[16];
+    snprintf(fmt, sizeof fmt, "%%%ds", (int)cap - 1);
+    const int ok = fscanf(f, fmt, out) == 1;
+    fclose(f);
+    return ok;
+}
+
+static const char *const kOnOffText[] = { "OFF", "ON" };
+static int opt_get(void *ud) { return ((Option *)ud)->value; }
+static void opt_set(void *ud, int v)
+{
+    Option *o = (Option *)ud;
+    o->value = v != 0;
+    write_word(o->file, o->value ? "on" : "off");
+}
+
+void BofMenuInfoOnMachineReady(void)
+{
+    char word[16];
+    const char *all = getenv("BOF_MENU");
+    for (int i = 0; i < kOptions; i++) {
+        if (read_word(s_opt[i].file, word, sizeof word)) s_opt[i].value = !strcmp(word, "on");
+        if (all) s_opt[i].value = !strcmp(all, "on");
+    }
+    s_log = getenv("BOF_MENU_LOG") && atoi(getenv("BOF_MENU_LOG"));
+    for (int i = 0; i < kOptions; i++) {
+        SnesSettingItem it;
+        memset(&it, 0, sizeof it);
+        it.kind = kSnesSetting_Choice;
+        it.label = s_opt[i].label;
+        it.choices = kOnOffText;
+        it.count = 2;
+        it.get = opt_get;
+        it.set = opt_set;
+        it.ud = &s_opt[i];
+        it.help = s_opt[i].help;
+        snes_settings_menu_add(&it);
+    }
+}

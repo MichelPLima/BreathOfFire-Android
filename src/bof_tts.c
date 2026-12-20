@@ -26,6 +26,8 @@
 #include "host_paths.h"
 #include "snes_settings_menu.h"
 #include "desktop/host_api.h"
+#include "snes_overlay_draw.h"
+#include "bof_hud.h"
 
 #ifdef _WIN32
 #define COBJMACROS
@@ -42,7 +44,9 @@ static const int kRateValue[] = { -3, 0, 3, 6 };
 static const char *const kOnOff[] = { "off", "on" };
 static const char *const kOnOffText[] = { "OFF", "ON" };
 
-static int s_on, s_rate = 1, s_voice;   /* s_voice: 0 = default, else index + 1 into s_voice_ids */
+static int s_on, s_captions, s_rate = 1, s_voice;
+static char s_caption[kLineCap];
+static int s_caption_frame = -1;   /* s_voice: 0 = default, else index + 1 into s_voice_ids */
 static char s_voice_ids[kMaxVoices][96];
 static char s_voice_labels[kMaxVoices + 1][40];
 static const char *s_voice_choices[kMaxVoices + 1];
@@ -210,36 +214,17 @@ static void flush_page(void)
 {
     while (s_len && s_line[s_len - 1] == ' ') s_len--;
     s_line[s_len] = 0;
-    if (s_len) enqueue(s_line);
+    if (s_len && s_on) enqueue(s_line);
+    if (s_len && s_captions) { memcpy(s_caption, s_line, (size_t)s_len + 1); s_caption_frame = snes_frame_counter;
+        if (getenv("BOF_HUD_LOG")) fprintf(stderr, "[tts] caption at frame %d: %s\n", snes_frame_counter, s_caption); }
     s_len = 0;
 }
 
-/* The hooks can run twice for one execution of their instruction (seen in battle text, where the guest is
- * resumed mid-routine: "aacqquirredd"). Every real glyph or code has moved one of the text pointers -- main
- * text [$02] (DP+2), dictionary [$05], variable buffer [$18] -- so a call whose direct page and pointers are
- * those of the previous call is the same instruction again, and is skipped. */
-static int repeat_of_last(const CpuState *cpu, int kind)
-{
-    static uint8_t last[12];
-    static uint16_t last_d;
-    static int last_kind = -1, last_frame = -1;
-    uint8_t key[12];
-    const unsigned d = cpu->D;
-    for (int i = 0; i < 4; i++) key[i] = g_ram[(d + 2 + i) & 0xFFFF];        /* $02-$05 */
-    for (int i = 0; i < 2; i++) key[4 + i] = g_ram[(d + 5 + i) & 0xFFFF];    /* $05-$06 */
-    for (int i = 0; i < 3; i++) key[6 + i] = g_ram[(d + 0x18 + i) & 0xFFFF]; /* $18-$1A */
-    key[9] = g_ram[(d + 0x0B) & 0xFFFF];
-    key[10] = (uint8_t)cpu->A; key[11] = (uint8_t)cpu->X;
-    const int same = kind == last_kind && d == last_d && last_frame == snes_frame_counter && !memcmp(key, last, sizeof key);
-    memcpy(last, key, sizeof key); last_d = (uint16_t)d; last_kind = kind; last_frame = snes_frame_counter;
-    if (same) { static int n; if (n++ < 3) fprintf(stderr, "[tts] hook ran twice for one instruction at frame %d; skipped\n", snes_frame_counter); }
-    return same;
-}
-
+/* The engine runs a mod_hook once per execution of its instruction, so every call is one glyph or code. */
 uint32 BofTtsGlyph(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (!s_on || !snesrecomp_host_frame_is_live() || repeat_of_last(cpu, 0)) return 0;
+    if (!(s_on || s_captions) || !snesrecomp_host_frame_is_live()) return 0;
     const unsigned c = cpu->A & 0xFF;
     const int ch = map_char(c);
     if (ch >= 0) put(ch);
@@ -250,13 +235,48 @@ uint32 BofTtsGlyph(CpuState *cpu, uint32 pc24)
 uint32 BofTtsCode(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (!s_on || !snesrecomp_host_frame_is_live() || repeat_of_last(cpu, 1)) return 0;
+    if (!(s_on || s_captions) || !snesrecomp_host_frame_is_live()) return 0;
     switch ((cpu->X & 0xFF) >> 1) {
     case 0x02: put(' '); break;                 /* new line */
     case 0x01: case 0x04: flush_page(); break;  /* end of message, end of page */
     default: break;
     }
     return 0;
+}
+
+/* ---------------------------------------------------------------- captions (HUD, src/bof_hud.c) */
+
+/* The last complete page, word-wrapped at 30 characters, in a box at the top of the picture: shown for 2 s plus
+ * 1/15 s a character of emulated time, or until the next page. */
+int BofTtsCaptionDraw(uint32_t *px, int stride, int w, int h)
+{
+    if (!s_captions || s_caption_frame < 0 || !BofHudPictureVisible()) return 0;
+    const int len = (int)strlen(s_caption), age = snes_frame_counter - s_caption_frame;
+    if (age < 0 || age > 120 + 4 * len) return 0;
+    enum { kCols = 30, kRows = 5 };
+    char lines[kRows][kCols + 1];
+    int n = 0;
+    const char *p = s_caption;
+    while (*p && n < kRows) {
+        while (*p == ' ') p++;
+        int take = (int)strlen(p);
+        if (take > kCols) { take = kCols; while (take > 0 && p[take] != ' ') take--; if (!take) take = kCols; }
+        for (int i = 0; i < take; i++) {
+            char c = p[i];
+            if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+            if (c < 32 || c > 90) c = ' ';
+            lines[n][i] = c;
+        }
+        lines[n][take] = 0;
+        n++;
+        p += take;
+    }
+    if (!n) return 0;
+    const int bw = 16 * kCols + 16, bh = 20 * n + 12, x = (w - bw) / 2, y = 16;
+    snes_ovl_fill_rect(px, stride, h, x, y, bw, bh, 0xD0000000u);
+    snes_ovl_stroke_rect(px, stride, h, x, y, bw, bh, 0xFFC8D0E0u);
+    for (int i = 0; i < n; i++) snes_ovl_draw_text(px, stride, h, x + 8, y + 8 + 20 * i, lines[i], 0xFFFFFFFFu, 2);
+    return 1;
 }
 
 /* ---------------------------------------------------------------- options */
@@ -297,7 +317,16 @@ static void settings_changed(void)
 }
 
 static int on_get(void *ud) { (void)ud; return s_on; }
-static void on_set(void *ud, int v) { (void)ud; s_on = v != 0; write_word("tts.txt", kOnOff[s_on]); arm(s_on); }
+static void on_set(void *ud, int v) { (void)ud; s_on = v != 0; write_word("tts.txt", kOnOff[s_on]); arm(s_on || s_captions); }
+static int cap_get(void *ud) { (void)ud; return s_captions; }
+static void cap_set(void *ud, int v)
+{
+    (void)ud;
+    s_captions = v != 0;
+    write_word("tts_captions.txt", kOnOff[s_captions]);
+    if (!s_captions) s_caption_frame = -1;
+    arm(s_on || s_captions);
+}
 static int rate_get(void *ud) { (void)ud; return s_rate; }
 static void rate_set(void *ud, int v) { (void)ud; if (v < 0 || v > 3) return; s_rate = v; write_word("tts_rate.txt", kRateNames[v]); settings_changed(); }
 static int voice_get(void *ud) { (void)ud; return s_voice; }
@@ -315,6 +344,7 @@ void BofTtsOnMachineReady(void)
 {
     char word[96];
     if (read_word("tts.txt", word, sizeof word)) s_on = !strcmp(word, "on");
+    if (read_word("tts_captions.txt", word, sizeof word)) s_captions = !strcmp(word, "on");
     if (read_word("tts_rate.txt", word, sizeof word))
         for (int i = 0; i < 4; i++) if (!strcmp(word, kRateNames[i])) s_rate = i;
     enumerate_voices();
@@ -332,7 +362,9 @@ void BofTtsOnMachineReady(void)
     e = getenv("BOF_TTS_WAV");
     if (e) snprintf(s_wav_path, sizeof s_wav_path, "%s", e);
 #endif
-    if (s_on) arm(1);
+    e = getenv("BOF_TTS_CAPTIONS");
+    if (e) s_captions = !strcmp(e, "on");
+    if (s_on || s_captions) arm(1);
 
     SnesSettingItem it;
     memset(&it, 0, sizeof it);
@@ -369,6 +401,16 @@ void BofTtsOnMachineReady(void)
     it.indent = 1;
     it.dimmed = off_dimmed;
     it.help = "The Windows voices installed on this computer. Default: the one chosen in Windows' speech settings.";
+    snes_settings_menu_add(&it);
+    memset(&it, 0, sizeof it);
+    it.kind = kSnesSetting_Choice;
+    it.label = "DIALOGUE CAPTIONS";
+    it.choices = kOnOffText;
+    it.count = 2;
+    it.get = cap_get;
+    it.set = cap_set;
+    it.help = "Shows each completed page of dialogue again in large plain letters at the top of the picture, with or "
+              "without the voice. Applies at once.";
     snes_settings_menu_add(&it);
 }
 
