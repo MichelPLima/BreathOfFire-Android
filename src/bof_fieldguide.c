@@ -799,6 +799,7 @@ void BofFieldGuideAfterFrame(void)
     static int selftest_at = -2;
     if (selftest_at == -2) selftest_at = getenv("BOF_FG_SELFTEST") ? atoi(getenv("BOF_FG_SELFTEST")) : -1;
     if (selftest_at >= 0 && snes_frame_counter >= selftest_at) { selftest_at = -1; selftest(); }
+    BofFgUiTestFrame();
     const int map = W(0x0C8E);
     const int field = field_frame();
     if (s_log > 1 && !(snes_frame_counter % 60))
@@ -906,7 +907,12 @@ static int s_details_always;
 static const char *const kDetailNames[] = { "defeated", "always" };
 static const char *const kDetailText[] = { "AFTER DEFEAT", "ALWAYS" };
 
+static int s_window;   /* 1: the map also in a second window */
+static const char *const kWindowNames[] = { "off", "on" };
+static const char *const kWindowText[] = { "OFF", "ON" };
+
 int BofFgDetailsAlways(void) { return s_details_always; }
+int BofFgWindowOn(void) { return s_window; }
 
 static int read_word(const char *leaf, const char *const *names, int count, int fallback)
 {
@@ -933,6 +939,8 @@ static int key_get(void *ud) { (void)ud; return s_key; }
 static void key_set(void *ud, int v) { (void)ud; if (v >= 0 && v < kKeyCount) { s_key = v; write_word("fieldguide_key.txt", kKeyNames[v]); } }
 static int det_get(void *ud) { (void)ud; return s_details_always; }
 static void det_set(void *ud, int v) { (void)ud; if (v == 0 || v == 1) { s_details_always = v; write_word("bestiary.txt", kDetailNames[v]); } }
+static int win_get(void *ud) { (void)ud; return s_window; }
+static void win_set(void *ud, int v) { (void)ud; if (v == 0 || v == 1) { s_window = v; write_word("fieldguide_window.txt", kWindowNames[v]); } }
 static void open_action(void *ud) { (void)ud; snes_settings_menu_close(); BofFgUiRequestOpen(); }
 
 int BofFieldGuideHandleEvent(const union SDL_Event *ev)
@@ -962,6 +970,8 @@ void BofFieldGuideOnMachineReady(void)
     s_key = read_word("fieldguide_key.txt", kKeyNames, kKeyCount, 0);
     s_details_always = read_word("bestiary.txt", kDetailNames, 2, 0);
     if (getenv("BOF_FG_DETAILS")) s_details_always = atoi(getenv("BOF_FG_DETAILS")) != 0;
+    s_window = read_word("fieldguide_window.txt", kWindowNames, 2, 0);
+    if (getenv("BOF_FG_WINDOW")) s_window = atoi(getenv("BOF_FG_WINDOW")) != 0;
     build_enemies();
     sidecar_read();
     BofStatsListen(on_event);
@@ -993,5 +1003,15 @@ void BofFieldGuideOnMachineReady(void)
     it.set = det_set;
     it.indent = 1;
     it.help = "After defeat: an enemy's HP, rewards and drops show once you have beaten it. Always: as soon as you meet it.";
+    snes_settings_menu_add(&it);
+    memset(&it, 0, sizeof it);
+    it.kind = kSnesSetting_Choice;
+    it.label = "MAP WINDOW";
+    it.choices = kWindowText;
+    it.count = 2;
+    it.get = win_get;
+    it.set = win_set;
+    it.indent = 1;
+    it.help = "On: the Field Guide map also in a window of its own, beside the game, updated as you walk. Tab in it changes page.";
     snes_settings_menu_add(&it);
 }

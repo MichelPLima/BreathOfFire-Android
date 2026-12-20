@@ -134,6 +134,13 @@ static uint32_t BofTitleInputs(uint32_t human)
 
 static const char *const kTitleActions[] = { "Field guide" };
 
+/* Both the stats (practice-run marking) and the Field Guide (its map) follow a save-state load. */
+static void BofOnStateLoaded(int source)
+{
+    BofStatsOnStateLoaded(source);
+    BofFieldGuideOnStateLoaded(source);
+}
+
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Breath of Fire",
     .window_title        = "Breath of Fire",
@@ -153,7 +160,7 @@ static const SnesDesktopHostGame kGameHost = {
     /* Lifetime stats and the speedrun timer (src/bof_stats.c, src/bof_timer.c), TTS worker shutdown. */
     .after_run_frame     = BofAfterRunFrame,
     .on_reset            = BofStatsOnReset,
-    .on_state_loaded     = BofStatsOnStateLoaded,
+    .on_state_loaded     = BofOnStateLoaded,
     /* HUD test shots (src/bof_hud.c, BOF_HUD_SHOT). */
     .end_sim_frame       = BofHudEndSimFrame,
     .on_shutdown         = BofOnShutdown,
@@ -166,10 +173,10 @@ static const SnesDesktopHostGame kGameHost = {
     /* Mouse in the game's own menus (src/bof_mouse.c): pointer events in, d-pad presses out. */
     .handle_event        = BofHandleEvent,
     .title_inputs        = BofTitleInputs,
-    /* The Field Guide (src/bof_fieldguide.c): a bindable action, and its map follows save-state loads. */
+    /* The Field Guide (src/bof_fieldguide.c): a bindable action; its map follows save-state loads (BofOnStateLoaded). */
     .input_action_labels = kTitleActions,
     .input_action_count  = 1,
-    .on_state_loaded     = BofFieldGuideOnStateLoaded,
+    .secondary_view      = BofFgSecondaryView,   /* the Map window option */
     /* Fast-forward music at normal tempo (src/bof_ffaudio.c). */
     .turbo_changed       = BofFfAudioTurboChanged,
     /* Colour-blind filters: the host's COLOUR FILTER and FILTER STRENGTH rows, config.ini [Graphics]. */

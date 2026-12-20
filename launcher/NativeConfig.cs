@@ -9,7 +9,7 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), fieldguide_key.txt and bestiary.txt (src/bof_fieldguide.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), fieldguide_key.txt, bestiary.txt and fieldguide_window.txt (src/bof_fieldguide.c) and randomizer.ini (src/bof_rando.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
@@ -185,6 +185,9 @@ public static class NativeConfig
         new(new("game.bestiary", "Game", "Bestiary details", OptionKind.Choice, OptionValue.From("defeated"),
             "Once defeated: an enemy's HP, rewards and drops show after you have beaten it once; before that, only its name and where it lives. Always: show them as soon as you meet it. Also in the in-game settings.",
             Choices: new[] { new ChoiceItem("defeated", "Once defeated"), new ChoiceItem("always", "Always") }), "bestiary.txt"),
+        new(new("game.fieldguide_window", "Game", "Field Guide map window", OptionKind.Choice, OptionValue.From("off"),
+            "On: the Field Guide map also opens in a window of its own beside the game, and follows you as you walk. In that window, Tab changes page (map, world, bestiary), Z zooms, the arrow keys move and Home centres. Also in the in-game settings.",
+            Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "fieldguide_window.txt"),
         new(new("access.tts", "Accessibility", "Read dialogue aloud", OptionKind.Choice, OptionValue.From("off"),
             "Reads each page of dialogue aloud with a Windows voice once the page is complete. The game never waits for the voice. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "tts.txt"),

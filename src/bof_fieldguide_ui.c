@@ -21,13 +21,17 @@
 #include "snes_overlay_draw.h"
 #include "snes_overlay_panel.h"
 #include "bof_stats.h"
+#include "frame_views.h"
+#include "sdl_compat.h"
+#include "secondary_views.h"
 
 extern int snes_frame_counter;
 
 enum { kW = 512, kH = 448, kMapX = 8, kMapY = 40, kMapW = 352, kMapH = 380, kSideX = 370 };
 enum { kPageMap, kPageWorld, kPageBestiary, kPages };
 
-static uint32_t s_px[kW * kH];
+static uint32_t s_panel_px[kW * kH], s_win_px[kW * kH];
+static uint32_t *s_px = s_panel_px;    /* the buffer being drawn: the pause panel's or the window's */
 static int s_id = -1, s_open, s_request, s_page;
 static int s_zoom;                       /* map pages: 0 fit, 1 close */
 static int s_pan_x, s_pan_y;             /* cell offset from the hero (map pages) */
@@ -194,6 +198,10 @@ static void header(void)
 static void footer(const char *rest)
 {
     window_box(0, kH - 24, kW, 24);
+    if (s_px == s_win_px) {   /* the map window takes keys only */
+        fg_text(10, kH - 17, "Tab: page    Z: zoom    Arrows: move    Home: centre", C_DIM);
+        return;
+    }
     int x = 10;
     snes_ovl_draw_button(s_px, kW, kH, x, kH - 20, 'L', C_DIM); x += 20;
     snes_ovl_draw_button(s_px, kW, kH, x, kH - 20, 'R', C_DIM); x += 22;
@@ -582,34 +590,98 @@ static void draw_bestiary_page(void)
 
 /* ---- panel callbacks ---- */
 
-static int ui_image(const uint32_t **px, int *w, int *h)
+static void draw_all(void)
 {
     const SnesOvlFont *prev_font = snes_ovl_get_font();
     snes_ovl_set_font(snes_ovl_font_latin1());
     for (int i = 0; i < kW * kH; i++) s_px[i] = C_BG;
     header();
-    if (getenv("BOF_FG_LOG") && atoi(getenv("BOF_FG_LOG")) > 1) {
-        int n = 0, ch = 0;
-        for (int c = 0; c < kFgChunks; c++) if (BofFgChunk(c)) { ch++; for (int i = 0; i < 256; i++) n += BofFgCellSeen(c, i & 15, i >> 4); }
-        int first = -1; for (int c = 0; c < kFgChunks && first < 0; c++) if (BofFgChunk(c)) first = c;
-        int hm, hk; unsigned hx, hy;
-        if (BofFgHere(&hm, &hk, &hx, &hy)) {
-            for (int dy = -3; dy <= 3; dy++) {
-                fprintf(stderr, "[fg] near hero:");
-                for (int dx = -3; dx <= 3; dx++) {
-                    const int gx = (int)(hx >> 4) + dx, gy = (int)(hy >> 4) + dy, c = ((gy >> 4) << 5) | (gx >> 4);
-                    if (BofFgCellSeen(c, gx & 15, gy & 15)) fprintf(stderr, " %2d", BofFgCellAttr(c, gx & 15, gy & 15)); else fprintf(stderr, "  .");
-                }
-                fprintf(stderr, "\n");
-            }
-        }
-        fprintf(stderr, "[fg] panel: %d chunks, %d cells seen, first %d, hero %d,%d map %d page %d\n", ch, n, first, g_ram[0x1006] | g_ram[0x1007] << 8, g_ram[0x1009] | g_ram[0x100A] << 8, g_ram[0xC8E], s_page);
-    }
     if (s_page == kPageMap) draw_map_page();
     else if (s_page == kPageWorld) draw_world_page();
     else draw_bestiary_page();
     snes_ovl_set_font(prev_font);
-    *px = s_px; *w = kW; *h = kH;
+}
+
+static int ui_image(const uint32_t **px, int *w, int *h)
+{
+    if (getenv("BOF_FG_LOG") && atoi(getenv("BOF_FG_LOG")) > 1) {
+        int n = 0, ch = 0;
+        for (int c = 0; c < kFgChunks; c++) if (BofFgChunk(c)) { ch++; for (int i = 0; i < 256; i++) n += BofFgCellSeen(c, i & 15, i >> 4); }
+        fprintf(stderr, "[fg] panel: %d chunks, %d cells seen, page %d\n", ch, n, s_page);
+    }
+    s_px = s_panel_px;
+    draw_all();
+    *px = s_panel_px; *w = kW; *h = kH;
+    return 1;
+}
+
+/* ---- the map window (SnesSecondaryView): its own page, zoom and pan, the panel's drawing code ---- */
+
+static int s_win_page, s_win_zoom, s_win_pan_x, s_win_pan_y, s_win_sel, s_win_scroll, s_win_dirty = 1, s_win_age;
+
+static void win_draw(void)
+{
+    /* Swap the panel's view state for the window's, draw, swap back. */
+    const int page = s_page, zoom = s_zoom, px = s_pan_x, py = s_pan_y, sel = s_sel, scroll = s_scroll;
+    s_page = s_win_page; s_zoom = s_win_zoom; s_pan_x = s_win_pan_x; s_pan_y = s_win_pan_y; s_sel = s_win_sel; s_scroll = s_win_scroll;
+    s_px = s_win_px;
+    draw_all();
+    s_px = s_panel_px;
+    s_win_sel = s_sel; s_win_scroll = s_scroll;
+    s_page = page; s_zoom = zoom; s_pan_x = px; s_pan_y = py; s_sel = sel; s_scroll = scroll;
+}
+
+static void win_event(unsigned index, const union SDL_Event *ev)
+{
+    (void)index;
+    if (ev->type != SDL_KEYDOWN) return;
+    const int k = (int)SNESRECOMP_SDL_EVENT_KEY(*ev);
+    if (k == SDLK_TAB) s_win_page = (s_win_page + 1) % kPages;
+    else if (k == SDLK_z || k == SDLK_y) s_win_zoom ^= 1;
+    else if (k == SDLK_LEFT) { if (s_win_page == kPageBestiary) s_win_sel -= kRows; else s_win_pan_x -= 4; }
+    else if (k == SDLK_RIGHT) { if (s_win_page == kPageBestiary) s_win_sel += kRows; else s_win_pan_x += 4; }
+    else if (k == SDLK_UP) { if (s_win_page == kPageBestiary) s_win_sel--; else s_win_pan_y -= 4; }
+    else if (k == SDLK_DOWN) { if (s_win_page == kPageBestiary) s_win_sel++; else s_win_pan_y += 4; }
+    else if (k == SDLK_HOME) s_win_pan_x = s_win_pan_y = 0;
+    else return;
+    if (s_win_sel < 0) s_win_sel = 0;
+    s_win_dirty = 1;
+}
+
+int BofFgSecondaryView(const uint8_t *field, int width, int height, unsigned index,
+                       int dw, int dh, SnesSecondaryView *out)
+{
+    (void)field; (void)width; (void)height;
+    if (index != 0 || !BofFgWindowOn()) return 0;
+    out->title = "Breath of Fire - Field Guide";
+    out->initial_width = kW; out->initial_height = kH;
+    out->flags = kSnesSecondaryView_NoArrange | kSnesSecondaryView_PresentFrozen;
+    out->handle_event = win_event;
+    if (dw <= 0 || dh <= 0) return 1;
+    /* Redraw about four times a second (the record changes as you walk), or at once after a key. */
+    if (s_win_dirty || ++s_win_age >= 15) { win_draw(); s_win_dirty = 0; s_win_age = 0; }
+    static int dumped;
+    const char *dump = getenv("BOF_FG_WINDOW_DUMP");   /* test: write the window's picture once, after N calls */
+    static int calls;
+    if (dump && !dumped && ++calls >= (getenv("BOF_FG_WINDOW_DUMP_AT") ? atoi(getenv("BOF_FG_WINDOW_DUMP_AT")) : 60)) {
+        FILE *f = fopen(dump, "wb");
+        if (f) {
+            fprintf(f, "P6\n%d %d\n255\n", kW, kH);
+            for (int i = 0; i < kW * kH; i++) { const uint32_t c = s_win_px[i]; fputc((int)(c >> 16) & 255, f); fputc((int)(c >> 8) & 255, f); fputc((int)c & 255, f); }
+            fclose(f);
+            fprintf(stderr, "[fg] window picture written (%dx%d drawable)\n", dw, dh);
+        }
+        dumped = 1;
+    }
+    out->view.surface.pixels = s_win_px;
+    out->view.surface.pitch = kW * 4;
+    out->view.surface.width = kW; out->view.surface.height = kH;
+    out->view.source = (SnesViewRect){ 0, 0, kW, kH };
+    /* Largest whole-number scale that fits (crisp pixels), else fit, centred. */
+    int sc = dw / kW < dh / kH ? dw / kW : dh / kH;
+    int w = sc >= 1 ? kW * sc : dw, h = sc >= 1 ? kH * sc : dw * kH / kW;
+    if (sc < 1 && h > dh) { h = dh; w = dh * kW / kH; }
+    out->view.destination = (SnesViewRect){ (dw - w) / 2, (dh - h) / 2, w, h };
     return 1;
 }
 
@@ -723,4 +795,39 @@ void BofFgUiRegister(void)
     p.image = ui_image;
     s_id = snes_overlay_panel_register(&p);
     if (s_id < 0) fprintf(stderr, "[fg] the Field Guide panel could not be registered\n");
+}
+
+/* Test hook, BOF_FG_PUSH_KEYS="<frame>:<key>[:w],...": at that real frame, pushes a key press and release into
+ * SDL's queue, so it takes the same path as a real key (the host's poll -> handle_event, or the map window's
+ * handler with :w). <key> is a letter, "tab", "esc" or "down". */
+void BofFgUiTestFrame(void)
+{
+    static const char *spec;
+    static int init;
+    if (!init) { init = 1; spec = getenv("BOF_FG_PUSH_KEYS"); }
+    if (!spec || !*spec) return;
+    int frame = 0, n = 0;
+    char key[16] = "", target = 0;
+    if (sscanf(spec, "%d:%15[a-z]%n", &frame, key, &n) < 2) { spec = NULL; return; }
+    if (spec[n] == ':') { target = spec[n + 1]; n += 2; }
+    if (snes_frame_counter < frame) return;
+    spec += n;
+    if (*spec == ',') spec++;
+    const int code = !strcmp(key, "tab") ? SDLK_TAB : !strcmp(key, "esc") ? SDLK_ESCAPE : !strcmp(key, "down") ? SDLK_DOWN : key[0];
+    const uint32_t win = target == 'w' ? SnesSecondaryViewWindowID(0) : 0;
+    for (int up = 0; up < 2; up++) {
+        SDL_Event ev;
+        memset(&ev, 0, sizeof ev);
+        ev.type = up ? SDL_KEYUP : SDL_KEYDOWN;
+        ev.key.windowID = win;
+#if SNESRECOMP_SDL3
+        ev.key.key = (SDL_Keycode)code;
+        ev.key.down = !up;
+#else
+        ev.key.keysym.sym = (SDL_Keycode)code;
+        ev.key.state = up ? SDL_RELEASED : SDL_PRESSED;
+#endif
+        SDL_PushEvent(&ev);
+    }
+    fprintf(stderr, "[fg] test key '%s' pushed%s at frame %d\n", key, target == 'w' ? " to the map window" : "", snes_frame_counter);
 }

@@ -92,6 +92,7 @@ int  BofFgPlaceOfMap(int map);
 
 /* ---- options ---------------------------------------------------------------- */
 int  BofFgDetailsAlways(void);  /* bestiary: show an enemy's numbers before it is defeated */
+int  BofFgWindowOn(void);       /* the map also in a second window */
 
 /* ---- host wiring (src/main.c, src/game_rtl.c) ------------------------------- */
 void BofFieldGuideOnMachineReady(void);
@@ -107,6 +108,11 @@ int  BofFieldGuideStatePreflight(const void *data, size_t size);
 /* UI side (src/bof_fieldguide_ui.c). */
 void BofFgUiRegister(void);
 void BofFgUiRequestOpen(void);
+void BofFgUiTestFrame(void);   /* BOF_FG_PUSH_KEYS test hook, once per real frame */
+/* SnesDesktopHostGame.secondary_view: the map in a second OS window when the Map window option is on. */
+struct SnesSecondaryView;
+int  BofFgSecondaryView(const uint8_t *field, int width, int height, unsigned index,
+                        int drawable_width, int drawable_height, struct SnesSecondaryView *out);
 
 #ifdef __cplusplus
 }
