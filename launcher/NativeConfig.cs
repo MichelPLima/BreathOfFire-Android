@@ -9,7 +9,7 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// <summary>
 /// The game's own settings that the launcher shows, in the files the game reads beside its executable:
 /// config.ini (snesrecomp's runner/src/desktop/config.c), language.txt (src/bof_lang.c), music.txt
-/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), preview_split.txt (src/bof_preview.c), palette_pack.txt (src/bof_palpack.c), fieldguide_key.txt, bestiary.txt and fieldguide_window.txt (src/bof_fieldguide.c) randomizer.ini (src/bof_rando.c) and archipelago.ini (src/bof_ap.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
+/// (src/bof_music.c), text_speed.txt (src/bof_text.c), run.txt (src/bof_run.c), battle_sides.txt (src/bof_widescreen.c), palette_pack.txt (src/bof_palpack.c), fieldguide_key.txt, bestiary.txt and fieldguide_window.txt (src/bof_fieldguide.c) randomizer.ini (src/bof_rando.c) and archipelago.ini (src/bof_ap.c). Only keys the game reads are listed, and only changed keys are written; comments, order,
 /// unknown keys, [KeyMap] and [GamepadMap] stay exactly as they were.
 /// </summary>
 public static class NativeConfig
@@ -147,9 +147,6 @@ public static class NativeConfig
         new(new("video.widescreen_shape", "Display", "Widescreen shape", OptionKind.Choice, OptionValue.From("fit"),
             "Fit fills your window or screen, whatever its shape. Or pick a fixed shape: 16:9 (most TVs and monitors), 21:9 or 32:9 (ultrawide). Also in the in-game settings.",
             Choices: new[] { new ChoiceItem("fit", "Fit the screen"), new ChoiceItem("16:9", "16:9"), new ChoiceItem("21:9", "21:9"), new ChoiceItem("32:9", "32:9") }), "widescreen.txt"),
-        new(new("video.preview_split", "Display", "Before/after split", OptionKind.Choice, OptionValue.From("on"),
-            "In the in-game settings, COMPARE SHADERS BEFORE/AFTER lets you try shaders and smoothing over the paused game. On: the picture is split, the setting as it was on the left of a divider you can move, the one you are trying on the right; both halves are drawn by the real renderer (OpenGL). Off: the new setting fills the picture. Also in the in-game settings.",
-            Choices: new[] { new ChoiceItem("on", "On"), new ChoiceItem("off", "Off") }), "preview_split.txt"),
         new(new("video.smooth_motion", "Display", "Smooth motion", OptionKind.Choice, OptionValue.From("off"),
             "For screens faster than 60 Hz (75, 120, 144, 240 Hz and variable refresh). The game still runs 60 frames a second; between two of them the picture is drawn again with the map and the characters part of the way along, so walking glides instead of juddering. Nothing is blended or invented. It shows each frame one frame later, about 17 ms more input lag; Run-ahead frames 1 cancels that. Battles, menus and doors are shown as they are. No effect on a 60 Hz screen or while a shader is on. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("on", "On") }), "smooth_motion.txt"),

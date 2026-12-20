@@ -78,17 +78,17 @@ try
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
     Check(snapshot.Values["video.smooth_motion"].GetString() == "on", "smooth motion read back");
 
-    // ---- before/after split (preview_split.txt) and palette pack (palette_pack.txt)
+    // ---- palette pack (palette_pack.txt)
     var packOption = adapter.Definition.Options.Single(o => o.Id == NativeConfig.PalettePackId);
     Check(packOption.Choices!.Select(c => c.Value).SequenceEqual(new[] { "off", "green_ryu" }), "palette packs listed from packs/, without palettes-*.txt");
-    Check(snapshot.Values["video.preview_split"].GetString() == "on" && snapshot.Values[NativeConfig.PalettePackId].GetString() == "off", "split on, no palette pack by default");
+    Check(snapshot.Values[NativeConfig.PalettePackId].GetString() == "off", "no palette pack by default");
+    Check(!snapshot.Values.ContainsKey("video.preview_split"), "no before/after split row (the in-game menu previews display rows itself)");
     values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
-    values["video.preview_split"] = OptionValue.From("off");
     values[NativeConfig.PalettePackId] = OptionValue.From("green_ryu");
     adapter.ApplySettings(profile, values, snapshot.Revision);
-    Check(File.ReadAllText(Path.Combine(game, "preview_split.txt")).Trim() == "off" && File.ReadAllText(Path.Combine(game, "palette_pack.txt")).Trim() == "green_ryu", "preview_split.txt and palette_pack.txt written");
+    Check(File.ReadAllText(Path.Combine(game, "palette_pack.txt")).Trim() == "green_ryu" && !File.Exists(Path.Combine(game, "preview_split.txt")), "palette_pack.txt written, no preview_split.txt");
     snapshot = adapter.ReadSettings(profile);
-    Check(snapshot.Values["video.preview_split"].GetString() == "off" && snapshot.Values[NativeConfig.PalettePackId].GetString() == "green_ryu", "split and pack read back");
+    Check(snapshot.Values[NativeConfig.PalettePackId].GetString() == "green_ryu", "pack read back");
     File.WriteAllText(Path.Combine(game, "palette_pack.txt"), "gone\n");
     Check(adapter.ReadSettings(profile).Values[NativeConfig.PalettePackId].GetString() == "off", "a pack that is not in packs/ shows Off, as the game plays");
     snapshot = adapter.ReadSettings(profile);

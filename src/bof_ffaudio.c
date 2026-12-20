@@ -33,7 +33,7 @@
  * A music pack's MSU-1 track already plays at 1x; with NORMAL TEMPO the shadow then carries the sound effects.
  *
  * FAST-FORWARD SPEED: as fast as possible (the default) or 2x..16x, through the host's capped Turbo
- * (snesrecomp_desktop_set_turbo_speed, config.ini [General] TurboSpeed).
+ * (snesrecomp_desktop_config_set: config.ini [General] TurboSpeed, applied at once and saved).
  *
  * The music choice is kept in ff_music.txt beside the executable (normal, original or mute); the speed in
  * config.ini. Both are launcher rows (launcher/NativeConfig.cs) and in-game settings rows, and apply at once.
@@ -52,7 +52,6 @@
 #include "snes/snes.h"
 #include "snes_settings_menu.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -432,99 +431,6 @@ static void mode_set(void *ud, int value)
     fclose(f);
 }
 
-/* Sets [General] TurboSpeed in config.ini, keeping every other line as it is. The host's own config writer
- * re-reads the file and leaves keys it does not own alone. */
-static int line_is_key(const char *line, const char *key)
-{
-    while (*line == ' ' || *line == '\t') line++;
-    size_t n = strlen(key);
-    for (size_t i = 0; i < n; i++)
-        if (tolower((unsigned char)line[i]) != tolower((unsigned char)key[i])) return 0;
-    line += n;
-    while (*line == ' ' || *line == '\t') line++;
-    return *line == '=';
-}
-
-static int line_is_section(const char *line, const char *section)
-{
-    while (*line == ' ' || *line == '\t') line++;
-    if (*line != '[') return 0;
-    line++;
-    size_t n = strlen(section);
-    for (size_t i = 0; i < n; i++)
-        if (tolower((unsigned char)line[i]) != tolower((unsigned char)section[i])) return 0;
-    return line[n] == ']';
-}
-
-static void write_turbo_speed(int speed)
-{
-    const char *path = snesrecomp_desktop_config_path();
-    if (!path || !*path) return;
-    char *text = NULL;
-    size_t len = 0;
-    FILE *f = fopen(path, "rb");
-    if (f) {
-        fseek(f, 0, SEEK_END);
-        long size = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (size > 0 && size < (1 << 20)) {
-            text = malloc((size_t)size + 1);
-            if (text) { len = fread(text, 1, (size_t)size, f); text[len] = 0; }
-        }
-        fclose(f);
-    }
-    char value[48];
-    snprintf(value, sizeof value, "TurboSpeed = %d", speed);
-    size_t cap = len + 128;
-    char *out = malloc(cap);
-    if (!out) { free(text); return; }
-    size_t o = 0;
-    int in_general = 0, done = 0;
-    size_t general_end = (size_t)-1;     /* where to insert: after the section's last non-blank line */
-    const char *p = text ? text : "";
-    while (*p) {
-        const char *eol = strchr(p, '\n');
-        size_t n = eol ? (size_t)(eol - p + 1) : strlen(p);
-        char line[512];
-        size_t copy = n < sizeof line - 1 ? n : sizeof line - 1;
-        memcpy(line, p, copy); line[copy] = 0;
-        const char *t = line;
-        while (*t == ' ' || *t == '\t') t++;
-        if (*t == '[') in_general = line_is_section(line, "General");
-        if (in_general && !done && line_is_key(line, "TurboSpeed")) {
-            o += (size_t)snprintf(out + o, cap - o, "%s%s", value, (n && p[n - 1] == '\n') ? (n > 1 && p[n - 2] == '\r' ? "\r\n" : "\n") : "");
-            done = 1;
-        } else {
-            memcpy(out + o, p, n); o += n;
-            if (in_general && *t && *t != '\r' && *t != '\n') general_end = o;
-            if (in_general && *t == '[') general_end = o;
-        }
-        p += n;
-    }
-    if (!done) {
-        if (general_end != (size_t)-1) {
-            char *tail = malloc(o - general_end + 1);
-            if (tail) {
-                memcpy(tail, out + general_end, o - general_end);
-                size_t tl = o - general_end;
-                o = general_end;
-                if (o && out[o - 1] != '\n') out[o++] = '\n';
-                o += (size_t)snprintf(out + o, cap - o, "%s\n", value);
-                memcpy(out + o, tail, tl); o += tl;
-                free(tail);
-            }
-        } else {
-            if (o && out[o - 1] != '\n') out[o++] = '\n';
-            o += (size_t)snprintf(out + o, cap - o, "\n[General]\n%s\n", value);
-        }
-    }
-    f = fopen(path, "wb");
-    if (f) { fwrite(out, 1, o, f); fclose(f); }
-    else fprintf(stderr, "[ffaudio] cannot write %s\n", path);
-    free(out);
-    free(text);
-}
-
 static int speed_get(void *ud)
 {
     (void)ud;
@@ -537,8 +443,11 @@ static void speed_set(void *ud, int value)
 {
     (void)ud;
     if (value < 0 || value >= kSpeedCount) return;
-    if (!snesrecomp_desktop_set_turbo_speed(kSpeeds[value])) return;
-    write_turbo_speed(kSpeeds[value]);
+    /* The engine applies [General] TurboSpeed at once and writes it to config.ini, other lines kept. */
+    char text[16];
+    snprintf(text, sizeof text, "%d", kSpeeds[value]);
+    if (snesrecomp_desktop_config_set("General", "TurboSpeed", text) < 0)
+        fprintf(stderr, "[ffaudio] TurboSpeed applied, but config.ini could not be written\n");
 }
 
 void BofFfAudioOnMachineReady(void)
