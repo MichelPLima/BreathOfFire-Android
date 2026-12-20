@@ -542,6 +542,17 @@ static int ui_image(const uint32_t **px, int *w, int *h)
         int n = 0, ch = 0;
         for (int c = 0; c < kFgChunks; c++) if (BofFgChunk(c)) { ch++; for (int i = 0; i < 256; i++) n += BofFgCellSeen(c, i & 15, i >> 4); }
         int first = -1; for (int c = 0; c < kFgChunks && first < 0; c++) if (BofFgChunk(c)) first = c;
+        int hm, hk; unsigned hx, hy;
+        if (BofFgHere(&hm, &hk, &hx, &hy)) {
+            for (int dy = -3; dy <= 3; dy++) {
+                fprintf(stderr, "[fg] near hero:");
+                for (int dx = -3; dx <= 3; dx++) {
+                    const int gx = (int)(hx >> 4) + dx, gy = (int)(hy >> 4) + dy, c = ((gy >> 4) << 5) | (gx >> 4);
+                    if (BofFgCellSeen(c, gx & 15, gy & 15)) fprintf(stderr, " %2d", BofFgCellAttr(c, gx & 15, gy & 15)); else fprintf(stderr, "  .");
+                }
+                fprintf(stderr, "\n");
+            }
+        }
         fprintf(stderr, "[fg] panel: %d chunks, %d cells seen, first %d, hero %d,%d map %d page %d\n", ch, n, first, g_ram[0x1006] | g_ram[0x1007] << 8, g_ram[0x1009] | g_ram[0x100A] << 8, g_ram[0xC8E], s_page);
     }
     if (s_page == kPageMap) draw_map_page();
