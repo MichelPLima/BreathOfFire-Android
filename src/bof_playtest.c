@@ -46,10 +46,15 @@
  *              second it went somewhere else.
  *   checkpoints diagnostics/check-<t>-<frame>.sav every 10 minutes of play,
  *              so a replay can start near any moment.
+ *   progress   diagnostics/progress-<t>.txt: flags set and cleared, items and
+ *              gold given (with the call site), party, shop buys, battles with
+ *              their formation, and message ids (src/bof_progress.c;
+ *              tools/progress_summary.py summarises it).
  *
  * Files are rewritten every 30 s and at exit, so a crash loses at most that.
  */
 #include "bof_playtest.h"
+#include "bof_progress.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -596,6 +601,7 @@ void BofPlaytestInitialize(void) {
     s_hashes = fopen(path, "w");
     if (s_hashes) fprintf(s_hashes, "# frame fnv1a32(WRAM 128 KiB) map x y, once a second\n");
     atexit(InputsClose);
+    BofProgressOpen(s_dir, s_session);
     fprintf(stderr, "[bof-diag] playtest logging on: %s\n", s_dir);
 }
 
@@ -623,6 +629,7 @@ void BofPlaytestBeforeFrame(void) {
     if (!header) { header = 1; SessionHeader(); }
     InputsRecord();
     HashesAndChecks();
+    BofProgressFrame();
     static int map = -1, held;
     if (BofMap() != map) {
         map = BofMap();
@@ -666,6 +673,7 @@ void BofPlaytestBeforeFrame(void) {
         GapsWrite();
         if (s_inputs) fflush(s_inputs);
         if (s_hashes) fflush(s_hashes);
+        BofProgressFlush();
         char t[96];
         snprintf(t, sizeof t, "Breath of Fire - MARK %u (map %03X)", s_mark_n, BofMap());
         SetTitle(t);
@@ -768,6 +776,7 @@ void BofPlaytestBeforeFrame(void) {
         GapsWrite();
         if (s_inputs) fflush(s_inputs);
         if (s_hashes) fflush(s_hashes);
+        BofProgressFlush();
     }
 }
 

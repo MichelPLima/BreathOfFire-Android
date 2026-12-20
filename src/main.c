@@ -49,6 +49,7 @@
 #include "bof_fieldguide.h"
 #include "bof_preview.h"
 #include "bof_palpack.h"
+#include "bof_progress.h"
 #include "achievements/snes_ra.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -80,6 +81,7 @@ static void BofOnMachineReady(void)
     BofAssistOnMachineReady();
     BofTeleportOnMachineReady();
     BofStatsOnMachineReady();
+    BofProgressOnMachineReady();   /* after the teleport tests: it shares their formation hook */
     BofStatsPanelOnMachineReady();   /* its row sits under LIFETIME STATS */
     BofTimerOnMachineReady();
     BofTtsOnMachineReady();
