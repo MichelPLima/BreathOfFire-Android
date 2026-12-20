@@ -1,7 +1,8 @@
 using System.Text.Json;
 using Companion.Launcher.Core;
 
-/// <summary>The Archipelago page's tools (ArchipelagoTools does the work; this adds the window: pickers and the result box).
+/// <summary>The Archipelago page's tools (ArchipelagoTools does the work; this adds the window's pickers). Each tool returns
+/// its result, which the launcher shows on the tool's own card (green or red) and in the status line.
 /// Each one reads the page's current values, so nothing has to be saved first.</summary>
 public sealed partial class GameAdapter
 {
@@ -11,13 +12,13 @@ public sealed partial class GameAdapter
     public IReadOnlyList<LauncherTool> Tools => new[]
     {
         new LauncherTool("ap-next", ApNextTitle,
-            "Checks each step, from installing Archipelago to joining a room, and says which one comes next.", NextStepsAsync, RequiresCleanDraft: false, Section: ApSection),
+            "Checks each step, from installing Archipelago to joining a room, and says which one comes next.", NextStepsAsync, RequiresCleanDraft: false, Section: ApSection) { After = "ap.enabled" },
         new LauncherTool("ap-install", ApInstallTitle,
-            "Adds Breath of Fire to your Archipelago install, so it can generate rooms with it. Only the computer that generates needs this.", InstallAsync, RequiresCleanDraft: false, Section: ApSection),
+            "Adds Breath of Fire to your Archipelago install, so it can generate rooms with it. Only the computer that generates needs this.", InstallAsync, RequiresCleanDraft: false, Section: ApSection) { After = "ap.enabled" },
         new LauncherTool("ap-yaml", ApYamlTitle,
-            "Writes your player file for generating a room: your Slot name, DeathLink and the progression choice from this page.", SaveYamlAsync, RequiresCleanDraft: false, Section: ApSection),
+            "Writes your player file for generating a room: your Slot name, DeathLink and the progression choice from this page.", SaveYamlAsync, RequiresCleanDraft: false, Section: ApSection) { After = ArchipelagoTools.ProgressionId },
         new LauncherTool("ap-test", ApTestTitle,
-            "Tries the Server, Port, Slot name and Password below on the room now, without starting the game.", TestConnectionAsync, RequiresCleanDraft: false, Section: ApSection),
+            "Tries the Server, Port, Slot name and Password below on the room now, without starting the game.", TestConnectionAsync, RequiresCleanDraft: false, Section: ApSection) { After = "ap.password" },
     };
 
     // ---------------------------------------------------------------- where Archipelago is
@@ -44,8 +45,9 @@ public sealed partial class GameAdapter
     }
 
     /// <summary>Asks for the folder when Archipelago is not in the usual places (only with a window to own the picker).</summary>
-    private string? ArchipelagoFolder(LauncherToolContext context)
+    private string? ArchipelagoFolder(LauncherToolContext context, out string? problem)
     {
+        problem = null;
         var found = FindArchipelago();
         if (found is not null || context.Owner is not IWin32Window owner) return found;
         using var dialog = new FolderBrowserDialog
@@ -56,8 +58,7 @@ public sealed partial class GameAdapter
         if (dialog.ShowDialog(owner) != DialogResult.OK) return null;
         if (!ArchipelagoTools.IsArchipelagoFolder(dialog.SelectedPath))
         {
-            MessageBox.Show(owner, dialog.SelectedPath + " is not an Archipelago install: it has no ArchipelagoLauncher.exe, ArchipelagoGenerate.exe or custom_worlds folder.",
-                "Archipelago", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            problem = dialog.SelectedPath + " is not an Archipelago install: it has no ArchipelagoLauncher.exe, ArchipelagoGenerate.exe or custom_worlds folder. Press this again and choose the folder holding ArchipelagoLauncher.exe.";
             return null;
         }
         RememberArchipelago(dialog.SelectedPath);
@@ -68,26 +69,22 @@ public sealed partial class GameAdapter
 
     private static string Value(IReadOnlyDictionary<string, JsonElement> values, string id) => Text(values, id) ?? "";
 
-    /// <summary>The result in a box over the launcher; a failure also goes to the status line (as an error).</summary>
-    private static void Show(LauncherToolContext context, string title, ArchipelagoTools.Outcome outcome)
-    {
-        if (context.Owner is IWin32Window owner)
-            MessageBox.Show(owner, outcome.Message, title, MessageBoxButtons.OK, outcome.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-        else context.Progress?.Report(new OperationProgress(outcome.Message));
-        if (!outcome.Ok) throw new InvalidOperationException(outcome.Message);
-    }
+    /// <summary>The launcher shows it on the tool's card: green for success, red for a failure.</summary>
+    private static LauncherToolResult Result(ArchipelagoTools.Outcome outcome) =>
+        outcome.Ok ? LauncherToolResult.Success(outcome.Message) : LauncherToolResult.Failure(outcome.Message);
 
     // ---------------------------------------------------------------- the tools
 
-    private async Task InstallAsync(LauncherToolContext context)
+    private async Task<LauncherToolResult> InstallAsync(LauncherToolContext context)
     {
         var game = ToolGameFolder(context);
-        var ap = ArchipelagoFolder(context);
-        var outcome = ap is null
+        var ap = ArchipelagoFolder(context, out var problem);
+        var outcome = problem is not null ? new ArchipelagoTools.Outcome(false, problem)
+            : ap is null
             ? new ArchipelagoTools.Outcome(false, "Archipelago was not found on this computer. " + ArchipelagoTools.DownloadHint + " Install it, then press this again. "
                 + "Only the computer that generates the room needs it: if a friend generates, send them " + ArchipelagoTools.WorldSource(game) + ".")
             : await Task.Run(() => ArchipelagoTools.InstallWorld(game, ap), context.CancellationToken);
-        Show(context, ApInstallTitle, outcome);
+        return Result(outcome);
     }
 
     /// <summary>Where Save player YAML writes without asking: Archipelago's Players folder, unless a file there by that name is someone else's.</summary>
@@ -101,13 +98,12 @@ public sealed partial class GameAdapter
     public static string YamlFor(IReadOnlyDictionary<string, JsonElement> values) =>
         ArchipelagoTools.BuildYaml(Value(values, "ap.slot"), Value(values, ArchipelagoTools.ProgressionId) == "on", Value(values, "ap.deathlink") == "on");
 
-    private Task SaveYamlAsync(LauncherToolContext context)
+    private Task<LauncherToolResult> SaveYamlAsync(LauncherToolContext context)
     {
         var slot = Value(context.Values, "ap.slot");
         if (ArchipelagoTools.SlotProblem(slot) is { } problem)
         {
-            Show(context, ApYamlTitle, new(false, problem));
-            return Task.CompletedTask;
+            return Task.FromResult(Result(new(false, problem)));
         }
         var path = DefaultYamlPath(slot);
         var intoPlayers = path is not null;
@@ -115,8 +111,7 @@ public sealed partial class GameAdapter
         {
             if (context.Owner is not IWin32Window owner)
             {
-                Show(context, ApYamlTitle, new(false, "Archipelago was not found, so there is no Players folder to save into. " + ArchipelagoTools.DownloadHint));
-                return Task.CompletedTask;
+                return Task.FromResult(Result(new(false, "Archipelago was not found, so there is no Players folder to save into. " + ArchipelagoTools.DownloadHint)));
             }
             var players = FindArchipelago() is { } ap ? Path.Combine(ap, "Players") : null;
             using var dialog = new SaveFileDialog
@@ -135,13 +130,11 @@ public sealed partial class GameAdapter
         try { ArchipelagoTools.WriteYaml(path, YamlFor(context.Values)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Show(context, ApYamlTitle, new(false, $"Could not save {path}: {error.Message}"));
-            return Task.CompletedTask;
+            return Task.FromResult(Result(new(false, $"Could not save {path}: {error.Message}")));
         }
-        Show(context, ApYamlTitle, new(true, intoPlayers
+        return Task.FromResult(Result(new(true, intoPlayers
             ? $"Saved {path}. Next: in the Archipelago Launcher choose Generate. It makes one room from every YAML in its Players folder, so move out any you do not want in this game. Then host the result (Host in the Archipelago Launcher, or upload it on archipelago.gg) and fill in Server, Port and Slot name here."
-            : $"Saved {path}. Next: send it to whoever generates the room, or put it in Archipelago's Players folder and choose Generate in the Archipelago Launcher."));
-        return Task.CompletedTask;
+            : $"Saved {path}. Next: send it to whoever generates the room, or put it in Archipelago's Players folder and choose Generate in the Archipelago Launcher.")));
     }
 
     /// <summary>The password the test sends: the row's new text, or the stored one when the row only says one is saved.</summary>
@@ -151,28 +144,24 @@ public sealed partial class GameAdapter
         return typed == NativeConfig.ApPasswordStored ? NativeConfig.StoredApPassword(gameFolder) : typed;
     }
 
-    private async Task TestConnectionAsync(LauncherToolContext context)
+    private async Task<LauncherToolResult> TestConnectionAsync(LauncherToolContext context)
     {
         string password;
         try { password = TestPassword(context.Values, ToolGameFolder(context)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or InvalidDataException)
         {
-            Show(context, ApTestTitle, new(false, "Could not read the saved password (" + error.Message + "). Type the room's password in the Password row again."));
-            return;
+            return Result(new(false, "Could not read the saved password (" + error.Message + "). Type the room's password in the Password row again."));
         }
         context.Progress?.Report(new OperationProgress("Connecting to " + Value(context.Values, "ap.host").Trim() + "..."));
         var outcome = await ArchipelagoTools.TestConnectionAsync(Value(context.Values, "ap.host"), Value(context.Values, "ap.port"), Value(context.Values, "ap.slot"),
             password, ArchipelagoTools.ConnectTimeout, context.CancellationToken);
         if (outcome.Ok && Value(context.Values, "ap.enabled") != "on")
             outcome = outcome with { Message = outcome.Message + " Archipelago is Off: turn it On on this page, then press Play." };
-        Show(context, ApTestTitle, outcome);
+        return Result(outcome);
     }
 
-    private Task NextStepsAsync(LauncherToolContext context)
-    {
-        Show(context, ApNextTitle, new(true, NextSteps(context.Values, ToolGameFolder(context))));
-        return Task.CompletedTask;
-    }
+    private Task<LauncherToolResult> NextStepsAsync(LauncherToolContext context) =>
+        Task.FromResult(Result(new(true, NextSteps(context.Values, ToolGameFolder(context)))));
 
     /// <summary>Each step of an Archipelago game with where it stands, and the first one still to do.</summary>
     public string NextSteps(IReadOnlyDictionary<string, JsonElement> values, string gameFolder)
