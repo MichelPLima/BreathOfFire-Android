@@ -8,6 +8,11 @@
  * the whole total, and the award loop walks every block in the roster ($7E:5038, $FF ends it) instead of stopping
  * at the first block marked away; the slot to block table ($81:903F) covers all eight slots. Members who are out
  * ($00 = 0) or whose status bars EXP ($49 bit 7) still get nothing, as before.
+ * Definitive pool (as the Definitive Edition hack): the share is the original one, the loop walks the whole roster
+ * as above, and each member paid starts from the party's highest EXP before the battle ($83:D124), so it ends with
+ * that EXP plus the share; when the loop ends ($83:D181), every member in the party (+$00 != 0: the reserve, those
+ * away and those down too) gets that same total, capped at 9,999,999 as the game caps it. The victory sequence
+ * levels those in the level-up list as usual; a member who was down levels the next time it is paid.
  *
  * Uncapped damage and ATK/DEF: physical hits on enemies cap at 999 ($84:DE66), and so do the two other damage
  * paths that end in a cap ($84:D33F, $84:D985); the damage digits are drawn by $80:D6F6, which already prints a
@@ -19,7 +24,9 @@
  * stats are single bytes in the save (at most 255) and stay as they are.
  *
  * Party rotate: on the field, Start (unused there, see BofDefxRotate) rotates the front row with the same exchange
- * as the game's member swap $80:E3CC, repeated here (see swap_members).
+ * as the game's member swap $80:E3CC, repeated here (see swap_members). The L and R choice (as the Definitive Edition
+ * hack and the GBA version) rotates with R and L instead; those two then no longer open their menu pages. The
+ * player's button configuration ($7E:500C-F) is never changed.
  *
  * Diagnostics only (BOF_DEFX_PROBE): logs every physical hit ($84:DC32) and its final damage ($84:DE71).
  *
@@ -44,21 +51,29 @@ extern int snes_frame_counter;
 typedef struct Option {
     const char *file, *env, *label, *help;
     int value;
+    const char *const *words, *const *texts;   /* NULL: off / on */
+    int count;
 } Option;
 
 static const char *const kOffOn[] = { "off", "on" };
 static const char *const kOffOnText[] = { "OFF", "ON" };
+static const char *const kExpWords[] = { "off", "on", "pool" };
+static const char *const kExpTexts[] = { "OFF", "WHOLE AMOUNT", "DEFINITIVE POOL" };
+static const char *const kRotateWords[] = { "off", "on", "lr" };
+static const char *const kRotateTexts[] = { "OFF", "START", "L AND R" };
 
 enum { kSharedExp, kUncap, kRotate, kNames, kOptions };
 static Option s_opt[kOptions] = {
     { "shared_exp.txt", "BOF_SHARED_EXP", "SHARED EXP",
-      "On: every member, the reserve too, gets the whole battle EXP instead of a share. Saves stay compatible.", 0 },
+      "Whole amount: every member, the reserve too, gets the whole battle EXP. Definitive pool: everyone ends a battle with the party's highest EXP plus the share. Saves stay compatible.",
+      0, kExpWords, kExpTexts, 3 },
     { "uncap.txt", "BOF_UNCAP", "UNCAP DAMAGE AND ATK/DEF",
-      "On: damage can reach 9,999 (was 999) and ATK and DEF 999 (was 511). Saves stay compatible.", 0 },
-    { "party_rotate.txt", "BOF_PARTY_ROTATE", "START ROTATES THE PARTY",
-      "On: on the field, Start moves the leader to the back of the front row (B + Start: the other way).", 0 },
+      "On: damage can reach 9,999 (was 999) and ATK and DEF 999 (was 511). Saves stay compatible.", 0, NULL, NULL, 0 },
+    { "party_rotate.txt", "BOF_PARTY_ROTATE", "PARTY ROTATE",
+      "Start: on the field, Start moves the leader to the back of the front row (B + Start: the other way). L and R: R and L do it, and no longer open their menu pages.",
+      0, kRotateWords, kRotateTexts, 3 },
     { "de_names.txt", "BOF_DE_NAMES", "DEFINITIVE NAMES",
-      "On: items, gear and enemies use Definitive Edition's names (Antdt -> Antidote, BronzSD -> [sword] Long, Slime -> Goo). Dialogue is unchanged.", 0 },
+      "On: items, gear and enemies use Definitive Edition's names (Antdt -> Antidote, BronzSD -> [sword] Long, Slime -> Goo). Dialogue is unchanged.", 0, NULL, NULL, 0 },
 };
 
 /* ---- Shared EXP ----------------------------------------------------------------------------------------- */
@@ -71,14 +86,28 @@ uint32 BofDefxExpCount(CpuState *cpu, uint32 pc24)
     return 0;
 }
 
-/* $83:D105 LDX #$1000: the award loop's count in $08 becomes the whole roster. */
+static uint32 s_pool_max;   /* Definitive pool: the party's highest EXP before this battle's award */
+
+static uint32 block_exp(const uint8 *r, unsigned b) { return r[b + 0x54] | r[b + 0x55] << 8 | (uint32)r[b + 0x56] << 16; }
+static void set_block_exp(uint8 *r, unsigned b, uint32 v)
+{
+    r[b + 0x54] = (uint8)v; r[b + 0x55] = (uint8)(v >> 8); r[b + 0x56] = (uint8)(v >> 16);
+}
+
+/* $83:D105 LDX #$1000: the award loop's count in $08 becomes the whole roster. Pool: also note the highest EXP. */
 uint32 BofDefxExpLoop(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
-    if (s_opt[kSharedExp].value != 1) return 0;
+    const int v = s_opt[kSharedExp].value;
+    if (v != 1 && v != 2) return 0;
     int n = 0;
     while (n < 8 && cpu->ram[0x5038 + n] != 0xFF) n++;
     if (n > 0) cpu->ram[(uint16)(cpu->D + 0x08)] = (uint8)n;
+    if (v == 2) {
+        s_pool_max = 0;
+        for (unsigned b = 0x1000; b < 0x1500; b += 0xA0)
+            if (cpu->ram[b] != 0 && cpu->ram[b + 0x0E] < 8 && block_exp(cpu->ram, b) > s_pool_max) s_pool_max = block_exp(cpu->ram, b);
+    }
     return 0;
 }
 
@@ -86,8 +115,30 @@ uint32 BofDefxExpLoop(CpuState *cpu, uint32 pc24)
 uint32 BofDefxExpReserve(CpuState *cpu, uint32 pc24)
 {
     (void)cpu;
-    if (s_opt[kSharedExp].value != 1) return 0;
+    if (s_opt[kSharedExp].value != 1 && s_opt[kSharedExp].value != 2) return 0;
     return (pc24 & 0xFF0000u) | 0xD11Au;
+}
+
+/* $83:D124 REP #$20; TYA; STA $3E,X; ADC $54,X (X = the member paid, Y = the share). Pool: the member starts from
+ * the party's highest EXP, so the game's own add and 9,999,999 cap give highest + share. */
+uint32 BofDefxExpPool(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_opt[kSharedExp].value != 2) return 0;
+    set_block_exp(cpu->ram, cpu->X, s_pool_max);
+    return 0;
+}
+
+/* $83:D181, the award loop's end (Y = the share). Pool: every member in the party ends with the same total. */
+uint32 BofDefxExpPoolEnd(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (s_opt[kSharedExp].value != 2) return 0;
+    uint32 total = s_pool_max + cpu->Y;
+    if (total > 9999999u) total = 9999999u;
+    for (unsigned b = 0x1000; b < 0x1500; b += 0xA0)
+        if (cpu->ram[b] != 0 && cpu->ram[b + 0x0E] < 8) set_block_exp(cpu->ram, b, total);
+    return 0;
 }
 
 /* ---- Uncapped damage and ATK/DEF ------------------------------------------------------------------------ */
@@ -213,21 +264,33 @@ static void swap_members(uint8 *r, uint16 a, uint16 b)
  * Its one original use, on the world map with a key item ($87:A1BF), runs earlier in the same frame and skips this
  * handler, so it keeps priority. The front row is the first four blocks in the party ($00 != 0, as the roster
  * builder $80:FB8E counts them); the original L and R open menu pages ($7E:500E/F), so they are left alone. */
-uint32 BofDefxRotate(CpuState *cpu, uint32 pc24)
+static void rotate(uint8 *w, int back)
 {
-    if (s_opt[kRotate].value != 1) return 0;
-    const uint8 *r = cpu->ram;
-    if (!(r[0x0CA9] & r[0x0CAB] & 0x10)) return 0;   /* Start, newly pressed */
-    if (r[0x1001] != 2 || r[0x0E28] || r[0x0C89] || r[0x0C8A]) return 0;   /* field, no box, no battle, no menu */
+    const uint8 *r = w;
+    if (r[0x1001] != 2 || r[0x0E28] || r[0x0C89] || r[0x0C8A]) return;   /* field, no box, no battle, no menu */
     int n = 0;
     while (n < 4 && r[0x1000 + n * 0xA0] != 0 && r[0x100E + n * 0xA0] < 8) n++;
-    if (n < 2) return 0;
-    const int back = (r[0x0CAB] & 0x80) != 0;   /* B held */
-    uint8 *w = cpu->ram;
+    if (n < 2) return;
     if (!back) for (int i = 0; i + 1 < n; i++) swap_members(w, (uint16)(0x1000 + i * 0xA0), (uint16)(0x1000 + (i + 1) * 0xA0));
     else for (int i = n - 1; i > 0; i--) swap_members(w, (uint16)(0x1000 + (i - 1) * 0xA0), (uint16)(0x1000 + i * 0xA0));
-    (void)pc24;
-    return 0;
+}
+
+/* L and R: newly pressed in the low pad byte ($0CA8 & $0CAA: A $80, X $40, L $20, R $10), the bits the handler
+ * below turns into menu pages. R rotates forward, L back; either one then returns at the handler's RTS ($87:A16C),
+ * so no page opens. */
+uint32 BofDefxRotate(CpuState *cpu, uint32 pc24)
+{
+    const int v = s_opt[kRotate].value;
+    const uint8 *r = cpu->ram;
+    if (v == 1) {
+        if (r[0x0CA9] & r[0x0CAB] & 0x10) rotate(cpu->ram, (r[0x0CAB] & 0x80) != 0);   /* Start, newly pressed; B held: back */
+        return 0;
+    }
+    if (v != 2) return 0;
+    const uint8 lr = r[0x0CA8] & r[0x0CAA] & 0x30;
+    if (!lr) return 0;
+    rotate(cpu->ram, !(lr & 0x10));
+    return (pc24 & 0xFF0000u) | 0xA16Cu;
 }
 
 /* ---- Diagnostics ---------------------------------------------------------------------------------------- */
@@ -256,7 +319,14 @@ uint32 BofDefxDamageProbe(CpuState *cpu, uint32 pc24)
 
 /* ---- Options -------------------------------------------------------------------------------------------- */
 
-static int word_value(const char *w) { return !strcmp(w, "on") ? 1 : !strcmp(w, "off") ? 0 : -1; }
+static int opt_count(const Option *o) { return o->words ? o->count : 2; }
+static const char *opt_word(const Option *o, int v) { return o->words ? o->words[v] : kOffOn[v]; }
+static int word_value(const Option *o, const char *w)
+{
+    for (int i = 0; i < opt_count(o); i++)
+        if (!strcmp(w, opt_word(o, i))) return i;
+    return -1;
+}
 
 static void load(Option *o)
 {
@@ -264,12 +334,12 @@ static void load(Option *o)
     if (snesrecomp_exe_dir_path(o->file, path, sizeof path)) {
         FILE *f = fopen(path, "r");
         if (f) {
-            if (fscanf(f, "%31s", word) == 1 && word_value(word) >= 0) o->value = word_value(word);
+            if (fscanf(f, "%31s", word) == 1 && word_value(o, word) >= 0) o->value = word_value(o, word);
             fclose(f);
         }
     }
     const char *e = getenv(o->env);   /* test override; never saved */
-    if (e && word_value(e) >= 0) o->value = word_value(e);
+    if (e && word_value(o, e) >= 0) o->value = word_value(o, e);
 }
 
 static void apply_names(void);
@@ -278,7 +348,7 @@ static int opt_get(void *ud) { return ((Option *)ud)->value; }
 static void opt_set(void *ud, int value)
 {
     Option *o = (Option *)ud;
-    if (value < 0 || value > 1) return;
+    if (value < 0 || value >= opt_count(o)) return;
     o->value = value;
     if (o == &s_opt[kUncap]) apply_uncap();
     if (o == &s_opt[kNames]) apply_names();
@@ -286,7 +356,7 @@ static void opt_set(void *ud, int value)
     if (!snesrecomp_exe_dir_path(o->file, path, sizeof path)) return;
     FILE *f = fopen(path, "wb");
     if (!f) { fprintf(stderr, "[defx] cannot write %s\n", path); return; }
-    fprintf(f, "%s\n", kOffOn[value]);
+    fprintf(f, "%s\n", opt_word(o, value));
     fclose(f);
 }
 
@@ -329,7 +399,7 @@ static void arm(uint32 pc)
 void BofDefxOnMachineReady(void)
 {
     for (int i = 0; i < kOptions; i++) load(&s_opt[i]);
-    arm(0x83D0EBu); arm(0x83D105u); arm(0x83D113u);
+    arm(0x83D0EBu); arm(0x83D105u); arm(0x83D113u); arm(0x83D124u); arm(0x83D181u);
     arm(0x84DCBAu); arm(0x87F5B7u); arm(0x90FD02u); arm(0x90FD15u);
     arm(0x87A15Au);
     apply_uncap();
@@ -340,8 +410,8 @@ void BofDefxOnMachineReady(void)
         memset(&it, 0, sizeof it);
         it.kind = kSnesSetting_Choice;
         it.label = s_opt[i].label;
-        it.choices = kOffOnText;
-        it.count = 2;
+        it.choices = s_opt[i].texts ? s_opt[i].texts : kOffOnText;
+        it.count = opt_count(&s_opt[i]);
         it.get = opt_get;
         it.set = opt_set;
         it.ud = &s_opt[i];

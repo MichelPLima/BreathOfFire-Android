@@ -13,6 +13,8 @@ int BofDefxNamesOn(void);
 uint32 BofDefxExpCount(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpLoop(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpReserve(CpuState *cpu, uint32 pc24);
+uint32 BofDefxExpPool(CpuState *cpu, uint32 pc24);
+uint32 BofDefxExpPoolEnd(CpuState *cpu, uint32 pc24);
 uint32 BofDefxAtkRatio(CpuState *cpu, uint32 pc24);
 uint32 BofDefxEquipCap(CpuState *cpu, uint32 pc24);
 uint32 BofDefxDamageDigits(CpuState *cpu, uint32 pc24);
