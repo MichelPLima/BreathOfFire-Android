@@ -8,6 +8,7 @@
  * x, step y, destination x, y, map, facing) and stores each field from it:
  * map at $87:AC2F, x at $AC44 (| 8), y at $AC54 (| $C), facing at $AC62.
  * Each hook swaps the value in A just before its store. */
+#include "bof_progress.h"
 #include "bof_teleport.h"
 
 #include <stdio.h>
@@ -63,6 +64,7 @@ static void ArmTests(void)
     if (m && *m) snes_mod_hook_arm(0x80BBDEu, true);
 }
 
+/* Also armed by the progress recorder (src/bof_progress.c), which only reads the formation: one hook per PC. */
 uint32 BofTestFormation(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
@@ -70,6 +72,7 @@ uint32 BofTestFormation(CpuState *cpu, uint32 pc24)
         fprintf(stderr, "[bof_test] formation %02X -> %02X\n", cpu->A & 0xFF, s_formation);
         cpu->A = (uint16)((cpu->A & 0xFF00) | s_formation);
     }
+    BofProgressFormation(cpu->A & 0xFF);
     return 0;
 }
 
