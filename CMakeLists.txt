@@ -160,16 +160,22 @@ target_compile_definitions(BreathOfFireSNESRecomp PRIVATE
 )
 snesrecomp_target_sdl(BreathOfFireSNESRecomp)
 
-# Archipelago client (src/bof_ap.c, src/bof_ap_net.c): libcurl + yyjson, fetched pinned (cmake/archipelago.cmake).
+# Archipelago client (src/bof_ap.c, src/bof_ap_net.c, src/bof_ws.c): libcurl + yyjson, fetched pinned
+# (cmake/archipelago.cmake), and zlib for permessage-deflate (the toolchain's, which the engine already links).
 option(BOF_ARCHIPELAGO "Build the Archipelago multiworld client" ON)
 if(BOF_ARCHIPELAGO)
     include(cmake/archipelago.cmake)
-    target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c)
-    target_link_libraries(BreathOfFireSNESRecomp PRIVATE CURL::libcurl_static bof_yyjson)
+    target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c src/bof_ws.c)
+    target_link_libraries(BreathOfFireSNESRecomp PRIVATE CURL::libcurl_static bof_yyjson ZLIB::ZLIB)
     target_compile_definitions(BreathOfFireSNESRecomp PRIVATE BOF_ARCHIPELAGO=1)
     if(WIN32)
-        target_link_libraries(BreathOfFireSNESRecomp PRIVATE crypt32)   # DPAPI for the stored password
+        # DPAPI for the stored password; BCrypt for the WebSocket key, frame masks and the SHA-1 upgrade check
+        target_link_libraries(BreathOfFireSNESRecomp PRIVATE crypt32 bcrypt)
     endif()
+    # The WebSocket client on its own, for tools/test/ws/ws_test.py (not built by default).
+    add_executable(bof_ws_test EXCLUDE_FROM_ALL tools/test/ws/ws_client.c src/bof_ws.c)
+    target_include_directories(bof_ws_test PRIVATE src)
+    target_link_libraries(bof_ws_test PRIVATE CURL::libcurl_static ZLIB::ZLIB bcrypt)
 else()
     target_sources(BreathOfFireSNESRecomp PRIVATE src/bof_ap.c src/bof_ap_net.c)   # stubs: AP rows say "not in this build"
 endif()

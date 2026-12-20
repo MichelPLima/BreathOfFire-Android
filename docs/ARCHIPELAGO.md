@@ -82,8 +82,23 @@ ARCHIPELAGO). When the game connects, the room's `death_link` choice wins; the m
 - `rando_check <rom> --ap-locations` prints the location set the game finds (339: the room's 336 plus the three
   Dragon fishing spots, which stay the game's own unless a room made by an older world lists them).
 
+## Connection and compression
+
+The client speaks WebSocket with **permessage-deflate** (RFC 7692), the compression Archipelago's server asks for,
+so the server no longer warns that the client "does not support compressed websocket connections". libcurl does
+not offer WebSocket extensions, so libcurl only carries the connection (TCP, and TLS through Windows for `wss://`);
+the handshake, the frames and the compression are in `src/bof_ws.c`, with zlib. The client offers
+`permessage-deflate; client_max_window_bits` and takes whatever the server answers (Archipelago 0.6.8:
+`server_max_window_bits=11; client_max_window_bits=11`). A server that declines compression gets a plain
+connection. The game log says which: `[ap] connected to ws://... (compressed: ...)` or `(uncompressed: ...)`.
+
+`tools/test/ws/` tests the transport alone against a local server (websockets 13.1, the version Archipelago
+uses): build the `bof_ws_test` target, then run `python tools/test/ws/ws_test.py <bof_ws_test.exe>` with
+Archipelago's Python. It covers Archipelago's settings, a server that refuses compression, no context takeover,
+window sizes 9 and 12, a 6 MB message, a fragmented message, ping, both close directions and `wss://` with a
+throwaway local certificate. `BOF_AP_NO_DEFLATE=1` (tests only) makes the game connect without offering
+compression.
+
 ## Known limits
 
-- The WebSocket has no permessage-deflate (libcurl does not offer it). Archipelago 0.6.8 accepts that but warns
-  the client "may stop working in the future".
 - No region logic yet, so key items, NPC gifts, shop slots and the Dragon gear are not in the pool.
