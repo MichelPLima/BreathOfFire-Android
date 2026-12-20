@@ -67,7 +67,7 @@ static const char *const kRotateTexts[] = { "OFF", "START", "L AND R" };
 enum { kSharedExp, kUncap, kRotate, kNames, kOptions };
 static Option s_opt[kOptions] = {
     { "shared_exp.txt", "BOF_SHARED_EXP", "SHARED EXP",
-      "Whole amount: every member, the reserve too, gets the whole battle EXP. Definitive pool: everyone ends a battle with the party's highest EXP plus the share. Saves stay compatible.",
+      "Whole amount: every member, reserve too, gets all the battle EXP. Definitive pool: all end a battle with the party's top EXP plus the share. Saves stay compatible.",
       0, kExpWords, kExpTexts, 3 },
     { "uncap.txt", "BOF_UNCAP", "UNCAP DAMAGE AND ATK/DEF",
       "On: damage can reach 9,999 (was 999) and ATK and DEF 999 (was 511). Saves stay compatible.", 0, NULL, NULL, 0 },

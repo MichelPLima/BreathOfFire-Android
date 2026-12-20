@@ -86,7 +86,7 @@ static Option s_opt[kOptions] = {
       "On: the hack's balance: element weaknesses, Wisdom boosts spells, its spell lists, enemy and gear stats, new gear, dragon AP costs. Dialogue unchanged; saves compatible.",
       kOffOn, kOffOnText, 0 },
     { "de_field.txt", "BOF_DE_FIELD", "DEFINITIVE FIELD CHANGES",
-      "On: Warp can reach Prima and works on the Ocean Floor, Karn walks woods in any fusion with Bo, Arad and Prima's buildings ripple, Camlon's rubble clears after the frog, no trip back to Scande. Saves that saw Romero's basement list Prima already. Dialogue unchanged; saves stay compatible.",
+      "On: Warp to Prima (early once Romero's basement is seen) and the sea floor; Bo fusions cross woods; Arad ripples; Camlon opens after the frog; no Scande trip. Saves OK.",
       kOffOn, kOffOnText, 0 },
     { "de_fusion.txt", "BOF_DE_FUSION", "KARN FUSION ORDER",
       "Definitive: Karn's first fusion is Debo and the second Shin (names, looks and abilities). Change it while Karn is not fused. Saves stay compatible.",
