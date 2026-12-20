@@ -22,6 +22,17 @@
  * call ($84:DCC0), saturates the dividend at 65,535 when the true product is larger: the hit is computed as if
  * ATK were 655 instead of wrapping.
  *
+ * Sort items: puts the bag in the game's own category order (items, weapons, armour; each by index) and merges
+ * stacks the way the game's own merge ($80:DAD8) allows: category-0 items below index $20, 9 to a stack. Nothing
+ * is added or lost: the per-item totals are checked before the new bag is written, and only the slots the game
+ * uses ($80:DBD4: 48, or 64 with event flag 0 or Full bag) are touched. It runs only where no game code holds a
+ * bag slot: the hero walking the field, or the field menu's / a shop's top icon bar (the item, equip and sell
+ * lists all read the bag afresh when they open). Two ways in: the Esc menu's SORT ITEMS NOW row (applied at the
+ * next frame boundary), and the AUTO-SORT option, which sorts whenever one of those icon bars is open. Both write
+ * WRAM before a real frame runs (before_run_frame), so run-ahead, rewind and save states see an ordinary bag.
+ * Test only: BOF_BAG_SORT_AT=<n>[,<n>...] presses SORT ITEMS NOW before the n-th real frame of the session (1 = the
+ * first, after any --load-state); BOF_BAG_SORT_LOG=1 logs each sort with the new bag.
+ *
  * Test only (never armed unless set): BOF_DEBUG_START=0..7 takes the game's own chapter-start branch at
  * $80:F720 when a new game begins by setting the marks it tests ($0121 = $90, $0122 = 16n): 4 = seven members at Lv 24,
  * 5 = all eight at Lv 29, with their gear and story flags (7, all eight at Lv 99, returns to the file menu).
@@ -33,6 +44,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bof_fieldguide.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
 #include "host_paths.h"
@@ -56,7 +68,7 @@ static const char *const kOffOnText[] = { "OFF", "ON" };
 static const char *const kCurveNames[] = { "original", "smooth" };
 static const char *const kCurveText[] = { "ORIGINAL", "SMOOTH" };
 
-enum { kFullBag, kNinaExp, kDamageFix, kOptions };
+enum { kFullBag, kNinaExp, kDamageFix, kAutoSort, kOptions };
 static Option s_opt[kOptions] = {
     { "full_bag.txt", "BOF_FULL_BAG", "FULL BAG",
       "On: the bag holds 64 items from the start instead of 48 until Ox joins. Saves stay compatible.",
@@ -67,6 +79,9 @@ static Option s_opt[kOptions] = {
     { "fix_damage_overflow.txt", "BOF_FIX_DAMAGE_OVERFLOW", "FIX: HIGH ATK DAMAGE",
       "Bug fix. A fighter with 656+ ATK (a zombie doubles it) hits far too weakly as the sum wraps. On: no wrap.",
       kOffOn, kOffOnText, 2, 0 },
+    { "bag_sort.txt", "BOF_BAG_SORT", "ITEMS: AUTO-SORT",
+      "On: whenever the field menu or a shop opens, the bag is sorted (items, weapons, armour) and stacks merged. "
+      "SORT ITEMS NOW below does it once.", kOffOn, kOffOnText, 2, 0 },
 };
 
 /* ---- Nina's smooth row -------------------------------------------------------------------------------- */
@@ -147,6 +162,119 @@ uint32 BofFullBag(CpuState *cpu, uint32 pc24)
     return (pc24 & 0xFF0000u) | (kBagTarget & 0xFFFFu);   /* LDA #$3E; RTL */
 }
 
+/* ---- Sort items ------------------------------------------------------------------------------------------ */
+
+enum { kBag = 0x5140 };
+static int s_sort_pending, s_sort_log;
+static int s_sort_at[8], s_sort_at_count, s_frames;
+
+static int bag_slots(void) { return ((g_ram[0x5480] & 1) || s_opt[kFullBag].value == 1) ? 64 : 48; }
+static uint16_t bag_word(int i) { return (uint16_t)(g_ram[kBag + 2 * i] | g_ram[kBag + 2 * i + 1] << 8); }
+static int word_count(uint16_t w) { return (w >> 8) & 0x0F; }
+/* $80:DAD8's merge test, minus its "same item" part: category 0, index below $20. */
+static int stackable(uint16_t w) { return !(w & 0x3000) && (w & 0x7F) < 0x20; }
+static uint32_t sort_key(uint16_t w) { return (uint32_t)((w >> 12) & 3) << 24 | (uint32_t)(w & 0xFF) << 16 | (w & 0xF0FF); }
+
+/* The field menu's or a shop's top icon bar (src/bof_mouse.c's field bar / shop bar), not a battle. */
+static int icon_bar_open(void)
+{
+    if (g_ram[0x0088] & 0x80) return 0;
+    if (g_ram[0x0F0C] == 0xC6 && g_ram[0x0F02] == 0x12 && g_ram[0x0F03] == 0x00) return 1;
+    return g_ram[0x0F0C] == 0xC4 && g_ram[0x0F02] == 0x10 && g_ram[0x0F03] == 0x02;
+}
+static int sort_safe(void) { return BofFgFreeField() || icon_bar_open(); }
+
+/* Totals per item (word without its count nibble): 64 slots hold at most 64 different keys. */
+typedef struct Total { uint16_t key; int count; } Total;
+static int totals(const uint16_t *w, int n, Total *t)
+{
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        if (!word_count(w[i])) continue;
+        const uint16_t key = w[i] & 0xF0FF;
+        int j = 0;
+        while (j < k && t[j].key != key) j++;
+        if (j == k) { t[k].key = key; t[k].count = 0; k++; }
+        t[j].count += word_count(w[i]);
+    }
+    return k;
+}
+
+/* The sorted bag in out[0..n). */
+static void sorted_bag(const uint16_t *in, uint16_t *out, int n)
+{
+    int m = 0;
+    Total t[64];
+    const int keys = totals(in, n, t);
+    for (int i = 0; i < n; i++) {   /* everything that does not stack, word for word */
+        const uint16_t w = in[i];
+        if (word_count(w) && !stackable(w)) out[m++] = w;
+    }
+    for (int j = 0; j < keys; j++) {   /* stacks rebuilt from the totals, 9 to a stack */
+        if (!stackable(t[j].key)) continue;
+        for (int left = t[j].count; left > 0; left -= 9) out[m++] = (uint16_t)(t[j].key | (left > 9 ? 9 : left) << 8);
+    }
+    for (int i = 1; i < m; i++) {   /* insertion sort: stable; full stacks first */
+        const uint16_t w = out[i];
+        int j = i - 1;
+        while (j >= 0 && (sort_key(out[j]) > sort_key(w) || (sort_key(out[j]) == sort_key(w) && word_count(out[j]) < word_count(w)))) {
+            out[j + 1] = out[j];
+            j--;
+        }
+        out[j + 1] = w;
+    }
+    for (int i = m; i < n; i++) out[i] = 0;
+}
+
+static int sort_bag(const char *why)
+{
+    const int n = bag_slots();
+    uint16_t out[64], in[64];
+    for (int i = 0; i < n; i++) in[i] = bag_word(i);
+    sorted_bag(in, out, n);
+    int same = 1;   /* empty slots count as equal whatever their id byte */
+    for (int i = 0; i < n; i++) if (out[i] != in[i] && (word_count(out[i]) || word_count(in[i]))) same = 0;
+    if (same) return 0;
+    Total a[64], b[64];
+    const int ka = totals(in, n, a), kb = totals(out, n, b);
+    int ok = ka == kb;
+    for (int i = 0; ok && i < ka; i++) {
+        int j = 0;
+        while (j < kb && b[j].key != a[i].key) j++;
+        ok = j < kb && b[j].count == a[i].count;
+    }
+    if (!ok) { fprintf(stderr, "[gamedata] sort refused: totals would change\n"); return 0; }
+    for (int i = 0; i < n; i++) { g_ram[kBag + 2 * i] = (uint8_t)out[i]; g_ram[kBag + 2 * i + 1] = (uint8_t)(out[i] >> 8); }
+    if (s_sort_log) {
+        extern int snes_frame_counter;
+        fprintf(stderr, "[gamedata] f=%d bag sorted (%s), %d slots:", snes_frame_counter, why, n);
+        for (int i = 0; i < n && word_count(out[i]); i++) fprintf(stderr, " %04X", out[i]);
+        fprintf(stderr, "\n");
+    }
+    return 1;
+}
+
+static void sort_now(void *ud) { (void)ud; if (sort_safe()) s_sort_pending = 1; }
+static int sort_dimmed(void *ud) { (void)ud; return !sort_safe(); }
+
+/* Immediately before each real frame (src/main.c): the guest is at a frame boundary. */
+void BofGameDataBeforeFrame(void)
+{
+    extern int snes_frame_counter;
+    s_frames++;
+    for (int i = 0; i < s_sort_at_count; i++)
+        if (s_sort_at[i] == s_frames) {
+            if (s_sort_log) fprintf(stderr, "[gamedata] f=%d SORT ITEMS NOW (%s)\n", snes_frame_counter, sort_safe() ? "allowed" : "refused");
+            sort_now(NULL);
+        }
+    if (s_sort_pending) {
+        s_sort_pending = 0;
+        if (sort_safe()) sort_bag("sort items now");
+    } else if (s_opt[kAutoSort].value == 1 && icon_bar_open()) {
+        sort_bag("auto-sort");
+    }
+}
+
 /* ---- Damage overflow ------------------------------------------------------------------------------------ */
 
 uint32 BofDamageDivide(CpuState *cpu, uint32 pc24)
@@ -225,6 +353,14 @@ void BofGameDataOnMachineReady(void)
     arm(kBagHook);
     arm(kDamageHook);
     for (size_t i = 0; i < sizeof kExpSites / sizeof kExpSites[0]; i++) arm(kExpSites[i]);
+    s_sort_pending = 0;
+    s_sort_log = getenv("BOF_BAG_SORT_LOG") && atoi(getenv("BOF_BAG_SORT_LOG"));
+    s_sort_at_count = s_frames = 0;
+    for (const char *p = getenv("BOF_BAG_SORT_AT"); p && *p && s_sort_at_count < 8;) {
+        s_sort_at[s_sort_at_count++] = atoi(p);
+        p = strchr(p, ',');
+        if (p) p++;
+    }
     const char *c = getenv("BOF_DEBUG_START");
     if (c && *c >= '0' && *c <= '9' && !c[1]) { s_chapter = *c - '0'; arm(kStartHook); }
     for (int i = 0; i < kOptions; i++) {
@@ -239,5 +375,16 @@ void BofGameDataOnMachineReady(void)
         it.ud = &s_opt[i];
         it.help = s_opt[i].help;
         snes_settings_menu_add(&it);
+        if (i == kAutoSort) {
+            memset(&it, 0, sizeof it);
+            it.kind = kSnesSetting_Action;
+            it.label = "SORT ITEMS NOW";
+            it.action = sort_now;
+            it.dimmed = sort_dimmed;
+            it.indent = 1;
+            it.help = "Sorts the bag once: items, then weapons, then armour, each in the game's order, with stacks "
+                      "merged (9 at most). Works while walking the field or with the menu bar open; closes nothing.";
+            snes_settings_menu_add(&it);
+        }
     }
 }

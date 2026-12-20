@@ -10,6 +10,10 @@
  *   Spell info    (off)  the magic list: targets (one or all), element and where it can be cast, under the list.
  *                        The game itself already shows the AP cost ("AP Used").
  *   Items owned   (off)  shop buy list: how many of the highlighted item the party has (bag and worn), and storage.
+ *   Equip compare (on)   the Equip screen's item list: with the cursor on gear the member can wear, the change it
+ *                        makes to each of ATK, DEF, ACT, INT and FATE, drawn between each stat's name and value in
+ *                        the screen's own stat window. An accessory goes in the Etc. slot the game's slot
+ *                        cursor offers (the last one picked); once it asks which slot, the one under its cursor.
  *
  * Where the data comes from (verified by disassembly and headless RAM dumps, docs/research/design-game-data.md):
  *   screens        src/bof_mouse.c's table ($0F02/$0F03/$0F0C, the menu state machine at direct page $0F00).
@@ -22,14 +26,17 @@
  *                  shield ($87:E567). Old and new stats both come from the copy, so a delta is exact; the copy is
  *                  checked against the game's own stored stats every time a shop list opens (BOF_MENU_LOG=1 prints).
  *   status sheet   $0F02 = $18, $0F03 = 4: the member's block address is the word $0F0C.
+ *   equip screen   $0F02 = $20: the list ($0F03 = 4, $0F0E = 3) is the bag, index $0F12 + $0F10*3 + $0F0F; the
+ *                  member's block is the word $0F0C. Choosing an accessory asks which slot ($0F03 = $0A): the item
+ *                  word waits at $0F14 and $0F04 is the slot under the cursor (0 the left Etc. = +$44, 1 = +$46).
  *   magic list     $0F02 = $22, $0F03 = 6: block $0F0C; index = $0F12 + $0F10*3 + $0F0F into the character's list
  *                  ($8B:AF80[id] - $80 = X; count $8B:AF7F,X; ids $8B:AF80,X), learned when level >= spell +$0E
  *                  (Bo and Ox know their whole list), as the battle menu decides at $83:CA6C. Spell record
  *                  $8B:900C + id*17: +8 bit 0 all targets ($83:B1C3), bit 5 can target the fallen ($83:92A3), bit 7
  *                  field, bit 6 battle; +$0A element ($40 fire, $20 ice).
  *
- * Options: menu_compare.txt, menu_exp.txt, menu_spell.txt, menu_owned.txt (on/off), Companion Launcher rows and
- * in-game rows. Tests: BOF_MENU_LOG=1 logs what each panel shows; BOF_MENU=on|off overrides all four. */
+ * Options: menu_compare.txt, menu_exp.txt, menu_spell.txt, menu_owned.txt, menu_equip.txt (on/off), Companion Launcher rows and
+ * in-game rows. Tests: BOF_MENU_LOG=1 logs what each panel shows; BOF_MENU=on|off overrides all five. */
 #include "bof_menuinfo.h"
 #include "bof_rando.h"
 
@@ -45,7 +52,7 @@
 #include "bof_hud.h"
 #include "bof_mouse.h"
 
-enum { kCompare, kExpNext, kSpell, kOwned, kOptions };
+enum { kCompare, kExpNext, kSpell, kOwned, kEquip, kOptions };
 
 typedef struct Option { const char *file, *label, *help; int value; } Option;
 static Option s_opt[kOptions] = {
@@ -59,6 +66,9 @@ static Option s_opt[kOptions] = {
       "cast. The game already shows its AP. Applies at once.", 0 },
     { "menu_owned.txt", "SHOP: ITEMS OWNED",
       "In a shop, how many of the highlighted item you have (bag and worn) and in storage. Applies at once.", 0 },
+    { "menu_equip.txt", "EQUIP: COMPARE GEAR",
+      "On the Equip screen, with the cursor on gear the member can wear, shows how ATK, DEF, ACT, INT and FATE "
+      "would change, beside each stat. Applies at once.", 1 },
 };
 static int s_log;
 
@@ -200,6 +210,23 @@ static uint16_t shop_word(void)
 
 static int s_checked_shop = -1;
 
+/* Wear item word w on block copy b in `slot` (classify's answer); acc = the accessory slot offset to fill ($44/$46,
+ * or 0: an empty one, else the first). Returns 1 when it is already worn there. */
+static int wear(uint8_t *b, uint16_t w, int slot, int acc)
+{
+    static const int kSlotOff[] = { 0x68, 0x68, 0x6A, 0x6C, 0x6E };
+    if (slot == 5) {
+        const int worn = rd16w(b, 0x44) == w || rd16w(b, 0x46) == w;
+        const int o = acc ? acc : !rd16w(b, 0x44) ? 0x44 : !rd16w(b, 0x46) ? 0x46 : 0x44;
+        b[o] = (uint8_t)w; b[o + 1] = (uint8_t)(w >> 8);
+        return worn && !acc;
+    }
+    const int worn = rd16w(b, kSlotOff[slot]) == w;
+    b[kSlotOff[slot]] = (uint8_t)w; b[kSlotOff[slot] + 1] = (uint8_t)(w >> 8);
+    if (slot == 1 && (b[0x6B] & 0x0F)) { b[0x6A] = 0; b[0x6B] = 0; }   /* two hands: the shield comes off */
+    return worn;
+}
+
 static void build_compare(uint16_t w, Compare *c)
 {
     Member m[8];
@@ -215,16 +242,7 @@ static void build_compare(uint16_t w, Compare *c)
         recalc(b, &before);
         CompareRow *r = &c->row[c->rows++];
         memcpy(r->name, m[i].name, sizeof r->name);
-        static const int kSlotOff[] = { 0x68, 0x68, 0x6A, 0x6C, 0x6E };
-        if (slot == 5) {
-            r->worn = rd16w(b, 0x44) == w || rd16w(b, 0x46) == w;
-            const int o = !rd16w(b, 0x44) ? 0x44 : !rd16w(b, 0x46) ? 0x46 : 0x44;   /* an empty slot, else the first */
-            b[o] = (uint8_t)w; b[o + 1] = (uint8_t)(w >> 8);
-        } else {
-            r->worn = rd16w(b, kSlotOff[slot]) == w;
-            b[kSlotOff[slot]] = (uint8_t)w; b[kSlotOff[slot] + 1] = (uint8_t)(w >> 8);
-            if (slot == 1 && (b[0x6B] & 0x0F)) { b[0x6A] = 0; b[0x6B] = 0; }   /* two hands: the shield comes off */
-        }
+        r->worn = wear(b, w, slot, 0);
         recalc(b, &after);
         for (int k = 0; k < kStatCount; k++) {
             r->delta[k] = r->worn ? 0 : stat_of(&after, k) - stat_of(&before, k);
@@ -400,9 +418,74 @@ static void draw_magic(const Canvas *c)
     }
 }
 
+/* ---------------------------------------------------------------- equip compare */
+
+static int equip_screen(void)
+{
+    if ((g_ram[0x0088] & 0x80) || g_ram[0x0F02] != 0x20) return 0;
+    if (g_ram[0x0F03] == 0x04 && g_ram[0x0F0E] == 0x03) return 1;   /* the item list */
+    return g_ram[0x0F03] == 0x0A ? 2 : 0;                          /* which Etc. slot */
+}
+
+static int s_last_equip = -1;
+
+static void draw_equip(const Canvas *c, int phase)
+{
+    if (!s_opt[kEquip].value) return;
+    const unsigned blk = rd16(0x0F0C);
+    if (blk < 0x1000 || blk > 0x1460 || (blk - 0x1000) % 0xA0) return;
+    const int id = g_ram[blk + 0x0E];
+    uint16_t w;
+    int acc = 0;
+    if (phase == 2) {
+        w = rd16(0x0F14);
+        acc = g_ram[0x0F04] ? 0x46 : 0x44;
+    } else {
+        const int idx = g_ram[0x0F12] + g_ram[0x0F10] * 3 + g_ram[0x0F0F];
+        if (idx >= 64) return;
+        w = rd16(0x5140 + idx * 2);
+        acc = g_ram[0x0F04] ? 0x46 : 0x44;   /* an accessory: the Etc. slot the game's cursor will offer */
+    }
+    if (!((w >> 8) & 0x0F)) return;
+    const int slot = classify(w, id);
+    if (slot < 0) return;
+    uint8_t b[0xA0];
+    memcpy(b, &g_ram[blk], sizeof b);
+    Stats before, after;
+    recalc(b, &before);
+    wear(b, w, slot, acc);
+    recalc(b, &after);
+    /* The window's stat rows: ATK/DEF, ACT/MAG, INT/FATE, glyphs at y 19-27, 35-43, 51-59. Names end at x 79 (left) and 167 (right),
+     * values start at x 112 and 208: the delta sits right-aligned in that gap. */
+    static const struct { int stat, right, y; } kAt[] = {
+        { kStatAtk, 111, 20 }, { kStatDef, 207, 20 }, { kStatAct, 111, 36 }, { kStatInt, 111, 52 }, { kStatFate, 207, 52 },
+    };
+    const int main_stat = slot <= 1 ? kStatAtk : kStatDef;
+    char buf[8];
+    for (size_t k = 0; k < sizeof kAt / sizeof kAt[0]; k++) {
+        const int d = stat_of(&after, kAt[k].stat) - stat_of(&before, kAt[k].stat);
+        if (!d && kAt[k].stat != main_stat) continue;
+        delta_text(d, buf, sizeof buf);
+        text_right(c, kAt[k].right, kAt[k].y, buf, delta_col(d));
+    }
+    const int key = (int)(blk << 16 ^ w << 2 ^ acc);
+    if (s_log && key != s_last_equip) {
+        s_last_equip = key;
+        fprintf(stderr, "[menuinfo] equip %04X id %d item %04X slot %d acc %02X: ATK %d->%d DEF %d->%d ACT %d->%d INT %d->%d FATE %d->%d\n",
+                blk, id, w, slot, acc, before.atk, after.atk, before.def, after.def, before.act, after.act,
+                before.intl, after.intl, before.fate, after.fate);
+    }
+}
+
 int BofMenuInfoDraw(uint32_t *px, int stride, int w, int h, int pillar)
 {
     if (!BofHudPictureVisible()) return 0;
+    const int eq = equip_screen();
+    if (eq) {
+        Canvas c = { px, stride, w, h, 2 * pillar };
+        draw_equip(&c, eq);
+        return 1;
+    }
     const char *scr = BofMouseScreenName();
     if (!scr) { s_checked_shop = -1; return 0; }
     Canvas c = { px, stride, w, h, 2 * pillar };
