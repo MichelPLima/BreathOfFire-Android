@@ -55,10 +55,11 @@ At start-up, during the title's initialization and before the console reset:
    (WRAM identical every frame, native share the same).
 5. Italian moves the pointer table and the dictionary through long addresses, which cannot be switched. Those
    instructions stay stock, and `relocate_it` rebuilds both tables where the stock code reads them.
-6. The engine then reselects native code against the loaded image. Any language moves the same 526 compiled
-   bodies to the interpreter: they were generated with a whole-image dependency (25 because an exit fact
-   could not be re-certified, the rest through them). On the Lua route native share of time goes from 81.96%
-   (English) to 81.10-81.12%.
+6. The engine then reselects native code against the loaded image. Up to snesrecomp `52ebe0c3` any language
+   moved the same 526 compiled bodies to the interpreter (they were generated with a whole-image dependency),
+   and native share of time on the Lua route went from 81.96% (English) to 81.10-81.12%. Since that version they
+   stay native: with each of the four languages the boot log says `native bodies
+   invalidated by the language: 0` and `excluded=0` (checked 2026-12-20).
 
 ## Verification (2026-12-15)
 

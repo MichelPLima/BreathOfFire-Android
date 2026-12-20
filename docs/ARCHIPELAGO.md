@@ -7,6 +7,18 @@ Archipelago generates with is `tools/apworld/bof`, shipped in every release as `
 The player's guide is [tools/apworld/bof/docs/setup_en.md](../tools/apworld/bof/docs/setup_en.md) (it is also the
 guide Archipelago shows for the world). In short:
 
+## The launcher's Archipelago page
+
+The page opens with short setup steps for joining a room and for generating one. Each tool sits next to the rows
+it uses and shows its result on its own card:
+- **What to do next** checks every step (slot name, Archipelago installed, the world installed and up to date,
+  player YAML saved, server and port, Archipelago on) and names the first one still to do.
+- **Install Breath of Fire into Archipelago** and **Save player YAML** (see Generating and hosting).
+- **Test connection** tries the server, port, slot name and password on the room without starting the game.
+
+Rows: Archipelago on/off, Server, Port, Slot name, Password, DeathLink, and two that only go into the player
+YAML: **Key items** (Shuffled or Vanilla) and **Other games' progression items in Breath of Fire** (On or Off).
+
 ## Joining a room
 
 1. In the Companion's **Archipelago** page: turn it on, enter the server, port and slot name, and the room's
@@ -27,9 +39,11 @@ While Archipelago is on, the randomizer and RetroAchievements are off.
    Nothing from the ROM's text, graphics or code is in it, so anyone can generate, and archipelago.gg can host.
 3. Host locally with Archipelago's Host, or upload the result to archipelago.gg.
 
-Options: `key_items` (`shuffled`, the default, or `vanilla`) puts the key items in the pool or leaves them in
-place; `progression_in_world` (on by default) lets other games put progression items in Breath of Fire;
-`death_link` turns DeathLink on.
+Options (set on the launcher's Archipelago page; **Save player YAML** writes them): `key_items` (**Key items**:
+`shuffled`, the default, or `vanilla`) puts the key items in the pool or leaves them in place;
+`progression_in_world` (**Other games' progression items in Breath of Fire**, on by default) lets other games put
+progression items in Breath of Fire; `death_link` (**DeathLink**) turns DeathLink on. The world in this release is
+`bof.apworld` 0.3.0: whoever generates the room needs that version.
 
 ## What is in the pool
 

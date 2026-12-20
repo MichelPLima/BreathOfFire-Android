@@ -12,10 +12,10 @@ reimplements a few of those rules on the original game as separate switches. You
 
 Item, gear and enemy names, the balance gear records and the fusion order are data in the cartridge image. They
 are changed through the engine's guarded image edit (`src/bof_romedit.c`), one edit for all three, so the engine
-knows the image differs from the generated code: while any of them is on, the compiled bodies that the generator
-could only certify for the unchanged image (526 of 11,260) run in the interpreter instead, and the boot report
-says `excluded=526`. That costs about 1% of the native share and nothing in behaviour. With all of them off again
-the image is byte for byte the original (the same fingerprint) and the count is back to 0.
+knows the image differs from the generated code. Since snesrecomp `52ebe0c3` an edit that changes only data keeps
+every compiled body native: with all of these switches on, the boot report says `excluded=0` (before, 526 of
+11,260 bodies fell back to the interpreter). With all of them off again the image is byte for byte the original
+(the same fingerprint).
 
 Addresses are SNES `bank:address` in the USA ROM (1.0). The code is in `src/bof_definitive.c`,
 `src/bof_defx.c` and `src/bof_debalance.c`. Each hook checks the exact ROM bytes it was written against when the game is generated
@@ -82,6 +82,14 @@ swap, so they are left as they are.
 Change this setting while Karn is not fused.
 
 ## Continue after the ending (`de_ngplus.txt`, "CONTINUE AFTER THE ENDING")
+
+<p align="center">
+  <img src="images/kaiser-drogen.png" alt="Kaiser Ryu with gold hair in Drogen after the ending" width="49%">
+  <img src="images/battle-kaiser-damage.png" alt="Kaiser Ryu, gold-haired, hits a D-Flea for 1302 damage" width="49%">
+</p>
+
+A New Game+ of sorts: the game goes on after the credits, with Ryu in his Kaiser form (gold hair in the field and in
+battle). The battle shot has the stat and damage uncap on, and Ryu's ATK raised for the picture.
 
 The ending's last step (`$85:FD94`, cutscene `$1C` state `$0E`) normally goes to the title screen. With the switch
 on, it puts you in Drogen instead (map `$01`, `$0E88`,`$C4BC`) with your party, levels, items and gold. You can

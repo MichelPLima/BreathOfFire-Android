@@ -32,8 +32,21 @@ original never had. Settings live in the Breath of Fire Companion Launcher
   <img src="docs/images/field-guide-bestiary.png" alt="The Field Guide bestiary: level, HP, AP, EXP, gold and drop chances for each enemy met" width="49%">
   <img src="docs/images/definitive-names.png" alt="The bag with Definitive names on: Antidote, MultiVit, Moontear and Teardrop in full, with counts, and gear with its type icon" width="49%">
 </p>
+<p align="center">
+  <img src="docs/images/battle-kaiser-damage.png" alt="Kaiser Ryu, gold-haired, hits a D-Flea for 1302 damage with the damage cap lifted" width="49%">
+  <img src="docs/images/kaiser-drogen.png" alt="Kaiser Ryu with gold hair in Drogen after the ending" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/ultrawide-32-9.png" alt="The world map by the waterfall at 32:9 ultrawide" width="98%">
+</p>
+<p align="center">
+  <img src="docs/images/shader-compare.png" alt="The same spot of the world map with no shader, with CRT Soft and with CRT-Royale" width="98%">
+</p>
 
 The widescreen shots are the game's own picture at 16:9 (no shader); the menus are shown as they appear in play.
+The ultrawide shot is the same game at 32:9. The shader strip is one frame at full size: no shader, **CRT Soft**
+(built in) and **CRT-Royale** (ready-built release). The Kaiser battle shot has the stat and damage uncap on
+(Ryu's ATK was raised for the picture).
 
 ## Features
 
@@ -68,7 +81,7 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 
 ### Menus and information
 - **Shop compare:** the ATK/DEF change for every member who can wear the highlighted item, and how many
-  you already own.
+  you already own. From 16:9 it sits in the right widescreen margin, clear of the shop's own windows.
 - **Equip compare:** green/red stat changes for any gear.
 - **Status:** EXP to the next level. **Magic:** spell info. **Help:** accessory effect lines (e.g. ATK +10).
 - **Items:** full 64-slot bag from the start, SORT ITEMS NOW and optional auto-sort.
@@ -97,19 +110,30 @@ in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
 - **Definitive field changes:** the Prima and Ocean Floor warps, the woods for Karn fusions, the ripple
   effect on Arad and Prima interiors, the Camlon rubble and the Scande shortcut.
 - **Karn fusion order:** the hack's fusion order (Debo and Shin swapped), damage multipliers included.
-- **Continue after the ending:** after the credits you are back in Drogen with your party, levels, items and
-  gold instead of the title screen, and Ryu has his Kaiser form: gold hair, doubled ATK and DEF, INT and ACT 255,
-  and no sleep or silence.
+- **Continue after the ending (New Game+):** after the credits you are back in Drogen with your party, levels,
+  items and gold instead of the title screen, and Ryu has his Kaiser form: gold hair, doubled ATK and DEF, INT and
+  ACT 255, and no sleep or silence. Kaiser stays through saves and save states, and turning the switch on or off
+  recolours him at once.
 - **Shared EXP: Definitive pool** and **party rotate with L and R**, as extra choices of the existing options.
+- **Still native:** names, balance and fusion order change the game's data through the engine's guarded image
+  edit, so all compiled code keeps running natively with any of these switches on.
 
 ### Randomizer and multiworld
 - **Randomizer:** a seeded "safe shuffle" of chests, hidden spots, fishing catches and shop stock. Key
   items never move, so every seed can be finished ([docs/RANDOMIZER.md](docs/RANDOMIZER.md)).
 - **Archipelago multiworld:** play Breath of Fire in an Archipelago game with other players. The client is
   built in, and 350 containers, hidden spots and fishing spots are in the pool, with real names and DeathLink.
-  The world (`archipelago\bof.apworld`, which the Companion installs) generates without a ROM; key items (Tablet,
-  Fife, Pass, the Dragon gear and more) are shuffled with story logic, so every seed can be finished
-  ([docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md)).
+  The world (`archipelago\bof.apworld` 0.3.0, which the Companion installs) generates without a ROM, so rooms
+  can be hosted on archipelago.gg ([docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md)).
+  - **Key items in the multiworld:** 14 story items (Tablet, Fife, Pass, the Dragon gear and more) can turn up
+    in other players' worlds, with logic that follows the story, so every seed can be finished. One that
+    arrives early waits and joins your bag at its point in the story. **Key items: Vanilla** on the launcher's
+    Archipelago page keeps them in their usual places.
+  - **Game-styled messages** for what you send and receive, with other players' items under their real names.
+  - **Compressed connection:** the client speaks the WebSocket compression Archipelago's server asks for.
+  - **Launcher page:** short setup steps at the top, **What to do next** (checks each step and names the next
+    one), **Install Breath of Fire into Archipelago**, **Save player YAML** and **Test connection**, each showing
+    its result on its own card next to the settings it uses.
 
 ### Music and sound
 - **Music packs:** MSU-1-style audio tracks in place of the sound chip's songs ([docs/MUSIC.md](docs/MUSIC.md)).
