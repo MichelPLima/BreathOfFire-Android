@@ -138,6 +138,34 @@ try
     Check(randoIni.Contains("# mine") && randoIni.Contains("QX7K2M9PAB") && System.Text.RegularExpressions.Regex.IsMatch(randoIni, @"NewSeed\s*=\s*new"), "new random seed requested, other lines kept");
     Check(NativeConfig.SeedText(new string('a', 80)).Length == 64, "seed capped at 64 characters, as the game");
 
+    // ---- Archipelago: archipelago.ini [Archipelago]; the password goes in encrypted and is never shown again
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["ap.enabled"].GetString() == "off" && snapshot.Values["ap.host"].GetString() == "archipelago.gg" && snapshot.Values["ap.port"].GetString() == "38281"
+        && snapshot.Values["ap.slot"].GetString() == "" && snapshot.Values["ap.password"].GetString() == "", "Archipelago off by default, empty slot and password");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["ap.enabled"] = OptionValue.From("on");
+    values["ap.host"] = OptionValue.From(" localhost ");
+    values["ap.port"] = OptionValue.From("38282");
+    values["ap.slot"] = OptionValue.From("Ryu\t1");
+    values["ap.password"] = OptionValue.From("launcher-test-pw");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    var apIni = File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile));
+    var stored = System.Text.RegularExpressions.Regex.Match(apIni, @"PasswordProtected\s*=\s*(\S+)").Groups[1].Value;
+    Check(apIni.Contains("[Archipelago]") && apIni.Contains("Host=localhost") && apIni.Contains("Port=38282") && apIni.Contains("Slot=Ryu1") && !apIni.Contains("launcher-test-pw")
+        && stored.Length > 0 && Dpapi.Unprotect(stored) == "launcher-test-pw", "archipelago.ini written; the password only encrypted");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["ap.enabled"].GetString() == "on" && snapshot.Values["ap.slot"].GetString() == "Ryu1" && snapshot.Values["ap.password"].GetString() == NativeConfig.ApPasswordStored, "Archipelago read back; the password shows only that one is saved");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["ap.port"] = OptionValue.From("not a port");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    apIni = File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile));
+    Check(apIni.Contains("Port=38281") && apIni.Contains("PasswordProtected=" + stored), "a bad port falls back to the default; an unchanged password stays as stored");
+    snapshot = adapter.ReadSettings(profile);
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["ap.password"] = OptionValue.From("");
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    Check(!File.ReadAllText(Path.Combine(game, NativeConfig.ArchipelagoFile)).Contains(stored), "clearing the row removes the password");
+
     // ---- keys: hotkeys, save-state slots and the keyboard pad, all by press-a-key rows
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values["key.turbo"].GetString() == "Tab" && snapshot.Values["key.save3"].GetString() == "Shift+F3" && snapshot.Values["pad.a"].GetString() == "X", "key defaults without the files");
