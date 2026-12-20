@@ -62,7 +62,10 @@ together:
 - `$87:CA79`;
 - which followers hide (`$8A:E262`, `$8A:E272`);
 - which members the field check needs (`$8A:E2B0`);
-- the woods test.
+- the woods test;
+- the fused attacker's damage multipliers (`$81:F3B6`, read at `$84:DDF8`): Shin keeps x1.7 (`$01B4`) and Debo
+  x2 (`$0200`) under either order;
+- with the Definitive balance on, the element row a fused Karn uses (`$84:D2C1`).
 
 The AP costs and the levels at which fusions are learned stay with the order.
 
@@ -140,14 +143,17 @@ back when it is turned off.
   in every battle frame, for every member who wears one.
 - The Star shield keeps its death immunity. The hack compares the wrong slot and loses it; that is treated as a
   bug.
-- A member's ATK and DEF from gear are recalculated by the game when their equipment changes, as in the original.
-  Turning the switch on or off does not recalculate them at once.
+- Every member's stats (ATK, DEF, INT, ACT, FATE, weight) are recalculated, all eight members, as soon as the
+  switch is turned on or off and whenever a game is loaded, before the next frame outside a battle. The port runs
+  the game's own recalculation (`$80:DDB8`, as at the end of a battle) in C. On a vanilla save loaded with the
+  switch off this changes nothing; a save made with the switch on comes back to the original numbers.
 
 ### Dragons
 - Breaths cost AP (3 to 26) and breaths of the same level have the same power (125 / 250 / 375). HolyLite hits
   every enemy. The dragon forms' AP costs drop (7/10/12/20/27/30/40/50/60 become 5/5/5/13/13/13/13/24/52), and
   Puka's goes from 40 to 45.
-- A dragon that runs out of AP turns back into Ryu with 1 AP (`$84:D79B`).
+- A dragon that has too little AP for its breath still breathes that turn, then turns back into Ryu
+  (`$84:D79B`). The hack's routine leaves 1 AP; the turn-back step that follows takes it, so Ryu ends with 0.
 
 ### Shops, flea market and chests
 - 27 shop rows in 17 shops sell the hack's stock (`$87:F637`, `$87:F753`), the flea market sells its stock in
@@ -167,11 +173,30 @@ Headless runs from a chapter-5 party, the switch off and on:
 - Walking 10 steps at 50 HP: Life armour or Ivory charm +10 (as the original), Cupid lyre +10 (original: 0),
   Life armour and Ivory together +20 (original: +10).
 - Light bangle: two wearers' status bytes cleared in battle, a member without one kept them.
-- Bleu's and Ox's battle spell lists show the hack's lists; Sap shows the hack's AP 5.
+- Bleu's and Ox's battle spell lists show the hack's lists; Sap shows the hack's AP 5. Bo's battle list is
+  Cura, Ag-Up, Flame, Fry, Frost, Rub. In the field Magic menu Nina and Bo show the hack's lists and costs (Cura
+  3 AP off, 4 on).
+- Stats: with the switch on, a game loaded, the switch flipped on, and flipped off all give exactly what the
+  game's own end-of-battle recalculation gives, for all eight members. The Aries shield: Ryu's ATK 112 became
+  122 (off: no change). A Wisdom ring: Nina's INT 125 became 155 (off: 133, the original +8). Lk-Up / Exalt:
+  FATE 86 became 106 off and 255 on (+200, capped).
+- Shops: Winlan's item shop shows a Vitamin for 100G in row 3 on (T.Drop off); shop 14 shows MultiVit, Slam,
+  Coach, ThiefArm and WisFruit on. Shop 32 (forced, at Winlan's weapon shop) shows Sheer, Mind and Cupid on;
+  buying two Cupids took 2 x 12000G and put `2144` in the bag, shown as Cupid with its icon in the item list
+  and the equip screen.
+- Flea market (opened at chapter 5, 4 and 3): the offers show the hack's stock on (stage 3: Aries, Dragon,
+  Avenger, Nothung; stage 2: Flame sword, Buster; stage 1: Firebow, Shooter) and the original's off. An Aries
+  bought for 15000GP lands in the bag as `210D`.
+- Chests: Tock's top gives MystSD off and Oroboros on; the 1st Dragon Temple chest gives Melon off and Light
+  (`216B`) on; Pagoda 1F gives FlameHR off and Ivory (`2141`) on.
+- Dragons (learned by setting their flags): SnoDr costs 7 AP off, 5 on; IceDgn 20 / 13; Rudra 50 / 24 (the
+  field menu shows the same). Breaths: SnoDr 0 AP and 100 damage off, 3 AP and 126 on; IceDgn 0 / 190 off, 6 /
+  253 on (all enemies); Rudra 0 / 320 off, 12 / 380 on. With 4 AP, one SnoDr breath left 1 AP, the next turned
+  Ryu back (AP 0); off, the AP did not move.
 
-Not checked in a running game: the shops, the flea market and the chests (no test reaches them yet; they use the
-same read sites the randomizer was checked on), the dragon AP costs and AP exhaustion (no test save has a dragon),
-and the level-up spell message.
+Not checked in a running game: Might (spell `$04` is only on Mogu's list, and his battle command offers Dig, not
+his list), the Ivory charm's death immunity (no test battle has an enemy that casts instant death), and the
+level-up spell message.
 
 ## New choices of existing options
 
@@ -204,5 +229,3 @@ Parts of the hack's balance are also left out:
   the cap stays 9999;
 - Ryu's and Gobi's spell lists: they need the field white magic and Gobi's fish-form command, which the original
   does not have. Both keep no list.
-- The fusion multipliers that the hack swaps (`$81:F3B6`) go with the fusion order, not with the balance; the
-  fusion order switch keeps the original multipliers.
