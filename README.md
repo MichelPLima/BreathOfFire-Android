@@ -22,6 +22,12 @@ headlessly on every change. Options so far:
   battle ground (the game has no art past its edges) with a soft blur of it
   in the side areas; menus and screen transitions stay 4:3.
 - **Text speed:** Original, Fast (two letters a frame) or Instant.
+- **Smooth motion** (off by default): on screens faster than 60 Hz (75, 120,
+  144, 240 Hz, variable refresh) the picture between two game frames is drawn
+  again with the map and the characters part of the way along, at sub-pixel
+  steps, so walking glides. Nothing is blended; battles, menus and doors are
+  shown as they are. It costs one frame of input lag, which Run-ahead 1
+  cancels. Not while a shader is on.
 - **Hold to run:** hold B to walk at twice the speed (off by default).
 - **Battle options** (all off by default, so the game plays as the original):
   random battles on/off (bosses and story battles still happen), encounter
