@@ -7,9 +7,33 @@ The game runs natively on your PC from your own ROM, with options the
 original never had. Settings live in the Breath of Fire Companion Launcher
 (`launcher/`) and in the in-game settings menu.
 
+**Discord:** `chrono.trigger` (project author) · [**R.A.I.D. — Retro AI Development**](https://discord.gg/Ad9BwSzctP)
+
+<p align="center">
+  <img src="docs/images/world-map.png" alt="The world map near the waterfall in 16:9 widescreen" width="49%">
+  <img src="docs/images/town.png" alt="A town in 16:9 widescreen" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/battle.png" alt="A battle in 16:9 widescreen, the sides softly blurred" width="49%">
+  <img src="docs/images/castle.png" alt="A castle interior in 16:9 widescreen" width="49%">
+</p>
+
 > **You must legally own a copy of the game.** No ROM data is distributed with
 > this project, in the repository or in any release. The recompiled C is
 > generated locally from your own copy and is never committed.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/settings-menu.png" alt="The in-game settings menu: display, shader, colour filter and audio rows" width="49%">
+  <img src="docs/images/field-guide-map.png" alt="The Field Guide automap of a dungeon floor, with exits, chests and blocked ways counted" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/field-guide-bestiary.png" alt="The Field Guide bestiary: level, HP, AP, EXP, gold and drop chances for each enemy met" width="49%">
+  <img src="docs/images/definitive-names.png" alt="The bag with Definitive names on: Antidote, MultiVit, Moontear and Teardrop in full, with counts, and gear with its type icon" width="49%">
+</p>
+
+The widescreen shots are the game's own picture at 16:9 (no shader); the menus are shown as they appear in play.
 
 ## Features
 
@@ -214,6 +238,14 @@ This project stands on other people's work. Thank you to all of them.
 - Capcom's Game Boy Advance release: running and rotating the party.
 
 Breath of Fire is © Capcom. This project is not affiliated with or endorsed by Capcom.
+
+## Community and contact
+
+Discord: **chrono.trigger**
+
+[**R.A.I.D. — Retro AI Development**](https://discord.gg/Ad9BwSzctP) · a Discord for AI-assisted retro reverse-engineering, decomp & recomp. I post my work there; join to discuss this project and the others.
+
+[**Gaia Labs**](https://discord.gg/kmcDSSrYXD) · prefer games the old-fashioned way, with disassembly and ROM hacks? Check out my friends' Discord.
 
 ## License
 
