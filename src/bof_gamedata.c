@@ -39,6 +39,7 @@
  *
  * mod_hooks in recomp/bank80.cfg, bank03.cfg and bank04.cfg. */
 #include "bof_gamedata.h"
+#include "bof_debalance.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -282,7 +283,7 @@ uint32 BofDamageDivide(CpuState *cpu, uint32 pc24)
     (void)pc24;
     if (s_opt[kDamageFix].value != 1) return 0;
     const uint8 *atk = cpu->ram + (uint16)(cpu->D + 0x5D);   /* attacker's block is the direct page */
-    const uint32 product = (uint32)(atk[0] | atk[1] << 8) * 100u;
+    const uint32 product = (uint32)(atk[0] | atk[1] << 8) * BofDeBalanceAtkMul();   /* x 65 with the Definitive balance */
     if (product > 0xFFFFu) { cpu->ram[4] = 0xFF; cpu->ram[5] = 0xFF; }
     return 0;
 }

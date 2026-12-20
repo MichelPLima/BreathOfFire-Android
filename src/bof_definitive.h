@@ -10,6 +10,7 @@
 void BofDefinitiveOnMachineReady(void);
 int BofDeFieldOn(void);    /* Definitive field changes: Prima is warp slot 15 */
 int BofDeFusionOn(void);   /* Karn fusion order: Definitive */
+int BofDeBalanceOn(void);  /* Definitive balance (src/bof_debalance.c) */
 uint32 BofDeWarpVisit(CpuState *cpu, uint32 pc24);
 uint32 BofDeWarpVisitPrima(CpuState *cpu, uint32 pc24);
 uint32 BofDeWarpName(CpuState *cpu, uint32 pc24);

@@ -46,6 +46,9 @@
  * in-game rows. Tests: BOF_MENU_LOG=1 logs what each panel shows; BOF_MENU=on|off overrides all six. */
 #include "bof_menuinfo.h"
 #include "bof_rando.h"
+#include "bof_debalance.h"
+#include "bof_definitive.h"
+#include "bof_defx.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,14 +109,20 @@ static int acc_count(const uint8_t *b, uint16_t item)
     return (rd16w(b, 0x44) == item) + (rd16w(b, 0x46) == item);
 }
 
+/* The stat caps the game's recalc uses now: 511, or 999 ATK / 999 DEF with the uncap switch, or 999 ATK / the
+ * hack's DEF cap with the Definitive balance alone (src/bof_defx.c). */
+static int atk_cap(void) { return (BofDefxUncapOn() || BofDeBalanceOn()) ? 999 : 511; }
+
 /* The weapon part of the ATK routine ($80:DE34), on top of `atk`. */
 static int atk_gear(const uint8_t *b, int atk)
 {
     const uint16_t wpn = rd16w(b, 0x68);
-    if (wpn) atk = cap(atk + record(wpn)[0x0F], 511);
-    atk = cap(atk + 10 * acc_count(b, 0x0127), 511);   /* Sash */
-    atk = cap(atk + 10 * acc_count(b, 0x013C), 511);   /* Ring */
-    if (rd16w(b, 0x6C) == 0x2114) atk = cap(atk + 10, 511);   /* SpineCL worn */
+    const int mx = atk_cap();
+    if (wpn) atk = cap(atk + record(wpn)[0x0F], mx);
+    atk = cap(atk + 10 * acc_count(b, 0x0127), mx);   /* Sash */
+    atk = cap(atk + 10 * acc_count(b, 0x013C), mx);   /* Ring */
+    if (rd16w(b, 0x6C) == 0x2114) atk = cap(atk + 10, mx);   /* SpineCL worn */
+    if (BofDeBalanceOn() && rd16w(b, 0x6A) == 0x210D) atk = cap(atk + 10, mx);   /* the hack's Aries shield ($80:DE6C) */
     return atk;
 }
 
@@ -123,8 +132,9 @@ static void recalc(const uint8_t *b, Stats *s)
     int act = b[0x5A], fate = b[0x5C], wt = 0, intl = b[0x59];
     int atk = atk_gear(b, b[0x57]);
     int def = b[0x58];
-    for (int o = 0x6A; o <= 0x6E; o += 2) { const uint16_t w = rd16w(b, o); if (w) def = cap(def + record(w)[0x0F], 511); }
-    def = cap(def + 10 * acc_count(b, 0x2186), 511);   /* SkullRG */
+    const int dmx = (int)BofDefxDefCap(), ring = BofDeBalanceOn() ? 30 : 8;
+    for (int o = 0x6A; o <= 0x6E; o += 2) { const uint16_t w = rd16w(b, o); if (w) def = cap(def + record(w)[0x0F], dmx); }
+    def = cap(def + 10 * acc_count(b, 0x2186), dmx);   /* SkullRG */
     for (int o = 0x68; o <= 0x6E; o += 2) { const uint16_t w = rd16w(b, o); if (w) wt = cap(wt + record(w)[0x0E], 255); }
     act = act > wt ? act - wt : 0;
     act = cap(act + 10 * acc_count(b, 0x0131), 255);   /* Clog */
@@ -132,13 +142,13 @@ static void recalc(const uint8_t *b, Stats *s)
     act = cap(act + 20 * acc_count(b, 0x2145), 255);   /* DarkBR */
     if (rd16w(b, 0x6C) == 0x210F) fate = cap(fate + 20, 255);   /* PrisnCL worn */
     fate = cap(fate + 20 * acc_count(b, 0x2145), 255);
-    intl = cap(intl + 8 * acc_count(b, 0x214C), 255);   /* MagicRG */
-    intl = cap(intl + 8 * acc_count(b, 0x218C), 255);   /* SmartRG */
+    intl = cap(intl + ring * acc_count(b, 0x214C), 255);   /* MagicRG (+30 in the hack, $80:DF72) */
+    intl = cap(intl + ring * acc_count(b, 0x218C), 255);   /* SmartRG (+30 in the hack, $80:DF7A) */
     if (b[0x49] & 0x10) fate = 1;
     if (b[0x49] & 0x40) {   /* zombie */
         const uint8_t phase = g_ram[0x5023];
         if (phase >= 2 && phase < 5) { atk = 5; def = 1; }
-        else { atk = cap(2 * atk_gear(b, b[0x57]), 511); def = 10; }
+        else { atk = cap(2 * atk_gear(b, b[0x57]), atk_cap()); def = 10; }
     }
     s->atk = atk; s->def = def; s->act = act; s->intl = intl; s->fate = fate;
 }
@@ -213,7 +223,7 @@ static uint16_t shop_word(void)
     if (shop >= 36 || row >= 8) return 0;
     const uint8_t *p = rom(0xA7F900u + shop * 2);
     uint8_t id = rom(0xA70000u + (p[0] | p[1] << 8))[row];
-    BofRandoShopRow(shop, row, &id);                     /* the randomizer's shop stock, when it shuffles shops */
+    BofRandoShopRow(shop, row, &id);                     /* the randomizer's or the Definitive balance's stock */
     if (shop < 18) return (uint16_t)(0x0100 | id);
     return id < 0x60 ? (uint16_t)(0x1100 | id) : (uint16_t)(0x2100 | (id - 0x60));
 }
@@ -504,6 +514,17 @@ static const struct { uint16_t item; const char *line; } kAccEffect[] = {
     { 0x2167, "ON THE LEAD: ENCOUNTERS /2" },  /*   encounter value is halved ($8A:E044 LSR); MystSF the same */
 };
 
+/* With the Definitive balance on, these replace or add to the lines above (src/bof_debalance.c). */
+static const struct { uint16_t item; const char *line; } kAccEffectDe[] = {
+    { 0x214C, "EFFECT: INT +30" },
+    { 0x218C, "EFFECT: INT +30" },
+    { 0x2141, "+1 HP A STEP, MAGIC /2, NO DEATH" },   /* Ivory charm: walk heal, $84:D296/D2CD, $84:D574 */
+    { 0x2144, "EFFECT: +1 HP EACH STEP" },             /* Cupid lyre $87:A71A */
+    { 0x2167, "SPELLS COST HALF AP; LEAD: ENC /2" },   /* Spirit ring, rounding up */
+    { 0x216B, "EFFECT: CURES ALL STATUS IN BATTLE" },  /* Light bangle $83:D614 */
+    { 0x2143, "EFFECT: NO INSTANT DEATH" },            /* $84:D574 */
+};
+
 static int s_last_help = -1;
 
 static void draw_item_help(const Canvas *c)
@@ -517,6 +538,9 @@ static void draw_item_help(const Canvas *c)
     const char *line = NULL;
     for (size_t i = 0; i < sizeof kAccEffect / sizeof kAccEffect[0]; i++)
         if ((kAccEffect[i].item & 0x30FF) == (w & 0x30FF)) line = kAccEffect[i].line;
+    if (BofDeBalanceOn())
+        for (size_t i = 0; i < sizeof kAccEffectDe / sizeof kAccEffectDe[0]; i++)
+            if ((kAccEffectDe[i].item & 0x30FF) == (w & 0x30FF)) line = kAccEffectDe[i].line;
     if (!line) return;
     /* A strip on top of the help box: inside it, the game's third row and its page arrow fill the bottom. */
     box(c, 18, 131, 220, 14);

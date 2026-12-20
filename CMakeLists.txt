@@ -53,6 +53,8 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_gamedata.c
     src/bof_defx.c
     src/bof_definitive.c
+    src/bof_debalance.c
+    src/bof_debalance_data.c
     src/bof_denames.c
     src/bof_bagnames.c
     src/bof_playtest.c

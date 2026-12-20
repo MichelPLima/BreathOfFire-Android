@@ -20,6 +20,7 @@
  * session: a shuffled game is not the game the achievement set describes.
  */
 #include "bof_rando.h"
+#include "bof_debalance.h"
 #include "bof_rando_gen.h"
 #include "bof_ap.h"
 #include "bof_lang.h"
@@ -348,7 +349,7 @@ uint32 BofRandoChestItem(CpuState *cpu, uint32 pc24)
         return 0;
     }
     w = s_chest_word[cpu->X & 0xFFF];
-    if (!s_active || !w) return 0;
+    if ((!s_active || !w) && !BofDeBalanceChestWord(cpu->X & 0xFFF, &w)) return 0;   /* Definitive balance's gear */
     g_ram[0] = (uint8)w;
     g_ram[1] = (uint8)(w >> 8);
     cpu->A = (uint16)((cpu->A & 0xFF00) | (w >> 8));
@@ -370,7 +371,8 @@ uint32 BofRandoHiddenItem(CpuState *cpu, uint32 pc24)
 
 int BofRandoShopRow(int shop, int row, uint8_t *id)
 {
-    if (!s_active || !s_shops_on || shop < 0 || shop >= kBofShops || row < 0 || row >= 8) return 0;
+    if (shop < 0 || shop >= kBofShops || row < 0 || row >= 8) return 0;
+    if (!s_active || !s_shops_on) return BofDeBalanceShopId((unsigned)(shop * 9 + row), id);   /* the Definitive balance's stock */
     *id = s_shop[shop * 9 + row];
     return 1;
 }
@@ -380,7 +382,12 @@ uint32 BofRandoShopId(CpuState *cpu, uint32 pc24)
 {
     (void)pc24;
     const unsigned at = (unsigned)cpu->X - kBofShopBase;
-    if (!s_active || !s_shops_on || at >= kBofShopBytes || at % 9 == 8) return 0;
+    if (at >= kBofShopBytes || at % 9 == 8) return 0;
+    if (!s_active || !s_shops_on) {   /* not randomized: the Definitive balance's stock, when that is on */
+        uint8_t id;
+        if (BofDeBalanceShopId(at, &id)) cpu->A = (uint16)((cpu->A & 0xFF00) | id);
+        return 0;
+    }
     if (getenv("BOF_RANDO_PROBE") && (cpu->A & 0xFF) != s_shop[at])
         fprintf(stderr, "[rando-probe] shop %d row %u at %06X: %02X -> %02X\n", g_ram[0x0E0E], at % 9, pc24, cpu->A & 0xFF, s_shop[at]);
     cpu->A = (uint16)((cpu->A & 0xFF00) | s_shop[at]);

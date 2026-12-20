@@ -32,6 +32,8 @@
  *
  * mod_hooks and mod_operands in recomp/bank00.cfg, bank03.cfg, bank04.cfg, bank07.cfg and bank10.cfg. */
 #include "bof_defx.h"
+#include "bof_debalance.h"
+#include "bof_definitive.h"
 #include "bof_denames.h"
 #include "bof_lang.h"
 
@@ -143,26 +145,48 @@ uint32 BofDefxExpPoolEnd(CpuState *cpu, uint32 pc24)
 
 /* ---- Uncapped damage and ATK/DEF ------------------------------------------------------------------------ */
 
-typedef struct Operand { uint32 pc; uint16 value; } Operand;
+typedef struct Operand { uint32 pc; uint16 value; char balance; } Operand;
+/* balance: what the Definitive balance switch alone does there (1: the same as uncap; 0: nothing; 2: its own value,
+ * from the generated table: the DEF cap of 655). */
 static const Operand kUncapOperands[] = {
-    { 0x84DE66u, 10000 }, { 0x84DE6Bu, 9999 },   /* physical hit on an enemy */
-    { 0x84D33Fu, 9999 }, { 0x84D344u, 9999 },
-    { 0x84D985u, 9999 }, { 0x84D98Au, 9999 },
-    { 0x80DE74u, 1000 }, { 0x80DE79u, 999 },     /* stat recalc: ATK */
-    { 0x80DE98u, 1000 }, { 0x80DE9Du, 999 },
-    { 0x80DF19u, 1000 }, { 0x80DF1Eu, 999 },     /* DEF */
-    { 0x80E024u, 1000 }, { 0x80E029u, 999 },
-    { 0x87F593u, 1000 }, { 0x87F598u, 999 },     /* equipment preview */
+    { 0x84DE66u, 10000, 1 }, { 0x84DE6Bu, 9999, 1 },   /* physical hit on an enemy */
+    { 0x84D33Fu, 9999, 1 }, { 0x84D344u, 9999, 1 },
+    { 0x84D985u, 9999, 0 }, { 0x84D98Au, 9999, 0 },
+    { 0x80DE74u, 1000, 1 }, { 0x80DE79u, 999, 1 },     /* stat recalc: ATK */
+    { 0x80DE98u, 1000, 1 }, { 0x80DE9Du, 999, 1 },
+    { 0x80DF19u, 1000, 2 }, { 0x80DF1Eu, 999, 2 },     /* DEF */
+    { 0x80E024u, 1000, 1 }, { 0x80E029u, 999, 1 },
+    { 0x87F593u, 1000, 3 }, { 0x87F598u, 999, 3 },     /* equipment preview (DEF): 3 = the DEF cap, as the recalc */
 };
 
-static void apply_uncap(void)
+int BofDefxUncapOn(void) { return s_opt[kUncap].value == 1; }
+
+/* The DEF cap in force: 999 with uncap, 655 with the Definitive balance alone, else the original 511. */
+unsigned BofDefxDefCap(void)
 {
+    uint16 v;
+    if (BofDefxUncapOn()) return 999;
+    if (BofDeBalanceOp(0x80DF1Eu, &v)) return v;
+    return 511;
+}
+
+/* Uncap wins where both set a cap; the balance switch alone uses the Definitive Edition's caps. */
+void BofDefxApplyCaps(void)
+{
+    const int uncap = BofDefxUncapOn(), bal = BofDeBalanceOn();
     for (size_t i = 0; i < sizeof kUncapOperands / sizeof kUncapOperands[0]; i++) {
         const Operand *o = &kUncapOperands[i];
-        if (s_opt[kUncap].value != 1) snes_mod_operand_clear(o->pc);
-        else if (!snes_mod_operand_set(o->pc, o->value)) fprintf(stderr, "[defx] no mod_operand at $%06X\n", (unsigned)o->pc);
+        uint16 v = o->value;
+        int set = uncap;
+        if (!uncap && bal && o->balance == 1) set = 1;
+        if (!uncap && bal && o->balance == 2) set = BofDeBalanceOp(o->pc, &v);
+        if (!uncap && bal && o->balance == 3) { v = (uint16)(BofDefxDefCap() + (o->pc == 0x87F593u)); set = 1; }
+        if (!set) snes_mod_operand_clear(o->pc);
+        else if (!snes_mod_operand_set(o->pc, v)) fprintf(stderr, "[defx] no mod_operand at $%06X\n", (unsigned)o->pc);
     }
 }
+
+static void apply_uncap(void) { BofDefxApplyCaps(); }
 
 /* $84:DCBA LDA $5F,Y; STA $0006; JSR $DE78 (16-bit A): ATK x 100 / DEF with only the low 16 bits of the product.
  * On: the quotient of the full product, clamped to 16 bits, with the divide's other results ($0002 = 0, $0004
@@ -174,20 +198,21 @@ uint32 BofDefxAtkRatio(CpuState *cpu, uint32 pc24)
     const uint16 d = cpu->D, y = cpu->Y;
     const uint32 atk = r[(uint16)(d + 0x5D)] | r[(uint16)(d + 0x5E)] << 8;
     const uint32 def = r[(uint16)(y + 0x5F)] | r[(uint16)(y + 0x60)] << 8;
-    const uint32 q = def ? atk * 100u / def : 0xFFFFu;
+    const uint32 mul = BofDeBalanceAtkMul();   /* 100, or 65 with the Definitive balance */
+    const uint32 q = def ? atk * mul / def : 0xFFFFu;
     const uint16 qq = q > 0xFFFFu ? 0xFFFF : (uint16)q;
     r[0] = (uint8)qq; r[1] = (uint8)(qq >> 8);
     r[2] = r[3] = r[4] = r[5] = 0;
     r[6] = (uint8)def; r[7] = (uint8)(def >> 8);
-    cpu->A = def ? (uint16)(atk * 100u % def) : 0;
+    cpu->A = def ? (uint16)(atk * mul % def) : 0;
     return (pc24 & 0xFF0000u) | 0xDCC3u;
 }
 
 /* $87:F5B7 BIT #$FE00; BEQ; LDA #$01FF (16-bit A): the equipment preview's other 511 cap. On: 999. */
 uint32 BofDefxEquipCap(CpuState *cpu, uint32 pc24)
 {
-    if (s_opt[kUncap].value != 1) return 0;
-    if (cpu->A > 999) cpu->A = 999;
+    if (s_opt[kUncap].value != 1 && !BofDeBalanceOn()) return 0;
+    if (cpu->A > BofDefxDefCap()) cpu->A = (uint16)BofDefxDefCap();
     return (pc24 & 0xFF0000u) | 0xF5BFu;
 }
 
@@ -195,7 +220,7 @@ uint32 BofDefxEquipCap(CpuState *cpu, uint32 pc24)
  * below 1,000). On, for 1,000 or more: one tile further right, so the number keeps its space. */
 uint32 BofDefxDamageDigits(CpuState *cpu, uint32 pc24)
 {
-    if (s_opt[kUncap].value != 1) return 0;
+    if (s_opt[kUncap].value != 1 && !BofDeBalanceOn()) return 0;
     const unsigned v = cpu->ram[0] | cpu->ram[1] << 8;
     cpu->X = v >= 1000 ? 0x04E8 : 0x04E6;
     cpu->_flag_Z = 0;
@@ -387,6 +412,7 @@ static void apply_names(void)
         memcpy(rom + o, want ? kBofDeNames[i].bytes : s_name_orig[i], 8);
     }
     s_name_on = want;
+    BofDeBalanceNames();   /* the gear only the Definitive balance hands out: with or without its icon */
 }
 
 int BofDefxNamesOn(void) { return s_name_on; }

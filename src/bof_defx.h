@@ -10,6 +10,9 @@
 void BofDefxOnMachineReady(void);
 /* Nonzero while the Definitive item/enemy names are in the ROM image. */
 int BofDefxNamesOn(void);
+int BofDefxUncapOn(void);
+unsigned BofDefxDefCap(void);   /* 511, 655 (Definitive balance) or 999 (uncap) */
+void BofDefxApplyCaps(void);    /* after the uncap or the Definitive balance switch changes */
 uint32 BofDefxExpCount(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpLoop(CpuState *cpu, uint32 pc24);
 uint32 BofDefxExpReserve(CpuState *cpu, uint32 pc24);

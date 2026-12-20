@@ -45,9 +45,14 @@
  * gives Ryu its "Kaiser" form there ($1049 bit 6, read by its own battle code); on the original game that bit is a
  * status, so it is not set.
  *
+ * DEFINITIVE BALANCE (de_balance.txt): the hack's battle math, spells, enemy stats, gear and its effects, dragons,
+ * and its gear in shops, chests and the flea market: src/bof_debalance.c.
+ *
  * Diagnostics only (BOF_DE_PROBE): every object that loads with its type/flag, every object flag test.
  * mod_hooks and mod_operands in recomp/bank00, 02, 04, 05, 07, 0a, 0b, 0f.cfg. */
 #include "bof_definitive.h"
+#include "bof_debalance.h"
+#include "bof_defx.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,8 +78,11 @@ static const char *const kOffOnText[] = { "OFF", "ON" };
 static const char *const kOrder[] = { "original", "definitive" };
 static const char *const kOrderText[] = { "ORIGINAL", "DEFINITIVE" };
 
-enum { kField, kFusion, kNgPlus, kOptions };
+enum { kBalance, kField, kFusion, kNgPlus, kOptions };
 static Option s_opt[kOptions] = {
+    { "de_balance.txt", "BOF_DE_BALANCE", "DEFINITIVE BALANCE",
+      "On: the hack's balance: element weaknesses, Wisdom boosts spells, its spell lists, enemy and gear stats, new gear, dragon AP costs. Dialogue unchanged; saves compatible.",
+      kOffOn, kOffOnText, 0 },
     { "de_field.txt", "BOF_DE_FIELD", "DEFINITIVE FIELD CHANGES",
       "On: Warp can reach Prima and works on the Ocean Floor, Karn walks woods in any fusion with Bo, Arad and Prima's buildings ripple, Camlon's rubble clears after the frog, no trip back to Scande. Saves that saw Romero's basement list Prima already. Dialogue unchanged; saves stay compatible.",
       kOffOn, kOffOnText, 0 },
@@ -88,6 +96,7 @@ static Option s_opt[kOptions] = {
 
 static int on(int k) { return s_opt[k].value == 1; }
 int BofDeFieldOn(void) { return on(kField); }
+int BofDeBalanceOn(void) { return on(kBalance); }
 int BofDeFusionOn(void) { return on(kFusion); }
 
 static uint16 map_now(const uint8 *r) { return (uint16)(r[0x0C8E] | r[0x0C8F] << 8); }
@@ -308,6 +317,7 @@ static void opt_set(void *ud, int value)
     o->value = value;
     if (o == &s_opt[kField]) apply_field();
     if (o == &s_opt[kFusion]) apply_fusion();
+    if (o == &s_opt[kBalance]) { BofDeBalanceApply(); BofDefxApplyCaps(); }
     char path[1024];
     if (!snesrecomp_exe_dir_path(o->file, path, sizeof path)) return;
     FILE *f = fopen(path, "wb");
@@ -332,6 +342,8 @@ void BofDefinitiveOnMachineReady(void)
     if (s_probe) { arm(0x82A00Cu); arm(0x84E2B3u); }
     apply_field();
     apply_fusion();
+    BofDeBalanceOnMachineReady();
+    BofDefxApplyCaps();   /* the caps the balance switch shares with uncap (src/bof_defx.c, set up before this) */
     for (int i = 0; i < kOptions; i++) {
         SnesSettingItem it;
         memset(&it, 0, sizeof it);
