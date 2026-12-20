@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Companion.Launcher.Core;
@@ -14,7 +15,7 @@ using Companion.Launcher.Updates;
 /// language.txt and music.txt (NativeConfig), the music folder (Music page), languages\*.ips (Language page),
 /// retroachievements.token and saves\.
 /// </summary>
-public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, IControllerAwareGame, IGameSaves, IMusicPackGame, ILanguageGame, IUpdatableGame
+public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, IControllerAwareGame, IGameSaves, IMusicPackGame, IJukeboxGame, ILanguageGame, IUpdatableGame
 {
     public const string GameId = "breath-of-fire";
     public const string FolderId = "game.folder", RomId = "rom.path";
@@ -60,20 +61,9 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
         new Dictionary<string, string> { ["windows-x64"] = "breathoffire-{version}-windows-x64.zip" }, "Breath of Fire Companion.exe");
     public string UpdateDataDirectory => Path.Combine(DataRoot, GameId);
 
-    /// <summary>The player's files live beside the game: settings, option files, saves, music, translations, sign-in.
-    /// Each is copied into the new version; anything the new release ships itself is left as shipped.</summary>
-    public void MigrateInstall(UpdateMigrationContext context)
-    {
-        foreach (var file in new[] { NativeConfig.ConfigFile, "keybinds.ini", "rom.cfg", TokenFile }.Concat(NativeConfig.WordFiles).Distinct())
-            context.CarryFile(file);
-        foreach (var folder in new[] { "saves", MusicFolder, LanguagesFolder, NativeConfig.PacksFolder })
-        {
-            var root = Path.Combine(context.PreviousInstall, folder);
-            if (!Directory.Exists(root)) continue;
-            foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                context.CarryFile(Path.GetRelativePath(context.PreviousInstall, path).Replace('\\', '/'));
-        }
-    }
+    // No MigrateInstall hook: since launcher 0.13.0 every file the old package did not ship (config.ini, keybinds.ini,
+    // rom.cfg, the sign-in token, the option .txt files, saves\, music\, languages\, packs\, diagnostics\ ...) is
+    // carried automatically, and the release ships none of the files players edit (config.default.ini, not config.ini).
 
     public static bool HoldsGame(string? folder) =>
         folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, GameProcess.ExeName));
@@ -282,6 +272,29 @@ public sealed class GameAdapter : JsonGameAdapterBase, IRetroAchievementsGame, I
     public IReadOnlyList<MusicTrack> Tracks => MusicTracks.All;
     public string MusicDirectory(ProfileDescriptor profile) => Path.Combine(CurrentFolder(profile), MusicFolder);
     public string TrackFileName(int number) => $"bof-{number}.pcm";
+
+    // ---------------------------------------------------------------- jukebox (src/bof_jukebox.c, docs/JUKEBOX.md)
+    // The game's own --jukebox stdin mode: `rate`, `play`, PCM on stdout, loop/ended JSON on stderr, exit 2 = refusal.
+
+    public IReadOnlyList<MusicTrack> JukeboxTracks => MusicTracks.All;
+
+    public ProcessStartInfo? JukeboxProcess(ProfileDescriptor profile)
+    {
+        var folder = CurrentFolder(profile);
+        if (!HoldsGame(folder) || CurrentRom(profile) is not { } rom || RomCheck.Check(rom).Kind != RomCheck.Kind.Usa) return null;
+        var start = new ProcessStartInfo(Path.Combine(folder, GameProcess.ExeName)) { WorkingDirectory = folder, CreateNoWindow = true };
+        foreach (var arg in new[] { "--jukebox", "--rom", rom }) start.ArgumentList.Add(arg);
+        start.Environment["SDL_VIDEODRIVER"] = "dummy";
+        start.Environment["SDL_AUDIODRIVER"] = "dummy";
+        return start;
+    }
+
+    public string? JukeboxUnavailableReason(ProfileDescriptor profile)
+    {
+        if (!HoldsGame(CurrentFolder(profile))) return "Choose the game folder on the Play page first.";
+        var check = RomCheck.Check(CurrentRom(profile) ?? "");
+        return check.Kind == RomCheck.Kind.Usa ? null : check.Message;
+    }
 
     // ---------------------------------------------------------------- languages (src/bof_lang.c, docs/LANGUAGES.md)
 
