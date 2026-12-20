@@ -224,7 +224,9 @@ static int placeholder(int i, uint16_t *word)
 {
     BofApNetItem it;
     uint16_t w = kStandIn;
-    if (BofApNetScout(s_locs[i].id, &it) && BofApNetPlayerGameIs(it.player, kGame) && it.item >= kIdBase && it.item < kIdBase + 0x10000) {
+    /* Only our own items show by name: another player's item, even a Breath of Fire one, reads "Paper" and the
+     * toast says who gets it, so "You take X" never names something that leaves this game. */
+    if (BofApNetScout(s_locs[i].id, &it) && it.player == BofApNetSlot() && it.item >= kIdBase && it.item < kIdBase + 0x10000) {
         w = (uint16_t)(it.item - kIdBase);
         if (BofRandoIsGold(w)) w = kStandIn;       /* a gold bag would take the container's gold path */
     }
