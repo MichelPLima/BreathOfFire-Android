@@ -7,7 +7,16 @@
  *   - the step was started by the D-pad ($87:9E1B, the caller that reads $0CAB & $0F), never by an event
  *     script, so scripted movement keeps its timing;
  *   - the object is the hero ($83 == 0), and B is held ($0CAB & $80, the pad byte the D-pad comes from).
- * The choice is kept in run.txt beside the executable and applies at once. mod_hooks in recomp/bank87.cfg. */
+ * Party followers ($87:AFD0, follower step start) copy the leader's ($1000) speed: $1081 bit 7, or the same
+ * debug check, doubles their velocity at $87:B018. A follower's step goes from where it stands to where the
+ * leader started its last step ($107C/$107E), so a follower left at 1 px a frame falls a tile further behind
+ * every step and then cuts straight across to the leader's stale position, through walls. The follower hook
+ * at $87:B009 doubles the follower whenever the leader's current step is a run step (its velocity is 2 px a
+ * frame on an axis and $1081 has no speed bits, which only this option produces), so the chain stays in
+ * lockstep exactly as at walking speed.
+ * It also fixes the late A button after a sprint: the hero's talk/open request waits until the follower
+ * chain has finished its steps, which a lagging follower dragged out by seconds.
+ * The choice is kept in run.txt beside the executable and applies at once. mod_hooks in recomp/bank07.cfg. */
 #include "bof_run.h"
 
 #include <stdio.h>
@@ -20,7 +29,7 @@
 #include "bof_stats.h"
 
 enum { kOff, kHoldB, kModes };
-enum { kPadStepHook = 0x879E1Bu, kSpeedHook = 0x879FE4u };
+enum { kPadStepHook = 0x879E1Bu, kSpeedHook = 0x879FE4u, kFollowerHook = 0x87B009u };
 
 static const char *const kNames[kModes] = { "off", "hold_b" };
 static const char *const kChoices[kModes] = { "OFF", "HOLD B" };
@@ -75,13 +84,25 @@ uint32 BofRunSpeed(CpuState *cpu, uint32 pc24)
     return (pc24 & 0xFF0000u) | 0x9FF4u;
 }
 
+/* $87:B009, follower step start, reached only when the leader's $81 has none of the speed bits. */
+uint32 BofRunFollower(CpuState *cpu, uint32 pc24)
+{
+    (void)cpu;
+    if (s_mode != kHoldB) return 0;
+    const uint16 vx = (uint16)(g_ram[0x1024] | g_ram[0x1025] << 8);   /* leader velocity, 8.8 */
+    const uint16 vy = (uint16)(g_ram[0x1029] | g_ram[0x102A] << 8);
+    if (vx != 0x0200 && vx != 0xFE00 && vy != 0x0200 && vy != 0xFE00) return 0;
+    return (pc24 & 0xFF0000u) | 0xB018u;
+}
+
 void BofRunOnMachineReady(void)
 {
     const char *env = getenv("BOF_RUN");   /* test override: off / hold_b */
     s_mode = read_mode();
     if (env) for (int i = 0; i < kModes; i++) if (!strcmp(env, kNames[i])) s_mode = i;
-    if (!snes_mod_hook_arm(kPadStepHook, true) || !snes_mod_hook_arm(kSpeedHook, true))
-        fprintf(stderr, "[run] no mod_hook at $879E1B/$879FE4 in this build; hold to run is unavailable\n");
+    if (!snes_mod_hook_arm(kPadStepHook, true) || !snes_mod_hook_arm(kSpeedHook, true)
+        || !snes_mod_hook_arm(kFollowerHook, true))
+        fprintf(stderr, "[run] no mod_hook at $879E1B/$879FE4/$87B009 in this build; hold to run is unavailable\n");
     SnesSettingItem it;
     memset(&it, 0, sizeof it);
     it.kind = kSnesSetting_Choice;
