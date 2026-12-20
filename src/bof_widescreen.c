@@ -59,6 +59,7 @@
 #include "display_aspect.h"
 #include "blur_borders.h"
 #include "snes_settings_menu.h"
+#include "bof_motion.h"
 
 extern int snes_frame_counter;
 
@@ -445,24 +446,38 @@ static void Camera(const Ppu *ppu, int layer, int *x, int *y)
 static int s_streak;
 static int s_active;   /* this frame is widened */
 
-/* Field sprites in the side areas. $80:C6DA keeps an object only while its
- * screen position is within [-64, 320) (x and y), and the emitter $84:F23E
- * writes every piece of it without an x test, the ninth X bit from the sign.
- * So the game itself already emits sprites 64 px past both edges, and the
- * nine-bit X is never ambiguous here: [256, 320) is the right side, the rest
- * of [256, 512) is left of the screen. The hints say exactly that, so at
- * 21:9 and 32:9 (where the engine's right band reaches into 448..511) a
- * sprite just left of the screen never shows on the right. Past those 64 px
- * the game has culled the object: it appears there, as it does at 4:3 at
- * the screen edge. */
+/* Field sprites in the side areas. A piece's OAM X has nine bits, but with the side areas widened the cull
+ * window below keeps objects up to 64 px + the side width past both edges, so past a 64-px side (16:9 with
+ * the 8:7 pixel shape is 71) the nine bits alone no longer say which side a piece is on: the old rule
+ * (right [256, 320), left [448, 512)) left a piece at true x -71..-65 unhinted, and the PPU dropped it
+ * (the left leaf of Dragnier's purple gates, map $12, playtest 2026-12-19). So each piece's side comes
+ * from the object that drew it: the sprite builder's emitter ($84:F23E, observed in src/bof_motion.c)
+ * gives the object's screen x, and the piece is the one of x and x - 512 nearer to it. That x goes to
+ * the PPU as the piece's full X. Pieces no object drew keep the nine-bit rule, with the bands the side
+ * width really shows. */
 static void SpriteSides(void)
 {
-    uint8_t right[16] = {0}, left[16] = {0};
+    uint8_t right[16] = {0}, left[16] = {0}, owned[128];
+    int16_t ax[128];
+    const int side = s_side;
+    const int have = BofMotionSlotAnchors(g_ppu->oam, ax, owned);
     for (unsigned s = 0; s < 128; s++) {
         const int x = (g_ppu->oam[2 * s] & 0xFF) | ((g_ppu->highOam[s >> 2] >> ((s & 3) * 2)) & 1) << 8;
-        if (x >= 256 && x < 320) right[s >> 3] |= (uint8_t)(1u << (s & 7));
-        else if (x >= 448) left[s >> 3] |= (uint8_t)(1u << (s & 7));
+        int t;
+        if (have && owned[s]) {
+            /* The emitter keeps x's low eight bits and takes the ninth from the sign, so the piece is at the
+             * x with those low bits nearest its object. Past 256 px out (32:9) nine bits cannot hold it and it
+             * would show 256 or 512 px off its place: draw it nowhere, it lies past the side area anyway. */
+            const int t0 = ax[s] + ((((x - ax[s]) & 255) + 128) & 255) - 128;
+            t = (t0 & 511) == x ? t0 : x - 1024;
+        } else {
+            t = x < 256 + side ? x : x - 512;
+        }
+        PpuWsSetOamFullX(g_ppu, s, (int16_t)t);   /* every slot, so none keeps an older frame's */
+        if (t >= 256) right[s >> 3] |= (uint8_t)(1u << (s & 7));
+        else if (t < 0 && t > -512) left[s >> 3] |= (uint8_t)(1u << (s & 7));
     }
+    PpuWsEnableOamFullX(g_ppu, have != 0);
     PpuWsSetOamRightHints(g_ppu, right);
     PpuWsSetOamLeftHints(g_ppu, left);
     g_ppu->wsOamMotionGraceOn = 0;
@@ -828,6 +843,8 @@ void BofWideDrawPpuFrame(void)
     CullWindow(0);
     PpuWsSetOamRightHints(g_ppu, NULL);
     PpuWsSetOamLeftHints(g_ppu, NULL);
+    PpuWsEnableOamFullX(g_ppu, false);
+    BofMotionKeepBuilds(1);
     g_ppu->wsOamMotionGraceOn = 1;
     const int budget = g_ppu->extraLeftRight;
     if (g_ppu->renderBuffer)

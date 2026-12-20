@@ -29,4 +29,9 @@ uint32 BofMotionBuildBegin(CpuState *cpu, uint32 pc24);
 uint32 BofMotionEmit(CpuState *cpu, uint32 pc24);
 uint32 BofMotionBuildEnd(CpuState *cpu, uint32 pc24);
 
+/* Widescreen's sprite sides: keep the builds while side areas can show, and give each OAM slot of `oam`
+ * (the PPU's low table) the screen x of the object that drew it. 0: no build matches (owned all 0). */
+void BofMotionKeepBuilds(int on);
+int BofMotionSlotAnchors(const uint16_t *oam, int16_t ax[128], uint8_t owned[128]);
+
 #endif
