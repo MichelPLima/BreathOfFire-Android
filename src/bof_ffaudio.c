@@ -434,9 +434,12 @@ static void mode_set(void *ud, int value)
 static int speed_get(void *ud)
 {
     (void)ud;
+    /* config.ini may hold any speed the engine takes (2..16), not only the listed ones: show the nearest listed
+     * speed at or below it, never MAX for a capped speed. */
     const int speed = snesrecomp_desktop_turbo_speed();
-    for (int i = 0; i < kSpeedCount; i++) if (kSpeeds[i] == speed) return i;
-    return 0;
+    int best = 0;
+    for (int i = 1; i < kSpeedCount; i++) if (speed > 0 && kSpeeds[i] <= speed) best = i;
+    return best;
 }
 
 static void speed_set(void *ud, int value)
@@ -467,7 +470,7 @@ void BofFfAudioOnMachineReady(void)
     it.count = kSpeedCount;
     it.get = speed_get;
     it.set = speed_set;
-    it.help = "How fast holding Turbo (Tab) runs the game. MAX: as fast as your computer can.";
+    it.help = "How fast holding Turbo (Tab) runs the game. MAX: as fast as your computer can. The others are upper limits.";
     snes_settings_menu_add(&it);
 
     memset(&it, 0, sizeof it);

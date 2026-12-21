@@ -66,7 +66,7 @@ public static class NativeConfig
         Int("video.color_filter_strength", "Accessibility", "Colour filter strength (%)", "Graphics", "ColorFilterStrength", 70, 0, 100,
             "How far the colour filter moves colours. 0 leaves them as they are. Also in the in-game settings."),
         Choice("game.turbo_speed", "Game", "Fast-forward speed", "General", "TurboSpeed", "0",
-            "How fast the game runs while you hold the fast-forward key (Tab). As fast as possible depends on your computer, often ten times or more. Also in the in-game settings; applies at once.",
+            "How fast the game runs while you hold the fast-forward key (Tab). As fast as possible depends on your computer, often ten times or more. The fixed speeds are upper limits: the higher ones can run slower than their number, depending on your computer. Also in the in-game settings; applies at once.",
             ("0", "As fast as possible"), ("2", "2x"), ("3", "3x"), ("4", "4x"), ("6", "6x"), ("8", "8x"), ("16", "16x")),
         Bool("game.rewind", "Game", "Rewind", "Rewind", "Enabled", true,
             "Hold Backspace to step back a few seconds. Uses some memory while you play."),
