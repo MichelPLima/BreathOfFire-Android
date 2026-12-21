@@ -161,6 +161,23 @@ target_compile_definitions(BreathOfFireSNESRecomp PRIVATE
 )
 snesrecomp_target_sdl(BreathOfFireSNESRecomp)
 
+# SDL3.dll for the launcher. The game links SDL3 statically, so nothing beside the exe used to carry an SDL3
+# library, and the Companion's controller page (Companion.Launcher.Input's Sdl3ControllerBackend, which loads
+# SDL3.dll from the game folder) found none: no controller was ever listed or testable there, whatever its kind
+# (Reddit: "not detecting my ROG Ally"). This re-links the same static SDL3 the game uses into SDL3.dll beside the
+# exe, so the launcher sees exactly the controllers, gamepad database and HIDAPI drivers the game does.
+if(WIN32 AND TARGET SDL3::SDL3-static AND NOT TARGET SDL3::SDL3-shared)
+    add_library(bof_sdl3_dll SHARED ${CMAKE_SOURCE_DIR}/cmake/sdl3_dll.c)
+    # Spelled out: CMake's WHOLE_ARCHIVE feature emits --push-state, which this toolchain's lld does not take.
+    target_link_options(bof_sdl3_dll PRIVATE -Wl,--whole-archive $<TARGET_FILE:SDL3::SDL3-static> -Wl,--no-whole-archive
+        -Wl,--export-all-symbols -s)
+    target_link_libraries(bof_sdl3_dll PRIVATE SDL3::SDL3-static)
+    set_target_properties(bof_sdl3_dll PROPERTIES OUTPUT_NAME SDL3 PREFIX ""
+        RUNTIME_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:BreathOfFireSNESRecomp>
+        ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/sdl3_dll)
+    add_dependencies(BreathOfFireSNESRecomp bof_sdl3_dll)
+endif()
+
 # Archipelago client (src/bof_ap.c, src/bof_ap_net.c, src/bof_ws.c): libcurl + yyjson, fetched pinned
 # (cmake/archipelago.cmake), and zlib for permessage-deflate (the toolchain's, which the engine already links).
 option(BOF_ARCHIPELAGO "Build the Archipelago multiworld client" ON)

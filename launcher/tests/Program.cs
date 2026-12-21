@@ -466,6 +466,45 @@ try
     configuration = adapter.ImportExisting(profile)!;
     Check(configuration.DefaultProfile.BindingsFor("bof.rotate")[0].Control == PhysicalControl.RightTrigger && configuration.DefaultProfile.BindingsFor("bof.rotate_back").Count == 0, "party rotate pads read back");
 
+    // ---- live controllers: the Controllers page reads pads through SDL3.dll in the game folder (CMakeLists.txt builds
+    // it from the game's own static SDL3). Before it shipped, no controller of any kind was listed there. A virtual pad
+    // with the ROG Ally's USB ID is plugged in AFTER the backend started (hot-plug), seen, then unplugged.
+    var sdlDll = exe is null ? null : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe))!, "SDL3.dll");
+    if (sdlDll is not null && File.Exists(sdlDll))
+    {
+        using var pads = new Sdl3ControllerBackend(new[] { Path.GetDirectoryName(sdlDll)! });
+        Check(pads.Available, "SDL3.dll beside the game loads as the launcher's controller backend: " + pads.UnavailableReason);
+        var before = pads.Poll().Count;
+        var sdl = System.Runtime.InteropServices.NativeLibrary.Load(sdlDll);   // the same module the backend loaded
+        var name = System.Runtime.InteropServices.Marshal.StringToHGlobalAnsi("ROG Ally (virtual test pad)");
+        var desc = System.Runtime.InteropServices.Marshal.AllocHGlobal(136);
+        try
+        {
+            System.Runtime.InteropServices.Marshal.Copy(new byte[136], 0, desc, 136);
+            System.Runtime.InteropServices.Marshal.WriteInt32(desc, 0, 136);            // version = sizeof(SDL_VirtualJoystickDesc)
+            System.Runtime.InteropServices.Marshal.WriteInt16(desc, 4, 1);              // SDL_JOYSTICK_TYPE_GAMEPAD
+            System.Runtime.InteropServices.Marshal.WriteInt16(desc, 8, 0x0B05);         // ASUS
+            System.Runtime.InteropServices.Marshal.WriteInt16(desc, 10, 0x1ABE);        // ROG Ally
+            System.Runtime.InteropServices.Marshal.WriteInt16(desc, 12, 6);             // axes
+            System.Runtime.InteropServices.Marshal.WriteInt16(desc, 14, 15);            // buttons
+            System.Runtime.InteropServices.Marshal.WriteIntPtr(desc, 40, name);
+            var attach = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<SdlAttach>(System.Runtime.InteropServices.NativeLibrary.GetExport(sdl, "SDL_AttachVirtualJoystick"));
+            var detach = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<SdlDetach>(System.Runtime.InteropServices.NativeLibrary.GetExport(sdl, "SDL_DetachVirtualJoystick"));
+            var press = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<SdlVirtualButton>(System.Runtime.InteropServices.NativeLibrary.GetExport(sdl, "SDL_SetJoystickVirtualButton"));
+            var openJoystick = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<SdlOpenJoystick>(System.Runtime.InteropServices.NativeLibrary.GetExport(sdl, "SDL_GetJoystickFromID"));
+            var id = attach(desc);
+            Check(id != 0, "a virtual pad attaches");
+            var seen = pads.Poll().FirstOrDefault(d => d.InstanceId == id.ToString());
+            Check(seen is not null && pads.Poll().Count == before + 1 && seen.Vendor == 0x0B05 && seen.Product == 0x1ABE, "a pad plugged in after the launcher opened is listed, with its USB ID");
+            press(openJoystick(id), 8, 1);   // SDL_GAMEPAD_BUTTON_RIGHT_STICK: R3, the party rotate button
+            pads.Poll();
+            Check(pads.State(id.ToString())?.IsPressed(PhysicalControl.RightStickPress) == true, "its R3 press reaches the Controllers page");
+            Check(detach(id) && pads.Poll().All(d => d.InstanceId != id.ToString()), "unplugged, it leaves the list");
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(desc); System.Runtime.InteropServices.Marshal.FreeHGlobal(name); }
+    }
+    else skipped.Add("live controllers through SDL3.dll (set BOF_EXE to a built game with SDL3.dll beside it)");
+
     // ---- saves
     Check(adapter.SaveSources(profile).Single() == Path.Combine(game, "saves"), "saves\\ (with each translation's saves\\<code>\\)");
 
@@ -565,3 +604,7 @@ sealed class InstallAt(Companion.Launcher.Updates.IUpdatableGame game, string in
     public void MigrateInstall(Companion.Launcher.Updates.UpdateMigrationContext context) => game.MigrateInstall(context);
     public bool CarryPlayerFiles => game.CarryPlayerFiles;
 }
+[System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)] delegate uint SdlAttach(IntPtr desc);
+[System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)] [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)] delegate bool SdlDetach(uint id);
+[System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)] [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)] delegate bool SdlVirtualButton(IntPtr joystick, int button, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)] bool down);
+[System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)] delegate IntPtr SdlOpenJoystick(uint id);

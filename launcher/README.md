@@ -15,6 +15,12 @@ game's own files beside the executable and nothing else.
 | Randomizer | On/off, seed (free text), new random seed, preset, Custom's hidden/fishing/trapped rows ([docs/RANDOMIZER.md](../docs/RANDOMIZER.md)) | `randomizer.ini` |
 | Saves | Back up and restore | `saves/` (each translation's `saves/<code>/` too) |
 
+The Controller page lists and tests pads through `SDL3.dll` beside the game, built from the same SDL3 the game
+uses, so it sees what the game sees: XInput pads, DirectInput and HID gamepads SDL knows, Steam Input's virtual
+pads, and pads plugged in or switched on while the launcher is open. A handheld's built-in controls (ROG Ally,
+Legion Go) appear when they are in gamepad mode; in a mode that makes them a keyboard and mouse, no program sees
+a controller.
+
 Only keys the game reads are written, and only when they changed; comments, order
 and unknown keys in `config.ini` stay as they were. Settings are refused while the
 game is running, because the game saves its own settings when it closes.
