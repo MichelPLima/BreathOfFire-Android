@@ -42,6 +42,7 @@
 #include "bof_rando.h"
 #include "bof_ap.h"
 #include "bof_widescreen.h"
+#include "bof_wave.h"
 #include "bof_fieldguide.h"
 
 void GameRunOneFrame(void)
@@ -49,6 +50,7 @@ void GameRunOneFrame(void)
     /* Run-ahead's speculative frames are rewound afterwards, but C state is not: the playtest recorder logs real
      * frames only. */
     if (!RtlSpeculativeFrame()) { BofPlaytestBeforeFrame(); BofRandoBeforeFrame(); BofApBeforeFrame(); }
+    BofWaveBeforeFrame();   /* reads WRAM only: the camera the frame's picture shows (src/bof_wave.c) */
     snes_beam_frame_driver_run_frame();
 }
 

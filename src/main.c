@@ -45,6 +45,7 @@
 #include "bof_stats.h"
 #include "bof_timer.h"
 #include "bof_tts.h"
+#include "bof_wave.h"
 #include "bof_mouse.h"
 #include "bof_confirm.h"
 #include "bof_ffaudio.h"
@@ -92,6 +93,7 @@ static void BofOnMachineReady(void)
     BofStatsPanelOnMachineReady();   /* its row sits under LIFETIME STATS */
     BofTimerOnMachineReady();
     BofTtsOnMachineReady();
+    BofWaveOnMachineReady();       /* its row sits under the dialogue captions */
     BofGameDataOnMachineReady();
     BofDefxOnMachineReady();
     BofDefinitiveOnMachineReady();

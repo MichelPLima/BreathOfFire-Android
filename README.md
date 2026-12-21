@@ -202,6 +202,8 @@ in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
 - **Fan translations from your own patch:** Portuguese (Brazil), Spanish, French and Italian. The game
   applies the patch in memory and never changes your ROM ([docs/LANGUAGES.md](docs/LANGUAGES.md)).
 - **Read dialogue aloud** (text-to-speech) with rate, voice and on-screen captions.
+- **Screen wave effects: Off** holds the rippling maps (the underwater places, a misty forest, the lava rooms)
+  and story-scene wobbles still, for players who get motion sick. On by default.
 
 ### Tracking
 - **RetroAchievements** for the English game ([docs/RETROACHIEVEMENTS.md](docs/RETROACHIEVEMENTS.md)).
