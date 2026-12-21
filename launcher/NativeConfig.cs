@@ -271,9 +271,10 @@ public static class NativeConfig
             Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "de_ngplus.txt"),
     };
 
-    // ---------------------------------------------------------------- the GBA battle UI (src/bof_gbaui.c): gba_rom.txt, battle_ui.txt
+    // ---------------------------------------------------------------- the GBA battle UI (src/bof_gbaui.c): gba_rom.txt, battle_ui.txt, gba_colors.txt
 
     public const string GbaRomId = "battle.gba_rom", GbaRomFile = "gba_rom.txt", BattleUiId = "battle.ui", BattleUiFile = "battle_ui.txt";
+    public const string GbaColorsId = "battle.gba_colors", GbaColorsFile = "gba_colors.txt";
 
     /// <summary>The player's own GBA ROM: its full path on one line of gba_rom.txt (UTF-8). Checked by <see cref="GbaRomCheck"/>.</summary>
     private static readonly OptionDefinition GbaRom = OptionDefinition.FilePath(GbaRomId, "Battles", "GBA ROM (optional)", "", PathPicker.File("GBA ROMs", "gba"),
@@ -282,6 +283,10 @@ public static class NativeConfig
     private static readonly OptionDefinition BattleUi = new(BattleUiId, "Battles", "Battle UI", OptionKind.Choice, OptionValue.From("snes"),
         "SNES: the game's own battle boxes. GBA: the party's status panels from the Game Boy Advance version (portraits, gold HP and AP numbers, red and green bars) along the bottom of the battle screen. Needs your own Breath of Fire (USA) GBA ROM, set above and verified; until then it stays on SNES. Only the picture changes: controls, menus and the game are the same. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("snes", "SNES"), new ChoiceItem("gba", "GBA (needs your GBA ROM)") });
+
+    private static readonly OptionDefinition GbaColors = new(GbaColorsId, "Battles", "GBA colours", OptionKind.Choice, OptionValue.From("corrected"),
+        "For Battle UI = GBA. The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours look too bright and saturated (gold frames, blue gradients, portraits). Corrected: a standard GBA screen colour correction, for natural colours. As on the GBA: the ROM's colours unchanged. Only the GBA panels change, never the SNES picture. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("corrected", "Corrected"), new ChoiceItem("gba", "As on the GBA") });
 
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
 
@@ -427,7 +432,7 @@ public static class NativeConfig
 
     private static IEnumerable<OptionDefinition> KeyOptions => LoadSlots.Concat(SaveSlots).Concat(PadKeyOptions).Concat(RotateKeyOptions);
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Append(GbaRom).Append(BattleUi).Concat(Rando.Select(r => r.Option)).Concat(Ap.Select(a => a.Option)).Concat(KeyOptions);
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Append(GbaRom).Append(BattleUi).Append(GbaColors).Concat(Rando.Select(r => r.Option)).Concat(Ap.Select(a => a.Option)).Concat(KeyOptions);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -471,7 +476,9 @@ public static class NativeConfig
         values[GbaRomId] = OptionValue.From(gbaRom is null ? "" : FirstLine(gbaRom));
         var (battleUi, battleUiRevision) = FirstWord(gameFolder, BattleUiFile);
         values[BattleUiId] = OptionValue.From(battleUi == "gba" ? "gba" : "snes");
-        revision += "+" + gbaRomRevision + "+" + battleUiRevision;
+        var (gbaColors, gbaColorsRevision) = FirstWord(gameFolder, GbaColorsFile);
+        values[GbaColorsId] = OptionValue.From(gbaColors == "gba" ? "gba" : "corrected");
+        revision += "+" + gbaRomRevision + "+" + battleUiRevision + "+" + gbaColorsRevision;
         var (pack, packRevision) = FirstWord(gameFolder, PalettePackFile);
         values[PalettePackId] = OptionValue.From(pack is not null && PaletteFiles(gameFolder).FirstOrDefault(name => name.Equals(pack, StringComparison.OrdinalIgnoreCase)) is { } known ? known : "off");
         revision += "+" + packRevision;
@@ -562,6 +569,7 @@ public static class NativeConfig
             edits.Add(new(store.FilePath, bytes, revision, new UTF8Encoding(false).GetBytes(path.Length == 0 ? "" : path + "\n")));
         }
         if (Changed(BattleUiId)) edits.Add(TextEdit(gameFolder, BattleUiFile, after[BattleUiId].GetString()!));
+        if (Changed(GbaColorsId)) edits.Add(TextEdit(gameFolder, GbaColorsFile, after[GbaColorsId].GetString()!));
         if (after.ContainsKey(PalettePackId) && before.ContainsKey(PalettePackId) && Changed(PalettePackId))
             edits.Add(TextEdit(gameFolder, PalettePackFile, after[PalettePackId].GetString()!));
         if (Rando.Any(r => Changed(r.Option.Id)))

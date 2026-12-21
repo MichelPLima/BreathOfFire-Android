@@ -32,6 +32,15 @@ the file is missing or fails a check, the game quietly keeps the SNES look and l
 - **In the game:** Esc (or Select+L) opens the settings; **GBA ROM** (press A to choose the file) and
   **BATTLE UI** (SNES / GBA, dimmed until the GBA ROM is verified). It applies at once.
 
+## GBA colours
+
+The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours look too
+bright and saturated. **GBA colours** (Companion Battles page, and the in-game row under BATTLE UI)
+is **Corrected** by default: the GBA art's palettes go through the standard GBA screen colour
+correction of libretro's `gba-color` shader (sRGB profile: gamma 2.2, its colour matrix, luminance
+0.91), once when the palettes are read. **As on the GBA** shows the ROM's colours unchanged. Only the
+GBA panels and windows change, never the SNES picture; it applies at once.
+
 ## What changes, and what does not
 
 Only the picture changes. The controls, the cursor and everything the game decides are the SNES

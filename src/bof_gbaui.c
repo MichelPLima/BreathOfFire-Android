@@ -1,4 +1,5 @@
-/* GBA battle UI (battle_ui.txt, gba_rom.txt; launcher rows Battles > GBA ROM and Battle UI; in-game BATTLE UI).
+/* GBA battle UI (battle_ui.txt, gba_rom.txt, gba_colors.txt; launcher rows Battles > GBA ROM, Battle UI and GBA colours;
+ * in-game BATTLE UI and GBA COLOURS).
  *
  * Optional, off by default: the party's status panels from the Game Boy Advance release of Breath of Fire, drawn
  * by the HUD layer (snes_hud.h) over the battle screen's bottom strip. The art is read at start-up from the
@@ -33,6 +34,7 @@
  * Forms with no GBA face (a dragon or a fusion keeps the member's block) use the member's own portrait. */
 #include "bof_gbaui.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,7 +74,8 @@ typedef enum { kGbaNotSet, kGbaOk, kGbaMissing, kGbaWrong, kGbaUnreadable } GbaS
 static GbaStatus s_status = kGbaNotSet;
 static char s_path[1024];
 
-/* The art, decoded: 4bpp tiles as colour indices, and palettes as ARGB (index 0 transparent). */
+/* The art, decoded: 4bpp tiles as colour indices, and palettes as ARGB (index 0 transparent). The GBA's own BGR555
+ * values are kept too, so GBA colours (corrected or as on the GBA) can rebuild the ARGB at once (decode_palettes). */
 static uint8_t s_hud[64][64];
 static uint8_t s_port[kPorts][32][16];   /* id, row, column */
 static uint32_t s_hud_rgb[16];
@@ -82,6 +85,7 @@ static uint8_t s_small[224][64];         /* bold font: GBA character code - 0x20
 static uint8_t s_large[448][64];         /* thin font: two tiles a character, the bottom 32 tiles after the top */
 static uint8_t s_big[kPorts][32][32];    /* 32x32 portraits */
 static uint32_t s_win_rgb[16], s_hilite;
+static uint16_t s_hud_555[16], s_port_555[kPorts][16], s_win_555[16], s_hilite_555;
 
 static void tile4(const uint8_t *src, uint8_t out[64])
 {
@@ -92,6 +96,31 @@ static uint32_t rgb555(uint16_t c)
 {
     const unsigned r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
     return 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 3 | g >> 2) << 8) | (b << 3 | b >> 2);
+}
+/* GBA colours = Corrected: the GBA's LCD colour correction, the sRGB profile of libretro's "gba-color" shader
+ * (slang-shaders, handheld/shaders/color/gba-color.slang; Pokefan531 and hunterk, public domain), with its default
+ * Screen Darkness of 0. The GBA's palettes were made for its unlit screen, which shows them darker and less saturated
+ * than a modern monitor does. Exactly as the shader: linearise with gamma 2.2, mix the channels with its GBA_sRGB
+ * matrix (GLSL column-major, so each column is what one input channel adds to R, G, B), scale by its luminance 0.91,
+ * clamp, and encode with 1/2.2. Applied once per palette colour when the palettes are decoded, never per pixel. */
+static uint32_t rgb555_corrected(uint16_t c)
+{
+    const double in[3] = { (double)(c & 31) / 31.0, (double)((c >> 5) & 31) / 31.0, (double)((c >> 10) & 31) / 31.0 };
+    static const double kMix[3][3] = {   /* out channel <- r, g, b */
+        { 0.905, 0.195, -0.10 },
+        { 0.10, 0.65, 0.25 },
+        { 0.1575, 0.1425, 0.70 },
+    };
+    double lin[3];
+    for (int i = 0; i < 3; i++) lin[i] = pow(in[i], 2.2);
+    uint32_t out = 0xFF000000u;
+    for (int o = 0; o < 3; o++) {
+        double v = (kMix[o][0] * lin[0] + kMix[o][1] * lin[1] + kMix[o][2] * lin[2]) * 0.91;
+        v = v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v;
+        const unsigned b8 = (unsigned)(pow(v, 1.0 / 2.2) * 255.0 + 0.5);
+        out |= (b8 > 255 ? 255u : b8) << (16 - 8 * o);
+    }
+    return out;
 }
 static uint16_t rd16le(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -105,6 +134,23 @@ static FILE *open_utf8(const char *path)
 #else
     return fopen(path, "rb");
 #endif
+}
+
+static int s_colors = 1;   /* GBA colours: 0 as on the GBA, 1 corrected (the default) */
+
+/* The palettes as ARGB from the kept BGR555 values, as GBA colours says. Only the GBA art: the SNES picture never. */
+static void decode_palettes(void)
+{
+    uint32_t (*const conv)(uint16_t) = s_colors ? rgb555_corrected : rgb555;
+    for (int c = 0; c < 16; c++) s_hud_rgb[c] = conv(s_hud_555[c]);
+    for (int id = 0; id < kPorts; id++)
+        for (int c = 0; c < 16; c++) {
+            const uint16_t v = s_port_555[id][c];
+            s_port_rgb[id][c] = conv(v);
+            s_port_dim[id][c] = conv((uint16_t)((v >> 1) & 0x3DEF));   /* the GBA's KO dimming */
+        }
+    for (int c = 0; c < 16; c++) s_win_rgb[c] = conv(s_win_555[c]);
+    s_hilite = conv(s_hilite_555);
 }
 
 /* Checks the file and copies the art out of it. Nothing is kept but the decoded art. */
@@ -133,7 +179,7 @@ static GbaStatus load_rom(const char *path)
                 const uint8_t b = rom[kHudTiles + t * 32 + i / 2];
                 s_hud[t][i] = (uint8_t)(i & 1 ? b >> 4 : b & 15);
             }
-        for (int c = 0; c < 16; c++) s_hud_rgb[c] = rgb555(rd16le(rom + kHudPal + 2 * c) & 0x7FFF);
+        for (int c = 0; c < 16; c++) s_hud_555[c] = rd16le(rom + kHudPal + 2 * c) & 0x7FFF;
         for (int id = 0; id < kPorts; id++) {
             for (int row = 0; row < 4; row++)
                 for (int col = 0; col < 2; col++)
@@ -141,11 +187,7 @@ static GbaStatus load_rom(const char *path)
                         const uint8_t b = rom[kPortTiles + row * kPortRow + id * 64 + col * 32 + i / 2];
                         s_port[id][row * 8 + i / 8][col * 8 + i % 8] = (uint8_t)(i & 1 ? b >> 4 : b & 15);
                     }
-            for (int c = 0; c < 16; c++) {
-                const uint16_t v = rd16le(rom + kPortPals + 32 * id + 2 * c) & 0x7FFF;
-                s_port_rgb[id][c] = rgb555(v);
-                s_port_dim[id][c] = rgb555((uint16_t)((v >> 1) & 0x3DEF));   /* the GBA's KO dimming */
-            }
+            for (int c = 0; c < 16; c++) s_port_555[id][c] = rd16le(rom + kPortPals + 32 * id + 2 * c) & 0x7FFF;
             /* 32x32: a sheet 8 faces wide (32 tiles a row), 4 tile rows a face */
             for (int ty = 0; ty < 4; ty++)
                 for (int tx = 0; tx < 4; tx++) {
@@ -157,8 +199,9 @@ static GbaStatus load_rom(const char *path)
         for (int t = 0; t < 22; t++) tile4(rom + kWinTiles + t * 32, s_win[t]);
         for (int t = 0; t < 224; t++) tile4(rom + kSmallFont + t * 32, s_small[t]);
         for (int t = 0; t < 448; t++) tile4(rom + kLargeFont + t * 32, s_large[t]);
-        for (int c = 0; c < 16; c++) s_win_rgb[c] = rgb555(rd16le(rom + kWinPal + 2 * c) & 0x7FFF);
-        s_hilite = rgb555(rd16le(rom + kHilitePal + 2) & 0x7FFF);
+        for (int c = 0; c < 16; c++) s_win_555[c] = rd16le(rom + kWinPal + 2 * c) & 0x7FFF;
+        s_hilite_555 = rd16le(rom + kHilitePal + 2) & 0x7FFF;
+        decode_palettes();
     }
     memset(rom, 0, kRomSize);
     free(rom);
@@ -200,6 +243,21 @@ static void ui_set(void *ud, int v)
     write_word("battle_ui.txt", line);
 }
 static int ui_dimmed(void *ud) { (void)ud; return s_status != kGbaOk; }
+
+/* GBA colours (gba_colors.txt): "corrected" (the default, also when the file is missing) or "gba". */
+static const char *const kColorWords[] = { "gba", "corrected" };
+static const char *const kColorTexts[] = { "AS ON THE GBA", "CORRECTED" };
+static int colors_get(void *ud) { (void)ud; return s_colors; }
+static void colors_set(void *ud, int v)
+{
+    (void)ud;
+    if (v < 0 || v > 1 || v == s_colors) return;
+    s_colors = v;
+    decode_palettes();
+    char line[16];
+    snprintf(line, sizeof line, "%s\n", kColorWords[v]);
+    write_word("gba_colors.txt", line);
+}
 
 /* The GBA ROM row's label carries its status (the menu keeps the pointer, so the text can change). */
 static char s_rom_label[48];
@@ -992,6 +1050,10 @@ void BofGbaUiOnMachineReady(void)
     const char *e = getenv("BOF_BATTLE_UI");   /* tests; never saved */
     if (e) snprintf(word, sizeof word, "%s", e);
     s_gba = !strcmp(word, "gba");
+    read_first_line("gba_colors.txt", word, sizeof word);
+    e = getenv("BOF_GBA_COLORS");   /* tests; never saved */
+    if (e) snprintf(word, sizeof word, "%s", e);
+    s_colors = strcmp(word, "gba") != 0;
     read_first_line("gba_rom.txt", s_path, sizeof s_path);
     e = getenv("BOF_GBA_ROM");
     if (e) snprintf(s_path, sizeof s_path, "%s", e);
@@ -1011,6 +1073,20 @@ void BofGbaUiOnMachineReady(void)
     it.help = "GBA: the party's status panels from the Game Boy Advance version along the bottom of battles. Needs your "
               "own Breath of Fire (USA) GBA ROM (the GBA ROM row below, or the Companion); until then it stays SNES. "
               "Only the picture changes. Applies at once.";
+    snes_settings_menu_add(&it);
+
+    memset(&it, 0, sizeof it);
+    it.kind = kSnesSetting_Choice;
+    it.label = "GBA COLOURS";
+    it.choices = kColorTexts;
+    it.count = 2;
+    it.get = colors_get;
+    it.set = colors_set;
+    it.dimmed = ui_dimmed;
+    it.indent = 1;
+    it.help = "The colours of the GBA panels. The GBA's art was made for its unlit screen, so on a modern monitor it looks "
+              "too bright and saturated. CORRECTED: a standard GBA screen colour correction, for natural colours. AS ON "
+              "THE GBA: the ROM's colours unchanged. Only the GBA art changes, never the SNES picture. Applies at once.";
     snes_settings_menu_add(&it);
 
 #ifdef _WIN32
