@@ -333,7 +333,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
         if (romPath is null || RomCheck.Check(romPath).Kind != RomCheck.Kind.Usa)
             throw new InvalidDataException("Choose your Breath of Fire (USA) ROM on the Game page first: a patch is checked against it.");
         var entry = Translations.Identify(RomCheck.ReadData(romPath), File.ReadAllBytes(path))
-            ?? throw new InvalidDataException("This patch does not make any translation the game knows from the USA ROM. The game takes the versions listed here; patches for the Japanese ROM or other versions do not work.");
+            ?? throw new InvalidDataException("This patch does not make any translation the game knows from the USA ROM (it was tried both with and without a copier header). The game takes the versions listed here; patches for the Japanese ROM, other versions or a ROM that is already patched do not work.");
         return new(entry.Code, entry.Name);
     }
 

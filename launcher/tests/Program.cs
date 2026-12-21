@@ -436,7 +436,7 @@ try
             var codes = new List<string>();
             foreach (var file in Directory.EnumerateFiles(patches, "*.ips").OrderBy(f => f))
                 codes.Add(LanguagePatches.Add(adapter, profile, file).Code);
-            Check(codes.OrderBy(c => c).SequenceEqual(new[] { "es", "fr", "it", "it-b", "pt-BR" }), "the five patches identified: " + string.Join(",", codes));
+            Check(codes.Distinct().OrderBy(c => c, StringComparer.Ordinal).SequenceEqual(new[] { "es", "fr", "it", "it-b", "pt-BR" }), "the five patches identified (other releases of one may sit beside it): " + string.Join(",", codes));
             Check(adapter.Languages(profile).All(l => l.Ready), "all six ready once their patches are in");
             Check(!adapter.CheckReady(profile, adapter.ReadSettings(profile).Values).Summary.Contains("needs its patch"), "no missing-patch note");
         }

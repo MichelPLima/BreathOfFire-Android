@@ -20,13 +20,16 @@ already has: nothing translated ships with this project.
 | Code | Language | Translation | Patch |
 |---|---|---|---|
 | `en` | English | the game itself | none |
-| `pt-BR` | Portuguese (Brazil) | Hexagon Traducoes, v1.1 | `Breath of Fire (U) [T+Bra11_Hexagon].ips` |
+| `pt-BR` | Portuguese (Brazil) | Hexagon Traducoes, v1.1 | `BoFBR1.1.ips`, `Breath of Fire (U) [!] [I-BR T-Varios G-Hexagon V-1.1 P-100% A-2001].ips` or `Breath of Fire (U) [T+Bra11_Hexagon].ips` |
 | `es` | Spanish | Vegetal Translations, v1.3 | `vegbof.ips` |
 | `fr` | French | Terminus Traduction, pre-final | `BofFr.ips` |
 | `it` | Italian, everything translated | Clomax, v1.0 A | `Breath of Fire (U) [!] - A.ips` |
 | `it-b` | Italian, item/spell/enemy names in English | Clomax, v1.0 B | `Breath of Fire (U) [!] - B.ips` |
 
-A patch is recognised by what it produces, not by its file name. If the wanted language's patch is missing
+A patch is recognised by what it produces, not by its file name. Every patch is tried both for a plain ROM and for
+one with a 512-byte copier header, since releases of one translation differ: Hexagon's own `BoFBR1.1.ips` (2001,
+from romhackers.org) is made for a headered ROM, the other two are for a plain one, and the 2010 repack also
+corrects the internal checksum, so it has its own pinned digest. All three give the same translation. If the wanted language's patch is missing
 or is a different version, the game says so in its log and plays in English.
 
 What each translation keeps in English here, because the translation did it with new code rather than data:
@@ -39,9 +42,9 @@ What each translation keeps in English here, because the translation did it with
 
 At start-up, during the title's initialization and before the console reset:
 
-1. The patch is applied to a private copy of the USA ROM. Spanish was made against a ROM with a 512-byte copier
-   header; the loader adds and strips one. The result must match the pinned SHA-256 of the correctly patched
-   image.
+1. The patch is applied to a private copy of the USA ROM, without and then with a 512-byte copier header (added
+   and stripped by the loader; Spanish and Hexagon's `BoFBR1.1.ips` need one). The result must match one of the
+   language's pinned SHA-256 digests of the correctly patched image.
 2. Every changed byte is copied into the loaded image, except the ones listed for that language: the internal
    header, and code. Code changes were found with `tools/i18n/patch_scan.py`, which marks a change as code when
    it touches an instruction the recompiler decoded, and checked by hand where the code never ran in our

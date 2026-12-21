@@ -44,8 +44,10 @@ typedef struct BofLanguage {
     const char *code;          /* BOF_LANG / language.txt value */
     const char *name;          /* shown to the player */
     const char *credit;        /* the translators, as their readme gives them */
-    int headered;              /* the patch was made against a ROM with a 512-byte copier header */
-    const char *out_sha256;    /* SHA-256 of the correctly patched, headerless image */
+    int headered;              /* the usual release was made against a ROM with a 512-byte copier header (tried
+                                * first; the other mode is tried too, since releases of one patch differ) */
+    const char *out_sha256[3]; /* SHA-256 of each correctly patched, headerless image a known release gives
+                                * (the releases differ only in bytes that are skipped); NULL-terminated */
     const BofRange *skip;      /* changed bytes that are not taken (code, header) */
     int skip_count;
     int expanded;              /* the patch fills the 2 MB expansion ($B0-$BF); copied as it is */
@@ -128,20 +130,25 @@ static void relocate_it(uint8_t *rom, size_t rom_size, const uint8_t *image, siz
 }
 
 static const BofLanguage kLanguages[] = {
+    /* Hexagon v1.1 comes in three files that all give the same data. `BoFBR1.1.ips` (2001, the translators' own)
+     * is made for a ROM with a copier header; `Breath of Fire (U) [T+Bra11_Hexagon].ips` is the same patch moved
+     * for a headerless ROM; the 2010 repack `Breath of Fire (U) [!] [I-BR T-Varios G-Hexagon V-1.1 P-100%
+     * A-2001].ips` also corrects the internal checksum ($7FDC-$7FDF, skipped as header), hence its own digest. */
     { "pt-BR", "Portugues (Brasil)", "Hexagon Traducoes, v1.1", 0,
-      "c5aca4ca1266e450201cfb84531af2a151364156ed4e6fafc3d06dd14c2ed508",
+      { "c5aca4ca1266e450201cfb84531af2a151364156ed4e6fafc3d06dd14c2ed508",
+        "7fc9347bfe21d6459f6ad7d301436dac89a375d3c4862e9dccd9622eb7f6a763" },
       kSkipBr, (int)(sizeof kSkipBr / sizeof kSkipBr[0]), 0, NULL },
     { "fr", "Francais", "Terminus Traduction, pre-final", 0,
-      "7447c91d804fddabb80f4bae4247d012d5aabe5b679e3914fa3516c264decad1",
+      { "7447c91d804fddabb80f4bae4247d012d5aabe5b679e3914fa3516c264decad1" },
       kSkipFr, (int)(sizeof kSkipFr / sizeof kSkipFr[0]), 1, NULL },
     { "it", "Italiano", "Clomax, v1.0 A (everything translated)", 0,
-      "9141f9ff1e3c4dabf5124dda63467fcaab872d83a5ad830a715ce6301002c1a2",
+      { "9141f9ff1e3c4dabf5124dda63467fcaab872d83a5ad830a715ce6301002c1a2" },
       kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it },
     { "it-b", "Italiano (nomi in inglese)", "Clomax, v1.0 B (item, spell and enemy names in English)", 0,
-      "d8a8c8ad0a8806a4d7c724493b3474688afc1a1215af6b94ca9de0748e4793a0",
+      { "d8a8c8ad0a8806a4d7c724493b3474688afc1a1215af6b94ca9de0748e4793a0" },
       kSkipIt, (int)(sizeof kSkipIt / sizeof kSkipIt[0]), 1, relocate_it },
     { "es", "Espanol", "Vegetal Translations, v1.3", 1,
-      "2e2fa9741e5e3bf1ef83817a01967962afb3a88fa935d08f0b30e6b824d103c4",
+      { "2e2fa9741e5e3bf1ef83817a01967962afb3a88fa935d08f0b30e6b824d103c4" },
       kSkipEs, (int)(sizeof kSkipEs / sizeof kSkipEs[0]), 0, NULL },
 };
 enum { kLanguageCount = (int)(sizeof kLanguages / sizeof kLanguages[0]) };
@@ -196,29 +203,40 @@ static uint8_t *read_file(const char *path, size_t *size)
     return data;
 }
 
-/* Apply `patch` for `lang` to a copy of the stock image; NULL unless the result has the pinned hash. */
-static uint8_t *patched_image(const BofLanguage *lang, const uint8_t *patch, size_t patch_size, size_t *out_size)
+/* Apply `patch` to a copy of the stock image, with a 512-byte copier header in front when `headered` (stripped
+ * from the result); NULL unless the result has one of `lang`'s pinned hashes. */
+static uint8_t *patched_image_as(const BofLanguage *lang, int headered, const uint8_t *patch, size_t patch_size,
+                                 size_t *out_size)
 {
-    size_t src_size = g_stock_size + (lang->headered ? 0x200 : 0);
+    size_t src_size = g_stock_size + (headered ? 0x200 : 0);
     uint8_t *src = (uint8_t *)calloc(1, src_size);
     if (!src) return NULL;
-    memcpy(src + (lang->headered ? 0x200 : 0), g_stock, g_stock_size);
+    memcpy(src + (headered ? 0x200 : 0), g_stock, g_stock_size);
     uint8_t *out = NULL;
     size_t size = 0;
     char err[128];
     int ok = cp_patch_apply(src, src_size, patch, patch_size, &out, &size, err, sizeof err);
     free(src);
     if (!ok) return NULL;
-    if (lang->headered) {
+    if (headered) {
         if (size < 0x200) { free(out); return NULL; }
         memmove(out, out + 0x200, size - 0x200);
         size -= 0x200;
     }
     uint8_t digest[32], want[32];
     sha256_compute(out, size, digest);
-    if (!cp_hash_parse(lang->out_sha256, want) || memcmp(digest, want, 32)) { free(out); return NULL; }
-    *out_size = size;
-    return out;
+    for (int i = 0; i < 3 && lang->out_sha256[i]; ++i)
+        if (cp_hash_parse(lang->out_sha256[i], want) && !memcmp(digest, want, 32)) { *out_size = size; return out; }
+    free(out);
+    return NULL;
+}
+
+/* A patch is tried both for a headerless ROM and for one with a copier header: releases of one translation
+ * differ in which they were made for, and the pinned hash settles which reading is right. */
+static uint8_t *patched_image(const BofLanguage *lang, const uint8_t *patch, size_t patch_size, size_t *out_size)
+{
+    uint8_t *out = patched_image_as(lang, lang->headered, patch, patch_size, out_size);
+    return out ? out : patched_image_as(lang, !lang->headered, patch, patch_size, out_size);
 }
 
 /* Every *.ips in languages/; the first that yields `lang`'s pinned image wins. */
