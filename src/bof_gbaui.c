@@ -387,7 +387,12 @@ static void trace_windows(int box_r)
             const uint16_t e = s_map[r][c];
             if ((e & 0x3FF) != kCorner) continue;
             const int dx = (e & kFlipH) ? -1 : 1, dy = (e & kFlipV) ? -1 : 1;
-            if (!is_hedge(tile_at(r, c + dx)) || !is_vedge(tile_at(r + dy, c))) continue;
+            /* A window opening from, or closing to, a point is two corners wide or tall for a frame (issue #5): its
+             * neighbour along an edge is then the opposite corner, mirrored on that axis only. */
+            const uint16_t nh = s_map[r][(c + dx) & 31], nv = s_map[(r + dy) & 31][c];
+            const int hc = c + dx >= 0 && c + dx < 32 && (nh & 0x3FF) == kCorner && ((nh ^ e) & (kFlipH | kFlipV)) == kFlipH;
+            const int vc = r + dy >= 0 && r + dy < 32 && (nv & 0x3FF) == kCorner && ((nv ^ e) & (kFlipH | kFlipV)) == kFlipV;
+            if ((!is_hedge(tile_at(r, c + dx)) && !hc) || (!is_vedge(tile_at(r + dy, c)) && !vc)) continue;
             int c2 = c + dx;
             while (c2 > 0 && c2 < 31 && is_hedge(tile_at(r, c2))) c2 += dx;
             int r2 = r + dy;
@@ -396,7 +401,7 @@ static void trace_windows(int box_r)
             if (tile_at(r, c2) != kCorner) c2 -= dx;
             if (tile_at(r2, c) != kCorner) r2 -= dy;
             const int ra = r < r2 ? r : r2, rb = r < r2 ? r2 : r, ca = c < c2 ? c : c2, cb = c < c2 ? c2 : c;
-            if (cb - ca < 2 || rb - ra < 2) continue;
+            if (cb - ca < (hc ? 1 : 2) || rb - ra < (vc ? 1 : 2)) continue;
             if (box_r >= 0 && rb == box_r && ra >= box_r - 7) continue;   /* a member box, whole or partly covered */
             int dup = 0;
             for (int i = 0; i < s_nwins && !dup; i++)
