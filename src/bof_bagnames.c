@@ -20,6 +20,7 @@
 #include "common_rtl.h"
 #include "snes_overlay_draw.h"
 #include "snes/ppu.h"
+#include "snes/dma.h"
 #include "bof_hud.h"
 #include "bof_defx.h"
 #include "bof_denames.h"
@@ -174,8 +175,10 @@ static int find_name(const uint8_t *shown, int n, uint8_t out[9])
     return len;
 }
 
+static int s_clip_y0, s_clip_y1 = 224;   /* picture rows a redraw may touch: the stretch being scanned */
 static void put(uint32_t *px, int stride, int w, int h, int x, int y, uint32_t c)
 {
+    if (y < s_clip_y0 || y >= s_clip_y1) return;
     const int X = 2 * x, Y = 2 * y;
     if (X < 0 || Y < 0 || X + 1 >= w || Y + 1 >= h) return;
     px[Y * stride + X] = px[Y * stride + X + 1] = px[(Y + 1) * stride + X] = px[(Y + 1) * stride + X + 1] = c;
@@ -219,6 +222,87 @@ static int draw_cell(const Ppu *ppu, uint32_t *px, int stride, int w, int h, int
     return 1;
 }
 
+/* The vertical scroll each picture row of a layer is drawn with. A list that scrolls smoothly (the bag, 8 lines a
+ * step) does it with HDMA into BGnVOFS ($210E/$2110/$2112), so the latched scroll the frame ends with is the value of
+ * the last row only, and redrawing cells by it painted the list at rest over the moving one for the whole slide.
+ * Each enabled HDMA channel aimed at the register is walked here as the hardware would (from the table start the
+ * game set, repeat bit, indirect data); rows it does not reach keep the latched value. -1 for a row: not known. */
+static int s_vofs[3][224];
+static int s_vofs_hdma[3];
+
+static int bus8(unsigned bank, unsigned adr, uint8_t *out)
+{
+    bank &= 0xFF; adr &= 0xFFFF;
+    if (bank == 0x7E || bank == 0x7F) { *out = g_ram[(bank - 0x7E) << 16 | adr]; return 1; }
+    if ((bank & 0x7F) < 0x40 && adr < 0x2000) { *out = g_ram[adr]; return 1; }
+    if (adr >= 0x8000) { const uint8 *p = RomPtr(bank << 16 | adr); if (p) { *out = *p; return 1; } }
+    return 0;
+}
+
+static void walk_vofs(const DmaChannel *ch, int L)
+{
+    static const uint8_t kPat[8][4] = { {0}, {0, 1}, {0, 0}, {0, 0, 1, 1}, {0, 1, 2, 3}, {0, 1, 0, 1}, {0, 0}, {0, 0, 1, 1} };
+    static const uint8_t kLen[8] = { 1, 2, 2, 4, 4, 4, 2, 4 };
+    const unsigned reg = 0x0E + 2u * (unsigned)L, m = ch->mode & 7;
+    int lo_i = -1, hi_i = -1;   /* the unit's last two writes to the register: low, then high (a write-twice latch) */
+    for (int i = 0; i < kLen[m]; i++)
+        if ((unsigned)(ch->bAdr + kPat[m][i]) == reg) { lo_i = hi_i; hi_i = i; }
+    if (hi_i < 0) return;
+    s_vofs_hdma[L] = 1;
+    int cur = -1;
+    unsigned t = ch->aAdr;
+    int row = 0;   /* the first unit is written in line 0's hblank: picture row 0 (line 1) is the first it moves */
+    while (row < 223) {
+        uint8_t n;
+        if (!bus8(ch->aBank, t++, &n) || n == 0) break;
+        unsigned data = 0;
+        if (ch->indirect) {
+            uint8_t a, b;
+            if (!bus8(ch->aBank, t, &a) || !bus8(ch->aBank, t + 1, &b)) break;
+            t += 2; data = a | b << 8;
+        }
+        const int count = (n & 0x7F) ? (n & 0x7F) : 128, rep = (n & 0x80) != 0;
+        for (int k = 0; k < count && row < 223; k++) {
+            if (k == 0 || rep) {
+                uint8_t u[4] = { 0 };
+                const unsigned bank = ch->indirect ? ch->indBank : ch->aBank;
+                unsigned *src = ch->indirect ? &data : &t;
+                int ok = 1;
+                for (int i = 0; i < kLen[m] && ok; i++) ok = bus8(bank, (*src)++, &u[i]);
+                cur = ok && lo_i >= 0 ? (u[lo_i] | u[hi_i] << 8) & 0x3FF : -1;
+            }
+            s_vofs[L][row++] = cur;
+        }
+    }
+    for (; row < 224; row++) s_vofs[L][row] = cur;
+}
+
+static void load_vofs(const Ppu *ppu)
+{
+    for (int L = 0; L < 3; L++) {
+        s_vofs_hdma[L] = 0;
+        for (int y = 0; y < 224; y++) s_vofs[L][y] = ppu->vScroll[L] & 0x3FF;
+    }
+    if (!g_dma) return;
+    for (int c = 0; c < 8; c++) {
+        const DmaChannel *ch = &g_dma->channel[c];
+        if (!ch->hdmaActive || ch->fromB) continue;
+        for (int L = 0; L < 3; L++) walk_vofs(ch, L);
+    }
+}
+
+/* The tilemap line picture row y shows, from the layer's scroll on that row; -1 when not known. */
+static int map_line(int L, int y)
+{
+    const int v = s_vofs[L][y < 0 ? 0 : y > 223 ? 223 : y];
+    return v < 0 ? -1 : (v + 1 + y) & 0x3FF;   /* row 0 of the picture shows BG line vscroll + 1 */
+}
+
+/* The stretch of picture rows being scanned, [s_band_y0, s_band_y1), all drawn with one scroll: tilemap line
+ * s_band_vs + y shows on row y. A cell that reaches into the stretch is redrawn there, clipped to it (a row sliding
+ * out under the window's edge). */
+static int s_band_y0, s_band_y1 = 224, s_band_vs;
+
 /* The palette the game printed a cell's text in: the one most of its inked tiles (not blank $000 or space $003) carry.
  * Not simply the first column: the game leaves blank tiles with another palette's bits behind (the equip screen's
  * slot and list cursors leave palette 2, the gold one, under a cell's first letter), and colour 3 of that palette,
@@ -244,7 +328,9 @@ static int covered(const Ppu *ppu, int layer, int sx, int sy)
         if (l == layer || (l == 1 && layer == 0) || !(ppu->screenEnabled[0] & (1 << l))) continue;
         for (int k = 0; k < 8; k++)
             for (int r = 0; r < 2; r++) {
-                const int cx = (sx + k * 8 + (ppu->hScroll[l] & 0x3FF)) >> 3, cy = (sy + r * 8 + ((ppu->vScroll[l] + 1) & 0x3FF)) >> 3;
+                const int line = map_line(l, sy + r * 8);
+                if (line < 0) return 1;
+                const int cx = (sx + k * 8 + (ppu->hScroll[l] & 0x3FF)) >> 3, cy = line >> 3;
                 if (map_entry(ppu, l, cx, cy) & 0x3FF) return 1;
             }
     }
@@ -256,7 +342,7 @@ static int scan_layer(const Ppu *ppu, int L, uint32_t *px, int stride, int w, in
     s_layer = L;
     /* The count's "x" is its own tile ($80:E1DE writes $2058 under a blank $2003), not the letter x. */
     const uint16_t blank = s_top[0x7F];
-    const int hs = ppu->hScroll[L] & 0x3FF, vs = (ppu->vScroll[L] + 1) & 0x3FF;   /* row 0 of the picture shows BG line vscroll + 1 */
+    const int hs = ppu->hScroll[L] & 0x3FF, vs = s_band_vs;
     const int c0 = hs >> 3, r0 = vs >> 3;
 #define AT(c, r) (map_entry(ppu, L, c0 + (c), r0 + (r)) & 0x3FF)
     int drawn = 0;
@@ -286,7 +372,7 @@ static int scan_layer(const Ppu *ppu, int L, uint32_t *px, int stride, int w, in
                             : (padded && find_name(shown, 6, name) > 6) || find_name(shown, 8, name);
             if (!found) continue;
             const int sx = col * 8 - (hs & 7), sy = row * 8 - (vs & 7);
-            if (sx < 0 || sx + 64 > 256 || sy < 0 || sy + 16 > 224 || covered(ppu, L, sx, sy)) continue;
+            if (sx < 0 || sx + 64 > 256 || sy + 16 <= s_band_y0 || sy >= s_band_y1 || covered(ppu, L, sx, sy)) continue;
             const int pal = cell_pal(ppu, L, c0 + col, r0 + row, 8);
             if (draw_cell(ppu, px, stride, w, h, pillar, sx, sy, pal, name, digit)) { drawn = 1; col += 7; }
         }
@@ -308,7 +394,7 @@ static uint32_t layer_rgb(const Ppu *ppu, int layer, int pal, int idx)
 
 static int paint_icons(const Ppu *ppu, int L, uint32_t *px, int stride, int w, int h, int pillar)
 {
-    const int hs = ppu->hScroll[L] & 0x3FF, vs = (ppu->vScroll[L] + 1) & 0x3FF, c0 = hs >> 3, r0 = vs >> 3;
+    const int hs = ppu->hScroll[L] & 0x3FF, vs = s_band_vs, c0 = hs >> 3, r0 = vs >> 3;
 #define AT(c, r) (map_entry(ppu, L, c0 + (c), r0 + (r)) & 0x3FF)
     int drawn = 0;
     for (int row = 0; row + 1 < 28; row++)
@@ -336,7 +422,7 @@ static int paint_icons(const Ppu *ppu, int L, uint32_t *px, int stride, int w, i
                 }
             if (!match) continue;
             const int sx = col * 8 - (hs & 7), sy = row * 8 - (vs & 7);
-            if (sx < 0 || sx + 8 > 256 || sy < 0 || sy + 16 > 224) continue;
+            if (sx < 0 || sx + 8 > 256 || sy + 16 <= s_band_y0 || sy >= s_band_y1) continue;
             const int pal = cell_pal(ppu, L, c0 + col, r0 + row, 3);
             const uint32_t bg = layer_rgb(ppu, L, pal, 3);
             for (int y = 0; y < 16; y++)
@@ -355,11 +441,24 @@ int BofBagNamesDraw(uint32_t *px, int stride, int w, int h, int pillar)
     const Ppu *ppu = g_ppu;
     if (!ppu || !BofDefxNamesOn() || !BofHudPictureVisible() || (ppu->bgmode & 7) != 1) return 0;
     if (!s_table_ok) load_table();
+    load_vofs(ppu);
     int drawn = 0;
-    /* Icons in running text first (BG1-BG3); list cells, redrawn whole, then paint over their own. */
-    for (int L = 0; L < 3; L++)
-        if (ppu->screenEnabled[0] & (1 << L)) drawn |= paint_icons(ppu, L, px, stride, w, h, pillar);
-    for (int L = 0; L < 2; L++)   /* the lists are on BG1 in the field menu and on BG2 in battle */
-        if (ppu->screenEnabled[0] & (1 << L)) drawn |= scan_layer(ppu, L, px, stride, w, h, pillar);
+    /* Icons in running text first (BG1-BG3); list cells, redrawn whole, then paint over their own. Each layer is
+     * scanned once per stretch of rows it shows with one scroll (one stretch unless HDMA moves it). */
+    for (int pass = 0; pass < 2; pass++)
+        for (int L = 0; L < (pass ? 2 : 3); L++) {   /* the lists are on BG1 in the field menu and on BG2 in battle */
+            if (!(ppu->screenEnabled[0] & (1 << L))) continue;
+            for (int y0 = 0; y0 < 224;) {
+                int y1 = y0 + 1;
+                while (y1 < 224 && s_vofs[L][y1] == s_vofs[L][y0]) y1++;
+                if (s_vofs[L][y0] >= 0) {
+                    s_band_y0 = s_clip_y0 = y0; s_band_y1 = s_clip_y1 = y1; s_band_vs = (s_vofs[L][y0] + 1) & 0x3FF;
+                    drawn |= pass ? scan_layer(ppu, L, px, stride, w, h, pillar)
+                                  : paint_icons(ppu, L, px, stride, w, h, pillar);
+                }
+                y0 = y1;
+            }
+        }
+    s_clip_y0 = 0; s_clip_y1 = 224;
     return drawn;
 }
