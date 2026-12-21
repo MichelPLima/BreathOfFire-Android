@@ -17,7 +17,7 @@
  * against the words it spells in the patch's decoded messages and dictionary. Portuguese, Spanish and Italian keep
  * the USA letter codes and add accents; French redraws the whole lower case (its own codes, with the ligatures
  * "il", "li" and "ll" as one glyph each) and draws '.' with ','s code. In every translation '(' and '$' are the
- * opening and closing quotation marks. English uses none of this and is unchanged.
+ * opening and closing quotation marks, as in English.
  *
  * Options (files beside the game, like the other options; in-game rows too): tts.txt on/off, tts_rate.txt
  * slow/normal/fast/fastest, tts_voice.txt a voice token name or "default".
@@ -141,6 +141,7 @@ static int map_char(unsigned c)
     case ')': return '\'';
     case '\'': return ':';   /* speaker labels: "Sara' No..." is drawn "Sara: No..." */
     case '%': return ',';
+    case '(': case '$': return '"';   /* the opening and closing quotation marks */
     default: break;
     }
     if (c >= 0x20 && c < 0x7F) return (int)c;
