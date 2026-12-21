@@ -362,18 +362,21 @@ uint32_t BofDefxActionsHostSkips(void)
     return actions;
 }
 
-/* BOF_VPAD_AT=N (tests): an SDL virtual gamepad is plugged in on the first frame and holds R3 (the stick click) N
- * frames later for 10 frames, through the host's own device events and seating, as a real pad's would arrive. */
+/* BOF_VPAD_AT=N[,b] (tests): an SDL virtual gamepad is plugged in on the first frame and holds SDL gamepad button b
+ * (default 8, R3: the stick click) N frames later for 10 frames, through the host's own device events and seating,
+ * as a real pad's would arrive. */
 void BofDefxVirtualPadTest(void)
 {
     static const char *at;
     static int init;
     static SDL_JoystickID id;
     static long press;
+    static int button = SDL_GAMEPAD_BUTTON_RIGHT_STICK;
     if (!init) { init = 1; at = getenv("BOF_VPAD_AT"); }
     if (!at) return;
     if (!id) {
         press = (long)snes_frame_counter + atol(at);
+        if (strchr(at, ',')) button = atoi(strchr(at, ',') + 1);
         SDL_VirtualJoystickDesc d;
         SDL_INIT_INTERFACE(&d);
         d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
@@ -386,7 +389,7 @@ void BofDefxVirtualPadTest(void)
     SDL_Joystick *j = id ? SDL_GetJoystickFromID(id) : NULL;
     if (!j) return;
     const int down = snes_frame_counter >= press && snes_frame_counter < press + 10;
-    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_RIGHT_STICK, down);
+    SDL_SetJoystickVirtualButton(j, button, down);
 }
 
 void BofDefxRotateInputs(uint32_t human)

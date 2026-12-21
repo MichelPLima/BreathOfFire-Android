@@ -46,6 +46,7 @@
 #include "bof_timer.h"
 #include "bof_tts.h"
 #include "bof_mouse.h"
+#include "bof_confirm.h"
 #include "bof_ffaudio.h"
 #include "bof_jukebox.h"
 #include "bof_motion.h"
@@ -95,6 +96,7 @@ static void BofOnMachineReady(void)
     BofDefxOnMachineReady();
     BofDefinitiveOnMachineReady();
     BofRomEditApplyNow();          /* the Definitive data those switches want in the image (src/bof_romedit.c) */
+    BofConfirmOnMachineReady();
     BofMouseOnMachineReady();
     BofFfAudioOnMachineReady();
     BofJukeboxOnMachineReady();

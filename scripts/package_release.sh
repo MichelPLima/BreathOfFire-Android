@@ -53,7 +53,7 @@ rm -f "$STAGE"/*.pdb
 echo "== docs and licenses"
 cp README.md LICENSE "$STAGE/"
 mkdir -p "$STAGE/docs"
-cp docs/LANGUAGES.md docs/MUSIC.md docs/RETROACHIEVEMENTS.md docs/ARCHIPELAGO.md "$STAGE/docs/"
+cp docs/CONTROLS.md docs/LANGUAGES.md docs/MUSIC.md docs/RETROACHIEVEMENTS.md docs/ARCHIPELAGO.md "$STAGE/docs/"
 
 echo "== archipelago/bof.apworld (the launcher's Archipelago page installs it into Archipelago)"
 python -I tools/apworld/build_apworld.py --out "$STAGE/archipelago/bof.apworld"

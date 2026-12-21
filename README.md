@@ -78,6 +78,8 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 - **Fast-forward with clean music:** turbo runs the game fast while the music keeps playing normally
   instead of clicking.
 - **Mouse in menus:** hover and click in the game's own menus (the game moves its own cursor).
+- **Confirm button:** confirm with B (Nintendo layout, the original) or A (Xbox layout) on a controller; any
+  pad SDL knows works, plugged in at any time ([docs/CONTROLS.md](docs/CONTROLS.md)).
 
 ### Menus and information
 - **Shop compare:** the ATK/DEF change for every member who can wear the highlighted item, and how many
