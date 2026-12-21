@@ -570,7 +570,7 @@ try
         File.WriteAllText(Path.Combine(old, GameProcess.ExeName), "old game");
         var zip = Path.Combine(root, "breathoffire-0.3.0-windows-x64.zip");
         using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
-            foreach (var (name, text) in new[] { ("Breath of Fire Companion.exe", "new launcher"), (GameProcess.ExeName, "new game"), ("config.default.ini", "new default\n") })
+            foreach (var (name, text) in new[] { ("Breath of Fire Companion.exe", "new launcher"), (GameProcess.ExeName, "new game"), ("config.default.ini", "new default\n"), ("SDL3.dll", "new library") })
                 using (var writer = new StreamWriter(archive.CreateEntry("breathoffire-0.3.0/" + name).Open())) writer.Write(text);
         var release = new Companion.Launcher.Updates.UpdateRelease(Companion.Launcher.Updates.SemanticVersion.Parse("0.3.0"), "v0.3.0", "0.3.0", "",
             new Companion.Launcher.Updates.UpdateAsset(Path.GetFileName(zip), new Uri(zip), new FileInfo(zip).Length, null), null, null, false);
@@ -584,6 +584,7 @@ try
         Check(File.Exists(Path.Combine(next, "config.ini")) && File.Exists(Path.Combine(next, "text_speed.txt")) && File.ReadAllBytes(Path.Combine(next, "saves", "bof.srm")).Length == 3,
             "update carries config.ini, option files and saves\\");
         Check(File.ReadAllText(Path.Combine(next, "config.default.ini")) == "new default\n" && File.ReadAllText(Path.Combine(next, GameProcess.ExeName)) == "new game", "files the release ships stay as shipped");
+        Check(File.ReadAllText(Path.Combine(next, "SDL3.dll")) == "new library", "a file new in the release (SDL3.dll, from 0.3.4) reaches an install that never had it");
         Check(!File.Exists(Path.Combine(next, "old-only.dll")), "a hand-unzipped install's program files stay behind");
     }
 
