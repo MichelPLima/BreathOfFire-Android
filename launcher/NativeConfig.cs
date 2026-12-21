@@ -271,6 +271,18 @@ public static class NativeConfig
             Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "de_ngplus.txt"),
     };
 
+    // ---------------------------------------------------------------- the GBA battle UI (src/bof_gbaui.c): gba_rom.txt, battle_ui.txt
+
+    public const string GbaRomId = "battle.gba_rom", GbaRomFile = "gba_rom.txt", BattleUiId = "battle.ui", BattleUiFile = "battle_ui.txt";
+
+    /// <summary>The player's own GBA ROM: its full path on one line of gba_rom.txt (UTF-8). Checked by <see cref="GbaRomCheck"/>.</summary>
+    private static readonly OptionDefinition GbaRom = OptionDefinition.FilePath(GbaRomId, "Battles", "GBA ROM (optional)", "", PathPicker.File("GBA ROMs", "gba"),
+        "Optional, for the GBA battle UI: the full path to your own Breath of Fire (USA) Game Boy Advance ROM. The game reads the battle panels' art from it each time it starts, in memory; nothing is copied, changed or stored. Only the USA ROM (game code ABFE) is accepted. Press Check GBA ROM below to see whether it is verified. Also in the in-game settings.");
+
+    private static readonly OptionDefinition BattleUi = new(BattleUiId, "Battles", "Battle UI", OptionKind.Choice, OptionValue.From("snes"),
+        "SNES: the game's own battle boxes. GBA: the party's status panels from the Game Boy Advance version (portraits, gold HP and AP numbers, red and green bars) along the bottom of the battle screen. Needs your own Breath of Fire (USA) GBA ROM, set above and verified; until then it stays on SNES. Only the picture changes: controls, menus and the game are the same. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("snes", "SNES"), new ChoiceItem("gba", "GBA (needs your GBA ROM)") });
+
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
 
     public const string RandomizerFile = "randomizer.ini";
@@ -415,7 +427,7 @@ public static class NativeConfig
 
     private static IEnumerable<OptionDefinition> KeyOptions => LoadSlots.Concat(SaveSlots).Concat(PadKeyOptions).Concat(RotateKeyOptions);
 
-    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Concat(Rando.Select(r => r.Option)).Concat(Ap.Select(a => a.Option)).Concat(KeyOptions);
+    public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Append(GbaRom).Append(BattleUi).Concat(Rando.Select(r => r.Option)).Concat(Ap.Select(a => a.Option)).Concat(KeyOptions);
 
     public static (Dictionary<string, JsonElement> Values, string Revision) Read(string gameFolder)
     {
@@ -455,6 +467,11 @@ public static class NativeConfig
             values[assist.Option.Id] = OptionValue.From(assist.Option.Choices!.Any(choice => choice.Value == word) ? word! : assist.Option.DefaultValue.GetString()!);
             revision += "+" + wordRevision;
         }
+        var (gbaRom, gbaRomRevision) = new NativeFileStore(Path.Combine(gameFolder, GbaRomFile)).Read();
+        values[GbaRomId] = OptionValue.From(gbaRom is null ? "" : FirstLine(gbaRom));
+        var (battleUi, battleUiRevision) = FirstWord(gameFolder, BattleUiFile);
+        values[BattleUiId] = OptionValue.From(battleUi == "gba" ? "gba" : "snes");
+        revision += "+" + gbaRomRevision + "+" + battleUiRevision;
         var (pack, packRevision) = FirstWord(gameFolder, PalettePackFile);
         values[PalettePackId] = OptionValue.From(pack is not null && PaletteFiles(gameFolder).FirstOrDefault(name => name.Equals(pack, StringComparison.OrdinalIgnoreCase)) is { } known ? known : "off");
         revision += "+" + packRevision;
@@ -537,6 +554,14 @@ public static class NativeConfig
         if (Changed(BattleSidesId)) edits.Add(TextEdit(gameFolder, BattleSidesFile, after[BattleSidesId].GetString()!));
         foreach (var assist in Assists)
             if (Changed(assist.Option.Id)) edits.Add(TextEdit(gameFolder, assist.File, after[assist.Option.Id].GetString()!));
+        if (Changed(GbaRomId))
+        {
+            var store = new NativeFileStore(Path.Combine(gameFolder, GbaRomFile));
+            var (bytes, revision) = store.Read();
+            var path = FirstLine(Encoding.UTF8.GetBytes(after[GbaRomId].GetString() ?? ""));
+            edits.Add(new(store.FilePath, bytes, revision, new UTF8Encoding(false).GetBytes(path.Length == 0 ? "" : path + "\n")));
+        }
+        if (Changed(BattleUiId)) edits.Add(TextEdit(gameFolder, BattleUiFile, after[BattleUiId].GetString()!));
         if (after.ContainsKey(PalettePackId) && before.ContainsKey(PalettePackId) && Changed(PalettePackId))
             edits.Add(TextEdit(gameFolder, PalettePackFile, after[PalettePackId].GetString()!));
         if (Rando.Any(r => Changed(r.Option.Id)))
@@ -600,6 +625,10 @@ public static class NativeConfig
         var (bytes, revision) = store.Read();
         return new(store.FilePath, bytes, revision, Encoding.ASCII.GetBytes(word + "\n"));
     }
+
+    /// <summary>The first line of a UTF-8 file, trimmed of spaces and quotes (a path).</summary>
+    private static string FirstLine(byte[] bytes) =>
+        new UTF8Encoding(false).GetString(bytes).TrimStart('\uFEFF').Split('\n')[0].Trim().Trim('"').Trim();
 
     /// <summary>The first word of a one-word file the game reads, or null when there is none.</summary>
     private static (string? Word, string Revision) FirstWord(string gameFolder, string file)

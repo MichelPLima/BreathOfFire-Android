@@ -19,6 +19,8 @@ public sealed partial class GameAdapter
             "Writes your player file for generating a room: your Slot name, DeathLink, the key items and the progression choice from this page.", SaveYamlAsync, RequiresCleanDraft: false, Section: ApSection) { After = ArchipelagoTools.ProgressionId },
         new LauncherTool("ap-test", ApTestTitle,
             "Tries the Server, Port, Slot name and Password below on the room now, without starting the game.", TestConnectionAsync, RequiresCleanDraft: false, Section: ApSection) { After = "ap.password" },
+        new LauncherTool("gba-check", GbaCheckTitle,
+            "Checks the GBA ROM above: verified, or why it is not the Breath of Fire (USA) GBA ROM the GBA battle UI needs.", CheckGbaRomAsync, RequiresCleanDraft: false, Section: "Battles") { After = NativeConfig.GbaRomId },
     };
 
     // ---------------------------------------------------------------- where Archipelago is

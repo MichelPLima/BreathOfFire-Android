@@ -177,6 +177,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
         using var gate = new FileStream(Path.Combine(ProfileDirectory(profile), "game-files.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var current = ReadSettings(profile);
         if (current.Revision != expectedRevision) throw new SettingsConflictException();
+        if (GbaProblem(current.Values, values) is { } gbaProblem) throw new SettingsValidationException(new[] { gbaProblem });
 
         // The launcher's own file: its two keys, plus anything else a newer launcher saved there.
         var stored = base.ReadSettings(profile);
@@ -242,6 +243,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
         var language = values.TryGetValue(NativeConfig.LanguageId, out var l) ? l.GetString() ?? Translations.English : Translations.English;
         if (language != Translations.English && !Translations.Installed(Path.Combine(folder, LanguagesFolder), r.GetString()).ContainsKey(language))
             summary.Append(' ').Append(Translations.NameOf(language)).Append(" needs its patch (Language page); the game plays in English until then.");
+        if (GbaSummary(values) is { } gba) summary.Append(' ').Append(gba);
         if (readProblem is not null) summary.Append(' ').Append(readProblem);
         return new(true, summary.ToString());
     }

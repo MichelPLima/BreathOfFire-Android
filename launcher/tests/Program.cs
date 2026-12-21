@@ -78,6 +78,58 @@ try
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
     Check(snapshot.Values["video.smooth_motion"].GetString() == "on", "smooth motion read back");
 
+    // ---- the GBA battle UI: Battle UI = GBA only with a verified USA GBA ROM; a wrong file is refused with its game code
+    Check(snapshot.Values[NativeConfig.BattleUiId].GetString() == "snes" && snapshot.Values[NativeConfig.GbaRomId].GetString() == "", "battle UI SNES, no GBA ROM by default");
+    {
+        bool Refused(string id, JsonElement value, string expect)
+        {
+            var s0 = adapter.ReadSettings(profile);
+            var v = s0.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+            v[id] = value;
+            try { adapter.ApplySettings(profile, v, s0.Revision); return false; }
+            catch (SettingsValidationException error) { return string.Join(" ", error.Errors).Contains(expect, StringComparison.Ordinal); }
+        }
+        Check(Refused(NativeConfig.BattleUiId, OptionValue.From("gba"), "needs your own Breath of Fire (USA) GBA ROM") && !File.Exists(Path.Combine(game, NativeConfig.BattleUiFile)),
+            "Battle UI = GBA refused without a GBA ROM");
+        var fake = new byte[GbaRomCheck.Size];
+        System.Text.Encoding.ASCII.GetBytes("ABFE").CopyTo(fake, 0xAC);
+        var fakePath = Path.Combine(root, "fake.gba");
+        File.WriteAllBytes(fakePath, fake);
+        Check(GbaRomCheck.Check(fakePath).Kind == GbaRomCheck.Kind.Other && Refused(NativeConfig.GbaRomId, OptionValue.From(fakePath), "contents differ"),
+            "a GBA ROM with the right code but other contents is refused");
+        System.Text.Encoding.ASCII.GetBytes("ABFP").CopyTo(fake, 0xAC);
+        Check(GbaRomCheck.Identify(fake).Message.Contains("game code is ABFP", StringComparison.Ordinal) && GbaRomCheck.Identify(new byte[100]).Kind == GbaRomCheck.Kind.Other,
+            "the European ROM and a short file are named in the refusal");
+        Check(!File.Exists(Path.Combine(game, NativeConfig.GbaRomFile)), "nothing written for refused GBA settings");
+        var gba = Environment.GetEnvironmentVariable("BOF_GBA_ROM");
+        if (gba is not null && GbaRomCheck.Check(gba).Kind == GbaRomCheck.Kind.Usa)
+        {
+            var s1 = adapter.ReadSettings(profile);
+            var v1 = s1.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+            v1[NativeConfig.GbaRomId] = OptionValue.From(gba);
+            adapter.ApplySettings(profile, v1, s1.Revision);
+            Check(File.ReadAllText(Path.Combine(game, NativeConfig.GbaRomFile)).Trim() == gba, "gba_rom.txt holds the verified path");
+            var s2 = adapter.ReadSettings(profile);
+            var v2 = s2.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+            v2[NativeConfig.BattleUiId] = OptionValue.From("gba");
+            adapter.ApplySettings(profile, v2, s2.Revision);
+            Check(File.ReadAllText(Path.Combine(game, NativeConfig.BattleUiFile)).Trim() == "gba" && adapter.ReadSettings(profile).Values[NativeConfig.BattleUiId].GetString() == "gba",
+                "Battle UI = GBA saved once the GBA ROM is verified");
+            // A GBA ROM that later goes missing never blocks other settings; the game falls back to the SNES look.
+            File.WriteAllText(Path.Combine(game, NativeConfig.GbaRomFile), fakePath + "\n");
+            var s3 = adapter.ReadSettings(profile);
+            var v3 = s3.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+            v3["video.smooth_motion"] = OptionValue.From("off");
+            adapter.ApplySettings(profile, v3, s3.Revision);
+            Check(File.ReadAllText(Path.Combine(game, "smooth_motion.txt")).Trim() == "off", "a bad GBA ROM does not block other settings");
+            values["video.smooth_motion"] = OptionValue.From("off");
+            File.Delete(Path.Combine(game, NativeConfig.GbaRomFile));
+            File.Delete(Path.Combine(game, NativeConfig.BattleUiFile));
+            snapshot = adapter.ReadSettings(profile);
+        }
+        else skipped.Add("GBA ROM checks (set BOF_GBA_ROM to the USA GBA ROM)");
+    }
+
     // ---- palette pack (palette_pack.txt)
     var packOption = adapter.Definition.Options.Single(o => o.Id == NativeConfig.PalettePackId);
     Check(packOption.Choices!.Select(c => c.Value).SequenceEqual(new[] { "off", "green_ryu" }), "palette packs listed from packs/, without palettes-*.txt");
