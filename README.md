@@ -193,9 +193,12 @@ longer runs here). The same jobs are done by settings: **EXP and gold up to 16x*
 **save states anywhere** and **fast-forward**. All are off by default.
 
 **Can I use my old save, or a Definitive Edition hack save?** Yes for a normal SNES battery save: copy your
-emulator's `.srm` into the `saves` folder as `save.srm`. A save from the Definitive Edition hack should load
-the same way (turn the Definitive switches on so items show their Definitive names), but hack-only content
-may not carry over. Back the file up first, and please report anything odd.
+emulator's `.srm` into the `saves` folder as `save.srm`. Saves from the Definitive Edition hack load the same
+way; a player has confirmed a v4.0 save works. Turn the Definitive switches on so your items show their
+Definitive names. Back the file up first.
+
+**Why was the very first start slow?** The game is one large unsigned program, and Windows Defender scans it
+in full the first time it runs (and again after each update). Later starts take a second or two.
 
 **Is it the Definitive Edition hack?** No, but its ideas are here as optional switches: full item and enemy
 names, the balance changes, the field changes, Karn's fusion order and New Game+ with Kaiser Ryu. The hack's
