@@ -496,7 +496,7 @@ try
             Check(id != 0, "a virtual pad attaches");
             var seen = pads.Poll().FirstOrDefault(d => d.InstanceId == id.ToString());
             Check(seen is not null && pads.Poll().Count == before + 1 && seen.Vendor == 0x0B05 && seen.Product == 0x1ABE, "a pad plugged in after the launcher opened is listed, with its USB ID");
-            press(openJoystick(id), 8, 1);   // SDL_GAMEPAD_BUTTON_RIGHT_STICK: R3, the party rotate button
+            press(openJoystick(id), 8, true);   // SDL_GAMEPAD_BUTTON_RIGHT_STICK: R3, the party rotate button
             pads.Poll();
             Check(pads.State(id.ToString())?.IsPressed(PhysicalControl.RightStickPress) == true, "its R3 press reaches the Controllers page");
             Check(detach(id) && pads.Poll().All(d => d.InstanceId != id.ToString()), "unplugged, it leaves the list");
