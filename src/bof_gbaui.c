@@ -137,7 +137,7 @@ static FILE *open_utf8(const char *path)
 #endif
 }
 
-static int s_colors = 0;   /* GBA colours: 0 as on the GBA (the default), 1 corrected */
+static int s_colors = 1;   /* GBA colours: 0 as on the GBA, 1 corrected (the default) */
 
 /* The palettes as ARGB from the kept BGR555 values, as GBA colours says. Only the GBA art: the SNES picture never. */
 static void decode_palettes(void)
@@ -259,7 +259,7 @@ static void ports_set(void *ud, int v)
     write_word("portraits.txt", line);
 }
 
-/* GBA colours (gba_colors.txt): "gba" (the default, also when the file is missing) or "corrected". */
+/* GBA colours (gba_colors.txt): "corrected" (the default, also when the file is missing) or "gba". */
 static const char *const kColorWords[] = { "gba", "corrected" };
 static const char *const kColorTexts[] = { "AS ON THE GBA", "CORRECTED" };
 static int colors_get(void *ud) { (void)ud; return s_colors; }
@@ -1168,7 +1168,7 @@ void BofGbaUiOnMachineReady(void)
     read_first_line("gba_colors.txt", word, sizeof word);
     e = getenv("BOF_GBA_COLORS");   /* tests; never saved */
     if (e) snprintf(word, sizeof word, "%s", e);
-    s_colors = !strcmp(word, "corrected");
+    s_colors = strcmp(word, "gba") != 0;
     read_first_line("portraits.txt", word, sizeof word);
     e = getenv("BOF_PORTRAITS");   /* tests; never saved */
     if (e) snprintf(word, sizeof word, "%s", e);
@@ -1204,8 +1204,8 @@ void BofGbaUiOnMachineReady(void)
     it.dimmed = ui_dimmed;
     it.indent = 1;
     it.help = "The colours of the GBA panels. The GBA's art was made for its unlit screen, so on a modern monitor it can look "
-              "bright and saturated. AS ON THE GBA (default): the ROM's colours unchanged. CORRECTED: a standard GBA "
-              "screen colour correction, softer and warmer (gold turns tan, blue turns teal). Only the GBA art changes, never the SNES picture. Applies at once.";
+              "bright and saturated. CORRECTED (default): a standard GBA screen colour "
+              "correction, softer and warmer (gold turns tan, blue turns teal). AS ON THE GBA: the ROM's colours unchanged. Only the GBA art changes, never the SNES picture. Applies at once.";
     snes_settings_menu_add(&it);
 
     memset(&it, 0, sizeof it);

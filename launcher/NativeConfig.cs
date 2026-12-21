@@ -292,9 +292,9 @@ public static class NativeConfig
         "SNES: the game's own faces. GBA: the party's faces in the menus (the party list, Equip, Magic, ST, Order and Swap) are the Game Boy Advance version's, drawn in the same place and size as the SNES ones, so nothing else on the screen changes. Works with either Battle UI (the GBA battle panels always use the GBA faces). Needs your own Breath of Fire (USA) GBA ROM, set above and verified; until then it stays on SNES. GBA colours below applies to them. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("snes", "SNES"), new ChoiceItem("gba", "GBA (needs your GBA ROM)") });
 
-    private static readonly OptionDefinition GbaColors = new(GbaColorsId, "Battles", "GBA colours", OptionKind.Choice, OptionValue.From("gba"),
-        "For Battle UI = GBA and Portraits = GBA. The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours can look bright and saturated. As on the GBA (default): the ROM's colours unchanged. Corrected: a standard GBA screen colour correction, softer and warmer (gold frames turn tan, blue windows turn teal). Only the GBA panels and faces change, never the SNES picture. Also in the in-game settings; applies at once.",
-        Choices: new[] { new ChoiceItem("gba", "As on the GBA"), new ChoiceItem("corrected", "Corrected") });
+    private static readonly OptionDefinition GbaColors = new(GbaColorsId, "Battles", "GBA colours", OptionKind.Choice, OptionValue.From("corrected"),
+        "For Battle UI = GBA and Portraits = GBA. The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours can look bright and saturated. Corrected (default): a standard GBA screen colour correction, softer and warmer (gold frames turn tan, blue windows turn teal). As on the GBA: the ROM's colours unchanged. Only the GBA panels and faces change, never the SNES picture. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("corrected", "Corrected"), new ChoiceItem("gba", "As on the GBA") });
 
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
 
@@ -485,7 +485,7 @@ public static class NativeConfig
         var (battleUi, battleUiRevision) = FirstWord(gameFolder, BattleUiFile);
         values[BattleUiId] = OptionValue.From(battleUi == "gba" ? "gba" : "snes");
         var (gbaColors, gbaColorsRevision) = FirstWord(gameFolder, GbaColorsFile);
-        values[GbaColorsId] = OptionValue.From(gbaColors == "corrected" ? "corrected" : "gba");
+        values[GbaColorsId] = OptionValue.From(gbaColors == "gba" ? "gba" : "corrected");
         var (portraits, portraitsRevision) = FirstWord(gameFolder, PortraitsFile);
         values[PortraitsId] = OptionValue.From(portraits == "gba" ? "gba" : "snes");
         revision += "+" + gbaRomRevision + "+" + battleUiRevision + "+" + gbaColorsRevision + "+" + portraitsRevision;
