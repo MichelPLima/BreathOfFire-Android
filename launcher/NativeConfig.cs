@@ -710,24 +710,49 @@ public static class NativeConfig
     }
 }
 
-/// <summary>The SAPI voices installed on this computer (the game lists the same registry key), plus Default.</summary>
+/// <summary>The voices installed on this computer, plus Default: the SAPI "Desktop" voices and the OneCore voices
+/// added in Windows Settings > Time &amp; language > Speech (issue #6). The game lists the same two registry keys
+/// (src/bof_tts.c). The value is the token's name (the last part of its registry path), as tts_voice.txt has always
+/// held it; a name in both keys is listed once.</summary>
 public static class Voices
 {
+    public static readonly string[] Keys =
+    {
+        @"SOFTWARE\Microsoft\Speech\Voices\Tokens",
+        @"SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens",
+    };
+
     public static ChoiceItem[] Choices()
     {
         var list = new List<ChoiceItem> { new("default", "Default") };
-        try
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in Keys)
         {
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Speech\Voices\Tokens");
-            foreach (var name in key?.GetSubKeyNames() ?? Array.Empty<string>())
+            try
             {
-                using var token = key!.OpenSubKey(name);
-                var label = token?.GetValue("") as string ?? name;
-                var cut = label.IndexOf(" - ", StringComparison.Ordinal);
-                list.Add(new(name, cut > 0 ? label[..cut] : label));
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path);
+                foreach (var name in key?.GetSubKeyNames() ?? Array.Empty<string>())
+                {
+                    if (!seen.Add(name)) continue;
+                    using var token = key!.OpenSubKey(name);
+                    using var attrs = token?.OpenSubKey("Attributes");
+                    list.Add(new(name, Label(name, token?.GetValue("") as string, attrs?.GetValue("Name") as string)));
+                }
             }
+            catch (Exception) { /* no registry access: this key's voices are left out */ }
         }
-        catch (Exception) { /* no registry access: Default only */ }
         return list.ToArray();
+    }
+
+    /// <summary>"Microsoft Maria - Portuguese (Brazil)" (the token's description) and "Microsoft Maria" (its Name
+    /// attribute) -> "Microsoft Maria (Portuguese, Brazil)".</summary>
+    public static string Label(string tokenName, string? description, string? attributeName)
+    {
+        var desc = description ?? "";
+        var cut = desc.IndexOf(" - ", StringComparison.Ordinal);
+        var name = !string.IsNullOrWhiteSpace(attributeName) ? attributeName : cut > 0 ? desc[..cut] : desc.Length > 0 ? desc : tokenName;
+        if (cut < 0) return name;
+        var language = desc[(cut + 3)..].Replace(" (", ", ").Replace("(", "").Replace(")", "").Trim();
+        return language.Length > 0 ? $"{name} ({language})" : name;
     }
 }

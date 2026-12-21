@@ -13,9 +13,17 @@
  * left out (each unknown code is logged once).
  *
  * Options (files beside the game, like the other options; in-game rows too): tts.txt on/off, tts_rate.txt
- * slow/normal/fast/fastest, tts_voice.txt a SAPI voice token name or "default".
+ * slow/normal/fast/fastest, tts_voice.txt a voice token name or "default".
+ *
+ * Voices (issue #6): SAPI 5 lists only its own registry key (Speech\Voices\Tokens: the "Desktop" voices), while
+ * the voices added in Windows Settings > Time & language > Speech are OneCore voices (Speech_OneCore\Voices\
+ * Tokens). SAPI speaks with a OneCore token when it is given the token's full path (ISpObjectToken_SetId), so both
+ * keys are listed; a token name in both (a OneCore voice copied into the SAPI key) is listed once. tts_voice.txt
+ * holds the token's name, the last part of its path, so files written before both keys were listed still work.
+ * With "default" and a translation running, the first voice of that translation's language is used when one is
+ * installed (not written to the file).
  * Tests: BOF_TTS=on turns it on; BOF_TTS_LOG=<file> writes each page as a line; BOF_TTS_WAV=<file> sends the voice
- * to a WAV file instead of the speakers. Without BOF_TTS_WAV a log-only run creates no voice at all. */
+ * to a WAV file instead of the speakers; BOF_TTS_VOICE=<token name> picks the voice for the run. Without BOF_TTS_WAV a log-only run creates no voice at all. */
 #include "bof_tts.h"
 
 #include <stdio.h>
@@ -28,6 +36,7 @@
 #include "desktop/host_api.h"
 #include "snes_overlay_draw.h"
 #include "bof_hud.h"
+#include "bof_lang.h"
 
 #ifdef _WIN32
 #define COBJMACROS
@@ -36,7 +45,7 @@
 #include <sapi.h>
 #endif
 
-enum { kGlyphHook = 0x80BA6Eu, kCodeHook = 0x80BA48u, kLineCap = 1024, kQueue = 32, kMaxVoices = 12 };
+enum { kGlyphHook = 0x80BA6Eu, kCodeHook = 0x80BA48u, kLineCap = 1024, kQueue = 32, kMaxVoices = 64 };
 
 static const char *const kRateNames[] = { "slow", "normal", "fast", "fastest" };
 static const char *const kRateText[] = { "SLOW", "NORMAL", "FAST", "FASTEST" };
@@ -47,8 +56,10 @@ static const char *const kOnOffText[] = { "OFF", "ON" };
 static int s_on, s_captions, s_rate = 1, s_voice;
 static char s_caption[kLineCap];
 static int s_caption_frame = -1;   /* s_voice: 0 = default, else index + 1 into s_voice_ids */
-static char s_voice_ids[kMaxVoices][96];
-static char s_voice_labels[kMaxVoices + 1][40];
+static char s_voice_ids[kMaxVoices][256];    /* full token path, for ISpObjectToken_SetId */
+static const char *s_voice_names[kMaxVoices]; /* the last part of the path: what tts_voice.txt holds */
+static unsigned s_voice_langs[kMaxVoices];    /* the token's first Language attribute (an LCID), 0 if none */
+static char s_voice_labels[kMaxVoices + 1][64];
 static const char *s_voice_choices[kMaxVoices + 1];
 static int s_voice_count;
 static char s_line[kLineCap];
@@ -72,6 +83,15 @@ static int map_char(unsigned c)
     }
     if (c >= 0x20 && c < 0x7F) return (int)c;
     return -1;
+}
+
+static int same_ci(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        const int x = *a >= 'A' && *a <= 'Z' ? *a + 32 : *a, y = *b >= 'A' && *b <= 'Z' ? *b + 32 : *b;
+        if (x != y) return 0;
+    }
+    return *a == *b;
 }
 
 static void put(int ch)
@@ -98,9 +118,7 @@ static void apply_voice(ISpVoice *v)
 {
     if (s_voice <= 0 || s_voice > s_voice_count) { ISpVoice_SetVoice(v, NULL); return; }
     WCHAR id[256];
-    char full[256];
-    snprintf(full, sizeof full, "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens\\%s", s_voice_ids[s_voice - 1]);
-    MultiByteToWideChar(CP_UTF8, 0, full, -1, id, 256);
+    MultiByteToWideChar(CP_UTF8, 0, s_voice_ids[s_voice - 1], -1, id, 256);
     ISpObjectToken *token = NULL;
     if (SUCCEEDED(CoCreateInstance(&CLSID_SpObjectToken, NULL, CLSCTX_ALL, &IID_ISpObjectToken, (void **)&token))) {
         if (SUCCEEDED(ISpObjectToken_SetId(token, NULL, id, FALSE))) ISpVoice_SetVoice(v, token);
@@ -179,33 +197,103 @@ static void enqueue(const char *text)
     SetEvent(s_wake);
 }
 
-static void enumerate_voices(void)
+/* Latin-1 letters with marks, folded to plain capitals for the menu font (A-Z, digits, punctuation). */
+static char fold_upper(unsigned c)
+{
+    static const char kLatin1[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsAAAAAAACEEEEIIIIDNOOOOO/OUUUUYTY";
+    if (c >= 0xC0) c = (unsigned char)kLatin1[c - 0xC0];
+    if (c >= 'a' && c <= 'z') c -= 32;
+    return c >= 32 && c <= 90 ? (char)c : c >= 0x80 ? '?' : ' ';
+}
+
+/* "Maria" + "Portuguese (Brazil)" -> "MARIA (PORTUGUESE, BRAZIL)". */
+static void make_label(char *out, size_t cap, const WCHAR *name, const WCHAR *lang)
+{
+    WCHAR w[160];
+    if (lang[0]) {
+        WCHAR l[96];
+        size_t k = 0;
+        for (const WCHAR *p = lang; *p && k < 95; p++) {
+            if (p[0] == ' ' && p[1] == '(') { l[k++] = ','; continue; }
+            if (*p == '(' || *p == ')') continue;
+            l[k++] = *p;
+        }
+        l[k] = 0;
+        _snwprintf(w, 160, L"%ls (%ls)", name, l);
+    } else
+        _snwprintf(w, 160, L"%ls", name);
+    w[159] = 0;
+    size_t k = 0;
+    for (const WCHAR *p = w; *p && k < cap - 1; p++) out[k++] = fold_upper(*p <= 0xFF ? *p : 0x80);
+    out[k] = 0;
+}
+
+/* One key of voice tokens: `root` is the path SetId takes, `sub` the same key under HKEY_LOCAL_MACHINE. */
+static void enumerate_key(const char *root, const char *sub)
 {
     HKEY key;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens", 0, KEY_READ, &key) != ERROR_SUCCESS) return;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, sub, 0, KEY_READ, &key) != ERROR_SUCCESS) return;
     for (DWORD i = 0; s_voice_count < kMaxVoices; i++) {
-        char name[96];
+        char name[128];
         DWORD n = sizeof name;
         if (RegEnumKeyExA(key, i, name, &n, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) break;
-        char desc[128] = "";
+        int seen = 0;
+        for (int j = 0; j < s_voice_count && !seen; j++) seen = same_ci(s_voice_names[j], name);
+        if (seen) continue;
+        /* The token's description is "Microsoft Maria - Portuguese (Brazil)"; Attributes\Name is "Microsoft Maria". */
+        WCHAR desc[160] = L"", attr_name[96] = L"", lang[32] = L"", wname[128];
+        MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, 128);
         DWORD dn = sizeof desc;
-        RegGetValueA(key, name, NULL, RRF_RT_REG_SZ, NULL, desc, &dn);
-        snprintf(s_voice_ids[s_voice_count], sizeof s_voice_ids[0], "%s", name);
-        /* "Microsoft Zira Desktop - English (United States)" -> "ZIRA DESKTOP" */
-        const char *d = desc[0] ? desc : name;
-        if (!strncmp(d, "Microsoft ", 10)) d += 10;
-        char *label = s_voice_labels[s_voice_count + 1];
-        size_t k = 0;
-        for (; d[k] && k < sizeof s_voice_labels[0] - 1 && strncmp(d + k, " - ", 3); k++)
-            label[k] = (char)(d[k] >= 'a' && d[k] <= 'z' ? d[k] - 32 : d[k]);
-        label[k] = 0;
+        RegGetValueW(key, wname, NULL, RRF_RT_REG_SZ, NULL, desc, &dn);
+        WCHAR attrs[160];
+        _snwprintf(attrs, 160, L"%ls\\Attributes", wname);
+        attrs[159] = 0;
+        dn = sizeof attr_name;
+        RegGetValueW(key, attrs, L"Name", RRF_RT_REG_SZ, NULL, attr_name, &dn);
+        dn = sizeof lang;
+        RegGetValueW(key, attrs, L"Language", RRF_RT_REG_SZ, NULL, lang, &dn);   /* hex LCIDs: "416", "409;9" */
+        const WCHAR *dash = wcsstr(desc, L" - ");
+        WCHAR shown[96];
+        if (attr_name[0]) _snwprintf(shown, 96, L"%ls", attr_name);
+        else if (dash) _snwprintf(shown, 96, L"%.*ls", (int)(dash - desc), desc);
+        else _snwprintf(shown, 96, L"%ls", desc[0] ? desc : wname);
+        shown[95] = 0;
+        const WCHAR *nm = wcsncmp(shown, L"Microsoft ", 10) ? shown : shown + 10;
+
+        const int v = s_voice_count;
+        snprintf(s_voice_ids[v], sizeof s_voice_ids[0], "%s\\%s", root, name);
+        s_voice_names[v] = strrchr(s_voice_ids[v], '\\') + 1;
+        s_voice_langs[v] = (unsigned)wcstoul(lang, NULL, 16);
+        make_label(s_voice_labels[v + 1], sizeof s_voice_labels[0], nm, dash ? dash + 3 : L"");
         s_voice_count++;
     }
     RegCloseKey(key);
 }
+
+static void enumerate_voices(void)
+{
+    enumerate_key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens", "SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens");
+    enumerate_key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech_OneCore\\Voices\\Tokens",
+                  "SOFTWARE\\Microsoft\\Speech_OneCore\\Voices\\Tokens");
+}
+
+/* With "default" and a translation running: the first voice of that language, the exact region first. */
+static int voice_for_language(const char *code)
+{
+    static const struct { const char *code; unsigned lcid; } kLcid[] = {
+        { "pt-BR", 0x416 }, { "fr", 0x40C }, { "it", 0x410 }, { "it-b", 0x410 }, { "es", 0x40A },
+    };
+    unsigned lcid = 0;
+    for (size_t i = 0; i < sizeof kLcid / sizeof kLcid[0]; i++) if (!strcmp(code, kLcid[i].code)) lcid = kLcid[i].lcid;
+    if (!lcid) return 0;
+    for (int i = 0; i < s_voice_count; i++) if (s_voice_langs[i] == lcid) return i + 1;
+    for (int i = 0; i < s_voice_count; i++) if ((s_voice_langs[i] & 0x3FF) == (lcid & 0x3FF)) return i + 1;
+    return 0;
+}
 #else
 static void enqueue(const char *text) { (void)text; }
 static void enumerate_voices(void) {}
+static int voice_for_language(const char *code) { (void)code; return 0; }
 #endif
 
 /* ---------------------------------------------------------------- hooks */
@@ -335,24 +423,32 @@ static void voice_set(void *ud, int v)
     (void)ud;
     if (v < 0 || v > s_voice_count) return;
     s_voice = v;
-    write_word("tts_voice.txt", v ? s_voice_ids[v - 1] : "default");
+    write_word("tts_voice.txt", v ? s_voice_names[v - 1] : "default");
     settings_changed();
 }
 static int off_dimmed(void *ud) { (void)ud; return !s_on; }
 
 void BofTtsOnMachineReady(void)
 {
-    char word[96];
+    char word[256];
     if (read_word("tts.txt", word, sizeof word)) s_on = !strcmp(word, "on");
     if (read_word("tts_captions.txt", word, sizeof word)) s_captions = !strcmp(word, "on");
     if (read_word("tts_rate.txt", word, sizeof word))
         for (int i = 0; i < 4; i++) if (!strcmp(word, kRateNames[i])) s_rate = i;
+    const char *e;
     enumerate_voices();
     snprintf(s_voice_labels[0], sizeof s_voice_labels[0], "DEFAULT");
     for (int i = 0; i <= s_voice_count; i++) s_voice_choices[i] = s_voice_labels[i];
-    if (read_word("tts_voice.txt", word, sizeof word))
-        for (int i = 0; i < s_voice_count; i++) if (!strcmp(word, s_voice_ids[i])) s_voice = i + 1;
-    const char *e = getenv("BOF_TTS");
+    /* A token name (any file so far), or a full token path. */
+    const int saved = read_word("tts_voice.txt", word, sizeof word);
+    if (saved)
+        for (int i = 0; i < s_voice_count && !s_voice; i++)
+            if (same_ci(word, s_voice_names[i]) || same_ci(word, s_voice_ids[i])) s_voice = i + 1;
+    if (!s_voice && (!saved || !strcmp(word, "default"))) s_voice = voice_for_language(BofLangCode());
+    e = getenv("BOF_TTS_VOICE");   /* tests: a token name */
+    if (e)
+        for (int i = 0; i < s_voice_count; i++) if (same_ci(e, s_voice_names[i])) s_voice = i + 1;
+    e = getenv("BOF_TTS");
     if (e) s_on = !strcmp(e, "on");
     e = getenv("BOF_TTS_RATE");
     if (e) for (int i = 0; i < 4; i++) if (!strcmp(e, kRateNames[i])) s_rate = i;
@@ -400,7 +496,8 @@ void BofTtsOnMachineReady(void)
     it.set = voice_set;
     it.indent = 1;
     it.dimmed = off_dimmed;
-    it.help = "The Windows voices installed on this computer. Default: the one chosen in Windows' speech settings.";
+    it.help = "The Windows voices installed on this computer, including those added in Windows Settings > Speech. "
+              "Default: the one chosen in Windows' speech settings, or a voice of the translation's language.";
     snes_settings_menu_add(&it);
     memset(&it, 0, sizeof it);
     it.kind = kSnesSetting_Choice;

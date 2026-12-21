@@ -43,6 +43,17 @@ try
     var values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
     Check(snapshot.Values["stats.enabled"].GetString() == "on" && snapshot.Values["speedrun.timer"].GetString() == "off" && snapshot.Values["access.tts"].GetString() == "off"
         && snapshot.Values["access.tts_rate"].GetString() == "normal" && snapshot.Values["access.tts_voice"].GetString() == "default", "stats on, timer and speech off by default");
+    // Voices (issue #6): the OneCore voices added in Windows Settings are listed beside the SAPI ones, once each, by token name.
+    Check(Voices.Label("MSTTS_V110_ptBR_MariaM", "Microsoft Maria - Portuguese (Brazil)", "Microsoft Maria") == "Microsoft Maria (Portuguese, Brazil)"
+        && Voices.Label("TTS_MS_EN-US_ZIRA_11.0", "Microsoft Zira Desktop - English (United States)", null) == "Microsoft Zira Desktop (English, United States)"
+        && Voices.Label("X", null, null) == "X", "voice labels: name and language");
+    {
+        var voices = Voices.Choices();
+        Check(voices[0].Value == "default" && voices.Select(c => c.Value.ToUpperInvariant()).Distinct().Count() == voices.Length, "voices: Default first, no duplicates");
+        using var onecore = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Voices.Keys[1]);
+        Check((onecore?.GetSubKeyNames() ?? Array.Empty<string>()).All(n => voices.Any(c => string.Equals(c.Value, n, StringComparison.OrdinalIgnoreCase))),
+            "voices: every OneCore voice is listed");
+    }
     Check(snapshot.Values["input.mouse"].GetString() == "off" && snapshot.Values["input.mouse_pointer"].GetString() == "auto", "mouse off, pointer auto-hide by default");
     Check(snapshot.Values["video.smooth_motion"].GetString() == "off", "smooth motion off by default");
     Check(snapshot.Values["menu.compare"].GetString() == "on" && snapshot.Values["menu.exp_next"].GetString() == "on" && snapshot.Values["menu.spell"].GetString() == "off"
