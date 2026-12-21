@@ -157,7 +157,7 @@ public static class NativeConfig
             "How often random battles come. 1x is the original. The first 9 steps after a battle stay safe. Also in the in-game settings; applies at once.",
             Choices: Multipliers("0.25", "0.5", "1", "2", "4", "8", "16")), "encounter_rate.txt"),
         new(new("battle.exp", "Battles", "EXP multiplier", OptionKind.Choice, OptionValue.From("1"),
-            "Multiplies the EXP from every battle. The game still caps one battle at 9999, as its victory message has four digits. Also in the in-game settings; applies at once.",
+            "Multiplies the EXP from every battle. The game still caps one battle at 9999 (19999 with Definitive balance on). Also in the in-game settings; applies at once.",
             Choices: Multipliers("1", "2", "4", "8", "16")), "exp.txt"),
         new(new("battle.gold", "Battles", "Gold multiplier", OptionKind.Choice, OptionValue.From("1"),
             "Multiplies the gold from every battle. The game still caps one battle at 9999. Also in the in-game settings; applies at once.",

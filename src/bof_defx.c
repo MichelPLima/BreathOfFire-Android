@@ -471,6 +471,27 @@ void BofDefxAfterConfig(void)
     free(text);
 }
 
+/* ---- Five-digit battle EXP --------------------------------------------------------------------------------
+ * $83:D07B prints the victory message's EXP and gold: the value in $0000 becomes BCD through $94:E85A, which keeps
+ * four digits (a 16-bit SED/ADC drops the carry past the thousands), then $D085-D0C4 writes the digits as $30+n to
+ * [$0A]+1..., counting them in Y; the callers store Y as the string's length (TYA; STA [$0A]). Definitive balance
+ * lets a battle give up to 19,999 EXP (as the hack does, $83:D04F/D054; bof_debalance.c), which the original
+ * printed modulo 10,000. Here a value of 10,000 or more is written whole, the same way, and the routine returns at
+ * its RTS. Below 10,000 the game's own code runs, so nothing changes with the switch off. */
+uint32 BofDefxRewardDigits(CpuState *cpu, uint32 pc24)
+{
+    uint8 *r = cpu->ram;
+    const unsigned v = (unsigned)(r[0] | r[1] << 8);   /* STY $0000 (absolute; the data bank is $7E here) */
+    const uint16 dp = cpu->D;                            /* [$0A] is direct-page */
+    if (v < 10000 || r[(uint16)(dp + 0x0C)] != 0x7E) return 0;
+    char digits[8];
+    const int n = snprintf(digits, sizeof digits, "%u", v);
+    const uint16 dst = (uint16)(r[(uint16)(dp + 0x0A)] | r[(uint16)(dp + 0x0B)] << 8);
+    for (int i = 0; i < n; i++) r[(uint16)(dst + 1 + i)] = (uint8)digits[i];
+    cpu->Y = (uint16)n;
+    return (pc24 & 0xFF0000u) | 0xD0C5u;
+}
+
 /* ---- Diagnostics ---------------------------------------------------------------------------------------- */
 
 uint32 BofDefxHitProbe(CpuState *cpu, uint32 pc24)
@@ -969,6 +990,7 @@ void BofDefxOnMachineReady(void)
     arm(0x84DCBAu); arm(0x87F5B7u); arm(0x90FD02u); arm(0x90FD15u);
     arm(0x87A15Au);
     arm(0x80BA15u); arm(0x80BA3Du);
+    arm(0x83D07Eu);
     apply_uncap();
     if (getenv("BOF_DEFX_PROBE")) { arm(0x84DC32u); arm(0x84DE71u); }
     for (int i = 0; i < kOptions; i++) {

@@ -17,6 +17,7 @@
  * Each choice is kept in its own file beside the executable and applies at once. mod_hooks in
  * recomp/bank0a.cfg and recomp/bank03.cfg. */
 #include "bof_assist.h"
+#include "bof_debalance.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,7 +54,7 @@ static Option s_opt[kOptions] = {
       "How often random battles come. 1X is the original. The first 9 steps after a battle stay safe.",
       kRateNames, kRateText, 7, 2 },
     { "exp.txt", "BOF_EXP", "EXP",
-      "Multiplies the EXP from every battle. The game still caps a battle at 9999.",
+      "Multiplies the EXP from every battle. The game still caps a battle at 9999 (19999 with Definitive balance).",
       kMulNames, kMulText, 5, 0 },
     { "gold.txt", "BOF_GOLD", "GOLD",
       "Multiplies the gold from every battle. The game still caps a battle at 9999.",
@@ -114,16 +115,24 @@ uint32 BofEncounterRoll(CpuState *cpu, uint32 pc24)
     return 0;
 }
 
-static uint16 scaled(uint16 x, int mul_index)
+static uint16 scaled(uint16 x, int mul_index, unsigned cap)
 {
     const unsigned v = (unsigned)x << mul_index;   /* 1, 2, 4, 8, 16 */
-    return (uint16)(v > 9999 ? 9999 : v);
+    return (uint16)(v > cap ? cap : v);
+}
+
+/* A battle's EXP cap: 9,999, or Definitive balance's 19,999 ($83:D054; the message shows five digits then,
+ * BofDefxRewardDigits). Gold keeps 9,999 either way, as in the hack. */
+static unsigned exp_cap(void)
+{
+    uint16 v;
+    return BofDeBalanceOp(0x83D054u, &v) ? v : 9999u;
 }
 
 int BofAssistRewardsMultiplied(void) { return s_opt[kExp].value != 0 || s_opt[kGold].value != 0; }
 
-uint32 BofGoldReward(CpuState *cpu, uint32 pc24) { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kGold].value); return 0; }
-uint32 BofExpReward(CpuState *cpu, uint32 pc24)  { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kExp].value); return 0; }
+uint32 BofGoldReward(CpuState *cpu, uint32 pc24) { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kGold].value, 9999); return 0; }
+uint32 BofExpReward(CpuState *cpu, uint32 pc24)  { (void)pc24; cpu->X = scaled(cpu->X, s_opt[kExp].value, exp_cap()); return 0; }
 
 void BofAssistOnMachineReady(void)
 {

@@ -28,6 +28,7 @@ uint32 BofDefxAtkRatio(CpuState *cpu, uint32 pc24);
 uint32 BofDefxEquipCap(CpuState *cpu, uint32 pc24);
 uint32 BofDefxDamageDigits(CpuState *cpu, uint32 pc24);
 uint32 BofDefxRotate(CpuState *cpu, uint32 pc24);
+uint32 BofDefxRewardDigits(CpuState *cpu, uint32 pc24);
 /* Title actions 2 and 3 (party rotate forward / back), once per frame from the host's title_inputs. */
 void BofDefxRotateInputs(uint32_t human);
 /* Title-action presses (bits $1000 << i) the host's poll leaves out: pad bindings while SourceP1 is the keyboard, keys

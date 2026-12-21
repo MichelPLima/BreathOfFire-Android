@@ -172,6 +172,10 @@ back when it is turned off.
     enemy's HP went *up* by 21.
   - The armour guard against enemy physical hits stays the original's: the hack points it at the enemy's id by
     mistake.
+- **Battle EXP cap 19,999** (was 9,999, `$83:D04F/D054`). Gold keeps its 9,999 cap. The victory message's number
+  converter keeps four digits, so the hack shows 12,000 EP as "2000"; here a total of 10,000 or more is printed
+  whole (`BofDefxRewardDigits` at `$83:D07E`; checked: "19999 EP and 754 GP acquired." fits the window). The EXP
+  multiplier caps at the same 19,999 while the switch is on.
 - **Undead** (Banish, Expel, Kyrie) is a bit in the enemy's row instead of its type (`$84:D13E`).
 - **Wisdom.** Every spell and breath is multiplied by about 1 + 0.625 x INT / 256 of the caster (`$84:D1F1`), and
   every magic hit takes the x220/256 cut that the original gives only to a defending target (`$84:D21D`).
@@ -285,7 +289,5 @@ Parts of the hack's balance are also left out:
 - its zombie stat rewrite and zombie immunity to sleep and silence (which also wipes other statuses);
 - an effect it runs for every actor after each action (`$83:AA19`);
 - two item effects it re-points (`$84:CC9B`, `$84:CCE1`);
-- its battle EXP cap of 19,999 (`$83:D04F`): the victory message has four digits and shows 19,999 as "9999", so
-  the cap stays 9999;
 - Ryu's and Gobi's spell lists: they need the field white magic and Gobi's fish-form command, which the original
   does not have. Both keep no list.
