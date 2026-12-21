@@ -34,6 +34,8 @@ uint32 BofDeIvory1(CpuState *cpu, uint32 pc24);
 uint32 BofDeIvory2(CpuState *cpu, uint32 pc24);
 uint32 BofDeDeath(CpuState *cpu, uint32 pc24);
 uint32 BofDeWalkHeal(CpuState *cpu, uint32 pc24);
+uint32 BofDeFieldMagic(CpuState *cpu, uint32 pc24);
+uint32 BofDeFieldMagicDeis(CpuState *cpu, uint32 pc24);
 uint32 BofDeLightBangle(CpuState *cpu, uint32 pc24);
 uint32 BofDeApSpend(CpuState *cpu, uint32 pc24);
 uint32 BofDeFlea(CpuState *cpu, uint32 pc24);

@@ -590,6 +590,46 @@ uint32 BofDeDeath(CpuState *cpu, uint32 pc24)
     return at(pc24, immune ? 0xD5A9 : 0xD591);
 }
 
+/* The field magic menu picks a spell's field action by its place in the caster's list, not by the spell: $87:CB2B
+ * (everyone but Bo, Ox and Deis; A = the list index after the LSR at $CB30) sends index 8 to Warp ($C9D2) and $14 to
+ * the whole-party cure ($CB56, Nina's CuraX), everything else to choosing a member ($CB3C); Deis's own path ($87:C9C2)
+ * sends 8 to Warp and 0 to Exit ($C9FD), the rest to nothing. Those are the places in the original's lists. The
+ * hack's lists move them (Nina's Warp is 6th, her CuraX 15th) and the hack rewrote this dispatcher to look the spell
+ * up instead ($AF:9E00); without that, Nina's Warp asked for a member and did nothing, and her Idle (8th) warped.
+ * On: the index is turned back into the original's place of the same spell, so each spell keeps the field action
+ * the original gives it, whatever its place in the new list. */
+static int list_spell(unsigned id, unsigned index)
+{
+    if (id > 7) return -1;
+    const uint8 *p = rom_at(0x8BAF80u + 2 * id);
+    const unsigned x = (unsigned)(p[0] - 0x80) & 0xFF;
+    const unsigned n = *rom_at(0x8BAF7Fu + x);
+    if (n == 0xFF || index >= n) return -1;
+    return *rom_at(0x8BAF80u + x + index);
+}
+
+/* $87:CB31 CMP #$14 (A = the index, Y = the caster's block). */
+uint32 BofDeFieldMagic(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (!on()) return 0;
+    const int spell = list_spell(cpu->ram[(uint16)(cpu->Y + 0x0E)], cpu->A & 0xFF);
+    const unsigned index = spell == 0x48 ? 0x08 : spell == 0x13 ? 0x14 : 0x00;   /* Warp, CuraX, the rest */
+    cpu->A = (uint16)((cpu->A & 0xFF00) | index);
+    return 0;
+}
+
+/* $87:C9C8 CMP #$08 (Deis: A = the index, Y = her block). */
+uint32 BofDeFieldMagicDeis(CpuState *cpu, uint32 pc24)
+{
+    (void)pc24;
+    if (!on()) return 0;
+    const int spell = list_spell(cpu->ram[(uint16)(cpu->Y + 0x0E)], cpu->A & 0xFF);
+    const unsigned index = spell == 0x48 ? 0x08 : spell == 0x4B ? 0x00 : 0xFF;   /* Warp, Exit, nothing */
+    cpu->A = (uint16)((cpu->A & 0xFF00) | index);
+    return 0;
+}
+
 /* $87:A71A, a field step (D = the member): the Life armour ($211D worn), the Ivory charm ($2141) and the Cupid lyre
  * ($2144) each heal 1 HP, up to max HP, unless dead. RTS at $A741. */
 uint32 BofDeWalkHeal(CpuState *cpu, uint32 pc24)
@@ -693,7 +733,7 @@ void BofDeBalanceOnMachineReady(void)
     static const uint32 kHooks[] = {
         0x84DE9Au, 0x84D2C1u, 0x84D13Eu, 0x84D139u, 0x84D1F1u, 0x84D21Du, 0x84D523u, 0x84D0E1u, 0x83D4A1u,
         0x80DE6Cu, 0x83AA0Eu, 0x87A77Au, 0x84D784u, 0x84CDEEu, 0x80E0D9u, 0x87CBB5u, 0x94F6D5u, 0x83CABBu,
-        0x84D296u, 0x84D2CDu, 0x84D574u, 0x87A71Au, 0x83D614u, 0x84D79Bu, 0x87ED24u, 0x83CBF3u,
+        0x84D296u, 0x84D2CDu, 0x84D574u, 0x87A71Au, 0x83D614u, 0x84D79Bu, 0x87ED24u, 0x83CBF3u, 0x87CB31u, 0x87C9C8u,
         0x87F637u, 0x87F753u, 0x87940Fu,   /* shared with the randomizer (src/bof_rando.c) */
     };
     for (size_t i = 0; i < sizeof kHooks / sizeof kHooks[0]; i++) arm(kHooks[i]);
