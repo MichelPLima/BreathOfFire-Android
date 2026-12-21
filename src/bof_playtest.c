@@ -421,6 +421,7 @@ static unsigned s_mark_id;
 static unsigned s_mark_n; /* 1, 2, 3 ... in this session */
 static int s_mark_where[6]; /* frame, map $0E88, x, y, facing, room $0E91 */
 static int s_title_frames;
+static int s_mark_held;   /* the MARK key, between frames and panel pumps */
 static char s_title[256];
 
 static void WriteBmp(const char *path) {
@@ -619,6 +620,35 @@ static void RamDumpFrame(void) {
     if (f && frame >= first && frame <= last) { fwrite(g_ram, 1, 0x2000, f); fflush(f); }
 }
 
+/* One bug mark: the save state, the MARK line and, once the frame is drawn, the screenshot. `panel` names one of
+ * our panels or the settings menu when the mark is taken while it is open (BofPlaytestPanelPump). */
+static void DoMark(const char *panel) {
+    unsigned id = (unsigned)time(NULL);
+    if (id <= s_mark_id) id = s_mark_id + 1;
+    s_mark_id = id;
+    s_mark_n++;
+    s_mark_where[0] = snes_frame_counter; s_mark_where[1] = BofMap(); s_mark_where[2] = BofX();
+    s_mark_where[3] = BofY(); s_mark_where[4] = 0; s_mark_where[5] = 0;
+    char path[1200], leaf[64];
+    snprintf(leaf, sizeof leaf, "mark-%u.sav", id);
+    DiagPath(path, sizeof path, leaf);
+    RtlSaveSnapshot(path);
+    s_mark_pending = 1; /* the screenshot is this frame, once drawn */
+    if (s_log) {
+        fprintf(s_log, "%d MARK %02X %02X %02X %02X mark-%u.sav mark-%u.bmp #%u%s%s\n", snes_frame_counter, BofMap(),
+                BofX(), BofY(), 0, id, id, s_mark_n, panel ? " panel=" : "", panel ? panel : "");
+        fflush(s_log);
+    }
+    GapsWrite();
+    if (s_inputs) fflush(s_inputs);
+    if (s_hashes) fflush(s_hashes);
+    BofProgressFlush();
+    char t[96];
+    snprintf(t, sizeof t, "Breath of Fire - MARK %u (map %03X)", s_mark_n, BofMap());
+    SetTitle(t);
+    s_title_frames = 120;
+}
+
 void BofPlaytestBeforeFrame(void) {
     RamDumpFrame();
 #ifdef _WIN32
@@ -630,7 +660,7 @@ void BofPlaytestBeforeFrame(void) {
     InputsRecord();
     HashesAndChecks();
     BofProgressFrame();
-    static int map = -1, held;
+    static int map = -1;
     if (BofMap() != map) {
         map = BofMap();
         if (s_log) {
@@ -650,36 +680,11 @@ void BofPlaytestBeforeFrame(void) {
     static int mark_init;
     if (!mark_init) { mark_init = 1; mark_at = getenv("BOF_DIAG_MARK_AT"); }
     for (const char *e = mark_at; e && *e; ) {
-        if (atol(e) == snes_frame_counter) { down = 1; held = 0; break; }
+        if (atol(e) == snes_frame_counter) { down = 1; s_mark_held = 0; break; }
         e = strchr(e, ','); if (e) e++;
     }
-    if (down && !held) {
-        unsigned id = (unsigned)time(NULL);
-        if (id <= s_mark_id) id = s_mark_id + 1;
-        s_mark_id = id;
-        s_mark_n++;
-        s_mark_where[0] = snes_frame_counter; s_mark_where[1] = BofMap(); s_mark_where[2] = BofX();
-        s_mark_where[3] = BofY(); s_mark_where[4] = 0; s_mark_where[5] = 0;
-        char path[1200], leaf[64];
-        snprintf(leaf, sizeof leaf, "mark-%u.sav", id);
-        DiagPath(path, sizeof path, leaf);
-        RtlSaveSnapshot(path);
-        s_mark_pending = 1; /* the screenshot is this frame, once drawn */
-        if (s_log) {
-            fprintf(s_log, "%d MARK %02X %02X %02X %02X mark-%u.sav mark-%u.bmp #%u\n", snes_frame_counter, BofMap(),
-                    BofX(), BofY(), 0, id, id, s_mark_n);
-            fflush(s_log);
-        }
-        GapsWrite();
-        if (s_inputs) fflush(s_inputs);
-        if (s_hashes) fflush(s_hashes);
-        BofProgressFlush();
-        char t[96];
-        snprintf(t, sizeof t, "Breath of Fire - MARK %u (map %03X)", s_mark_n, BofMap());
-        SetTitle(t);
-        s_title_frames = 120;
-    }
-    held = down;
+    if (down && !s_mark_held) DoMark(NULL);
+    s_mark_held = down;
     /* N after a mark: a one-line note, saved as mark-<id>.txt. A small
      * Windows box (play goes on behind it). BOF_DIAG_NOTE_AT=frame with
      * BOF_DIAG_NOTE_TEXT writes the note without the box (headless tests). */
@@ -988,6 +993,35 @@ static void MotionSave(unsigned id) {
     }
     SDL_Thread *t = SDL_CreateThread(MotionThread, "bof-motion", j);
     if (t) SDL_DetachThread(t); else MotionThread(j);
+}
+
+/* The MARK key while one of our panels or the settings menu is open. The guest is frozen there, so no frame runs
+ * and BofPlaytestBeforeFrame never sees the key: the panels call this on every pump instead. The screenshot is the
+ * game's frame under the panel, taken at once (no frame will be drawn), and the MARK line ends in "panel=<name>". */
+void BofPlaytestPanelPump(const char *panel) {
+    if (!s_on) return;
+#if SNESRECOMP_SDL3
+    const bool *keys = SDL_GetKeyboardState(NULL);
+#else
+    const Uint8 *keys = SDL_GetKeyboardState(NULL);
+#endif
+    int down = keys && keys[SDL_SCANCODE_B];
+    static const char *at;   /* BOF_DIAG_PANEL_MARK=1: a mark on the first pump of a panel (headless tests) */
+    static int init, done;
+    if (!init) { init = 1; at = getenv("BOF_DIAG_PANEL_MARK"); }
+    if (at && !done) { done = 1; down = 1; s_mark_held = 0; }
+    if (down && !s_mark_held) {
+        DoMark(panel);
+        s_mark_pending = 0;
+        char path[1200], leaf[64];
+        snprintf(leaf, sizeof leaf, "mark-%u.bmp", s_mark_id);
+        DiagPath(path, sizeof path, leaf);
+        WriteBmp(path);
+        MotionSave(s_mark_id);
+        s_banner = 90;
+        s_banner_n = s_mark_n;
+    }
+    s_mark_held = down;   /* shared with the frame's check: a key still held as the panel closes marks once */
 }
 
 void BofPlaytestAfterDraw(void) {

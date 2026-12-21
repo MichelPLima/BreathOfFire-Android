@@ -25,6 +25,7 @@
  * a pointer back. BofJbLoops counts the jumps of the first track that has one (see find_loop()).
  */
 #include "bof_jukebox.h"
+#include "bof_playtest.h"
 
 #include "snes/apu.h"
 #include "snes/dsp.h"
@@ -755,8 +756,12 @@ static int next_song(int after)
 }
 
 /* The host asks on every menu pump: also the moment to move on to the next song. */
+static int s_jb_page = -1;
+
+/* Asked on every pump of the settings menu, so the MARK key is checked here too (src/bof_playtest.c). */
 int BofJukeboxMenuAudio(void)
 {
+    if (snes_settings_menu_is_open()) BofPlaytestPanelPump(snes_settings_menu_page() == s_jb_page ? "jukebox" : "settings menu");
     if (s_song && s_done && snes_settings_menu_is_open()) start_song(next_song(s_song));
     return s_stream != SNES_MOD_AUDIO_STREAM_INVALID;
 }
@@ -787,6 +792,7 @@ void BofJukeboxOnMachineReady(void)
     if (!s_rom || !s_order_count) return;
 
     const int page = snes_settings_menu_new_page();
+    s_jb_page = page;
     SnesSettingItem it;
     memset(&it, 0, sizeof it);
     it.kind = kSnesSetting_Page; it.label = "JUKEBOX"; it.target = page; it.page_left = page_left;

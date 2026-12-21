@@ -12,6 +12,7 @@
  * Test hooks (never set in play): BOF_FG_OPEN_AT=<frame> opens the panel after that many main-loop passes; BOF_FG_PAGE=0..2 the
  * page it opens on, BOF_FG_ZOOM=1 opens a map page in the close view (pad Y; SNESRECOMP_PANEL_SCRIPT has no Y). With SNESRECOMP_PANEL_SCRIPT / SNESRECOMP_PANEL_DUMP that gives headless dumps. */
 #include "bof_fieldguide.h"
+#include "bof_playtest.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -604,6 +605,7 @@ static void draw_all(void)
 
 static int ui_image(const uint32_t **px, int *w, int *h)
 {
+    BofPlaytestPanelPump("field guide");   /* the MARK key works over the panel (src/bof_playtest.c) */
     if (getenv("BOF_FG_LOG") && atoi(getenv("BOF_FG_LOG")) > 1) {
         int n = 0, ch = 0;
         for (int c = 0; c < kFgChunks; c++) if (BofFgChunk(c)) { ch++; for (int i = 0; i < 256; i++) n += BofFgCellSeen(c, i & 15, i >> 4); }

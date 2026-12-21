@@ -3,3 +3,5 @@
 void BofPlaytestInitialize(void);
 void BofPlaytestBeforeFrame(void);
 void BofPlaytestAfterDraw(void);
+/* The MARK key while a panel or the settings menu is open (frozen guest): called on every pump with its name. */
+void BofPlaytestPanelPump(const char *panel);

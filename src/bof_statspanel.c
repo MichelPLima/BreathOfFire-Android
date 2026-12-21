@@ -5,6 +5,7 @@
  *
  * Test: BOF_STATS_PANEL_AT=<frame> opens it at that snes_frame_counter (dump it with SNESRECOMP_PANEL_SCRIPT). */
 #include "bof_statspanel.h"
+#include "bof_playtest.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,6 +111,7 @@ static void poll_nav(uint32_t pad, uint32_t ticks)
 static void handle_key(int key, int repeat) { (void)repeat; if (key == 27 || key == 8) s_close = 1; }
 static int image(const uint32_t **px, int *w, int *h)
 {
+    BofPlaytestPanelPump("lifetime stats");
     if (!s_open) { s_open = 1; s_close = 0; }
     render();
     *px = s_px; *w = kW; *h = kH;
