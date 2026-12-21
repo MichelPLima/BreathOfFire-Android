@@ -603,7 +603,6 @@ static void reskin_cell(const Canvas *cv, const Ppu *ppu, int r, int c, int win_
     case kEdgeV: win_tile(cv, 0x4E, x, y, f & kFlipH, 8); return;
     case kTeeH: win_tile(cv, 0x55, x, y, f & kFlipV, 8); return;
     case kTeeV: win_tile(cv, 0x54, x, y, f & kFlipH, 8); return;
-    case kFill: return;
     default: break;
     }
     /* a character: its top here, its bottom in the row below (inside the window). The translations patch the font
@@ -611,7 +610,8 @@ static void reskin_cell(const Canvas *cv, const Ppu *ppu, int r, int c, int win_
     if (s_english && r + 1 < win_r1 && !s_done[r + 1][c]) {
         const uint16_t eb = s_map[r + 1][c];
         const int code = char_of(t, eb & 0x3FF);
-        if (code >= 0) {
+        /* over the blank fill, codes $41-$5A are the game's half-height marks (the list's count "x"), not letters */
+        if (code >= 0 && !(t == kFill && code >= 0x41 && code <= 0x5A)) {
             const int ch = snes_char((unsigned)code), g = ch > 0 ? gba_code(ch) : -1;
             if (ch == ' ' || g >= 0) {
                 s_done[r][c] = s_done[r + 1][c] = 1;
@@ -621,6 +621,8 @@ static void reskin_cell(const Canvas *cv, const Ppu *ppu, int r, int c, int win_
             }
         }
     }
+    /* The blank fill. A few letters have it as their top half (the hyphen is $003 over $0FA), and are read above. */
+    if (t == kFill) return;
     snes_cell(cv, ppu, e, x, y);
 }
 
