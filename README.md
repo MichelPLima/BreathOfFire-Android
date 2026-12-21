@@ -248,6 +248,19 @@ can be rebound in the Companion. **Confirm button** chooses B (Nintendo, the ori
 the items are shuffled between all of them. Support is built into the game, no extra client needed. See
 [docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md).
 
+**Why aren't battles widescreen?** The game builds each battle's ground as one fixed 256-pixel-wide picture
+with no art past its edges, so there is nothing to show in the extra width; stretching it looks wrong. Battles
+stay 4:3 with the sides softly blurred from the ground (or black: **Battle sides** in the Companion or the Esc
+menu). Towns, dungeons and the world map are fully widescreen. Under the battle, the game draws its menus on
+black, as on the console.
+
+**Some screens go back to 4:3 for a moment. Is that a bug?** No. Before widening, every frame is checked
+against the map, and anything that can't be widened correctly (menus drawn over the map, fades, room changes) is
+shown in 4:3 rather than drawn wrong.
+
+**Can I turn off the wavy screen effect?** Yes: **Screen wave effects: Off** (Companion Accessibility page or
+the Esc menu) holds the ripple of Arad, Prima, the Ocean Floor and the other rippling places still.
+
 **Can I have the GBA version's battle screen?** Yes, as an option: the GBA party panels, command window and
 windows. It needs your own Breath of Fire (USA) **GBA** ROM, because none of its art is included. Only the
 battle interface changes; sprites, music and the rest of the game stay SNES. See
