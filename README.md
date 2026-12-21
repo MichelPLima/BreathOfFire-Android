@@ -211,7 +211,8 @@ in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
 - **Read dialogue aloud** (text-to-speech) with rate, voice and on-screen captions. The voice list includes
   the voices added in Windows *Settings > Time & language > Speech* (for example Microsoft Maria for Portuguese
   (Brazil)), each shown with its language. With a translation and the voice on Default, a voice of that
-  language is used when one is installed.
+  language is used when one is installed. Each translation's accented letters (and French's own letter codes)
+  are read as the real letters, so "você" is spoken as written.
 - **Screen wave effects: Off** holds the rippling maps (the underwater places, a misty forest, the lava rooms)
   and story-scene wobbles still, for players who get motion sick. On by default.
 

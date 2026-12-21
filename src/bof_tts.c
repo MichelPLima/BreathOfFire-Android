@@ -9,8 +9,15 @@
  *
  * Characters (USA): $7F space, $81-$9A a-z, $C1-$DA A-Z, ASCII digits and punctuation, except that the font draws
  * '>' as '!', '<' as '.', ')' as an apostrophe, the apostrophe as ':' and '%' as ',' (checked against frames of
- * the prologue: "Wake up warrior>" is drawn "Wake up warrior!"). A translation uses the same letter codes; its accented letters are not mapped yet and are
- * left out (each unknown code is logged once).
+ * the prologue: "Wake up warrior>" is drawn "Wake up warrior!"). Unknown codes are left out (each is logged once).
+ *
+ * Translations (issue #6) draw their accented letters with codes of their own, so each has a table below, sent to
+ * the voice as UTF-8. Every entry was identified from the translation's own font: the patch applied in memory, the
+ * font read from VRAM (BG3 2bpp at $8000, tile pair per code from $81:8905/7) and each glyph rendered, then checked
+ * against the words it spells in the patch's decoded messages and dictionary. Portuguese, Spanish and Italian keep
+ * the USA letter codes and add accents; French redraws the whole lower case (its own codes, with the ligatures
+ * "il", "li" and "ll" as one glyph each) and draws '.' with ','s code. In every translation '(' and '$' are the
+ * opening and closing quotation marks. English uses none of this and is unchanged.
  *
  * Options (files beside the game, like the other options; in-game rows too): tts.txt on/off, tts_rate.txt
  * slow/normal/fast/fastest, tts_voice.txt a voice token name or "default".
@@ -68,6 +75,61 @@ static unsigned char s_unknown_logged[256];
 
 /* ---------------------------------------------------------------- character map */
 
+typedef struct LangGlyph { unsigned char code; const char *text; } LangGlyph;
+typedef struct LangMap {
+    const char *lang;        /* BofLangCode() */
+    int own_lower;           /* lower case is the translation's own: codes $41-$5A and $81-$9A not in the table are left out */
+    const LangGlyph *glyphs;
+    int count;
+} LangMap;
+
+static const LangGlyph kPtBr[] = {   /* Hexagon v1.1 */
+    { 0x10, "\xC3\xA1" /* á */ }, { 0x11, "\xC3\xA9" /* é */ }, { 0x12, "\xC3\xAD" /* í */ }, { 0x13, "\xC3\xB3" /* ó */ },
+    { 0x14, "\xC3\xBA" /* ú */ }, { 0x15, "\xC3\xAA" /* ê */ }, { 0x16, "\xC3\xA3" /* ã */ }, { 0x17, "\xC3\xB5" /* õ */ },
+    { 0x18, "\xC3\xA7" /* ç */ }, { 0x19, "\xC3\x89" /* É */ }, { 0x1B, "\xC3\xB4" /* ô */ },
+    { 0x24, "\"" }, { 0x28, "\"" },
+};
+static const LangGlyph kEs[] = {     /* Vegetal v1.3 */
+    { 0x10, "\xC3\xA1" /* á */ }, { 0x11, "\xC3\xA9" /* é */ }, { 0x12, "\xC3\xAD" /* í */ }, { 0x13, "\xC3\xB3" /* ó */ },
+    { 0x14, "\xC3\xBA" /* ú */ }, { 0x2B, "\xC3\xB1" /* ñ */ },
+    { 0x24, "\"" }, { 0x28, "\"" },
+};
+static const LangGlyph kIt[] = {     /* Clomax v1.0, A and B (same font) */
+    { 0x10, "\xC3\xA0" /* à */ }, { 0x11, "\xC3\xA8" /* è */ }, { 0x12, "\xC3\xA9" /* é */ }, { 0x13, "\xC3\xAC" /* ì */ },
+    { 0x14, "\xC3\xB2" /* ò */ }, { 0x15, "\xC3\xB9" /* ù */ }, { 0x16, "\xC3\x88" /* È */ }, { 0x17, "..." },
+    { 0x24, "\"" }, { 0x28, "\"" },
+};
+static const LangGlyph kFr[] = {     /* Terminus, pre-final: lower case, ligatures, accents, and '.' at ','s code */
+    { 0x42, "a" }, { 0x44, "e" }, { 0x4B, "\xC3\xA7" /* ç */ }, { 0x4D, "m" }, { 0x4E, "n" }, { 0x4F, "o" }, { 0x50, "p" },
+    { 0x51, "q" }, { 0x52, "r" }, { 0x53, "s" }, { 0x54, "u" }, { 0x55, "v" }, { 0x56, "w" }, { 0x57, "c" }, { 0x58, "x" },
+    { 0x59, "g" },
+    { 0x81, "il" }, { 0x82, "b" }, { 0x83, "t" }, { 0x84, "d" }, { 0x85, "li" }, { 0x86, "f" }, { 0x87, "ll" }, { 0x88, "h" },
+    { 0x89, "i" }, { 0x8A, "j" }, { 0x8B, "k" }, { 0x8C, "l" }, { 0x8D, "\xC3\xA9" /* é */ }, { 0x8E, "\xC3\xA8" /* è */ },
+    { 0x8F, "\xC3\xAA" /* ê */ }, { 0x90, "\xC3\xA0" /* à */ }, { 0x91, "\xC3\xA2" /* â */ }, { 0x92, "\xC3\xB9" /* ù */ },
+    { 0x93, "\xC3\xBB" /* û */ }, { 0x94, "\xC3\xAE" /* î */ }, { 0x95, "\xC3\xAF" /* ï */ }, { 0x96, "\xC3\xB4" /* ô */ },
+    { 0x98, "e" }, { 0x99, "y" }, { 0x9A, "z" },
+    { 0x2C, "." }, { 0x3B, "," }, { 0x24, "\"" }, { 0x28, "\"" },
+};
+#define LANG_MAP(code, own, t) { code, own, t, (int)(sizeof t / sizeof t[0]) }
+static const LangMap kLangMaps[] = {
+    LANG_MAP("pt-BR", 0, kPtBr), LANG_MAP("es", 0, kEs), LANG_MAP("fr", 1, kFr), LANG_MAP("it", 0, kIt), LANG_MAP("it-b", 0, kIt),
+};
+
+static const char *s_map_lang;   /* the BofLangCode() the map was chosen for */
+static const LangMap *s_map;     /* NULL: English */
+
+static const LangMap *lang_map(void)
+{
+    const char *code = BofLangCode();
+    if (code != s_map_lang) {
+        s_map_lang = code;
+        s_map = NULL;
+        for (size_t i = 0; i < sizeof kLangMaps / sizeof kLangMaps[0]; i++)
+            if (code && !strcmp(code, kLangMaps[i].lang)) s_map = &kLangMaps[i];
+    }
+    return s_map;
+}
+
 static int map_char(unsigned c)
 {
     if (c == 0x7F) return ' ';
@@ -98,6 +160,39 @@ static void put(int ch)
 {
     if (ch == ' ' && (s_len == 0 || s_line[s_len - 1] == ' ')) return;
     if (s_len < kLineCap - 1) s_line[s_len++] = (char)ch;
+}
+
+static void put_text(const char *t)
+{
+    const size_t n = strlen(t);
+    if (s_len + n < kLineCap) { memcpy(s_line + s_len, t, n); s_len += (int)n; }
+}
+
+/* One glyph: the translation's own table first, then the USA map. Returns 0 when the code is not known. */
+static int put_glyph(unsigned c)
+{
+    const LangMap *m = lang_map();
+    if (m) {
+        for (int i = 0; i < m->count; i++) if (m->glyphs[i].code == c) { put_text(m->glyphs[i].text); return 1; }
+        if (m->own_lower && ((c >= 0x41 && c <= 0x5A) || (c >= 0x81 && c <= 0x9A))) return 0;
+    }
+    const int ch = map_char(c);
+    if (ch < 0) return 0;
+    put(ch);
+    return 1;
+}
+
+/* The caption font is ASCII: accented letters (UTF-8 C3 xx, Latin-1 U+00C0-U+00FF) are drawn as their base letter. */
+static void caption_fold(char *dst, const char *src, size_t cap)
+{
+    static const char kBase[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+    size_t n = 0;
+    for (const unsigned char *p = (const unsigned char *)src; *p && n + 1 < cap; p++) {
+        if (*p == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) { dst[n++] = kBase[p[1] - 0x80]; p++; }
+        else if (*p >= 0x80) { while ((p[1] & 0xC0) == 0x80) p++; dst[n++] = '?'; }
+        else dst[n++] = (char)*p;
+    }
+    dst[n] = 0;
 }
 
 /* ---------------------------------------------------------------- worker */
@@ -303,7 +398,7 @@ static void flush_page(void)
     while (s_len && s_line[s_len - 1] == ' ') s_len--;
     s_line[s_len] = 0;
     if (s_len && s_on) enqueue(s_line);
-    if (s_len && s_captions) { memcpy(s_caption, s_line, (size_t)s_len + 1); s_caption_frame = snes_frame_counter;
+    if (s_len && s_captions) { caption_fold(s_caption, s_line, sizeof s_caption); s_caption_frame = snes_frame_counter;
         if (getenv("BOF_HUD_LOG")) fprintf(stderr, "[tts] caption at frame %d: %s\n", snes_frame_counter, s_caption); }
     s_len = 0;
 }
@@ -314,9 +409,7 @@ uint32 BofTtsGlyph(CpuState *cpu, uint32 pc24)
     (void)pc24;
     if (!(s_on || s_captions) || !snesrecomp_host_frame_is_live()) return 0;
     const unsigned c = cpu->A & 0xFF;
-    const int ch = map_char(c);
-    if (ch >= 0) put(ch);
-    else if (!s_unknown_logged[c]) { s_unknown_logged[c] = 1; fprintf(stderr, "[tts] character code %02X is not mapped; left out\n", c); }
+    if (!put_glyph(c) && !s_unknown_logged[c]) { s_unknown_logged[c] = 1; fprintf(stderr, "[tts] character code %02X is not mapped; left out\n", c); }
     return 0;
 }
 

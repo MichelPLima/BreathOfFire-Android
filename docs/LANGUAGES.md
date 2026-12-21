@@ -38,6 +38,11 @@ What each translation keeps in English here, because the translation did it with
 - French: the added intro screen before the title.
 - Italian: the translated title graphics.
 
+Read Dialogue Aloud (`src/bof_tts.c`) has a table of each translation's letter codes: Portuguese, Spanish and
+Italian add accented letters to the USA codes, and French redraws the whole lower case (with "il", "li" and "ll"
+drawn as one glyph each). Every entry was read from the translation's own font, so the voice gets "você", "está"
+and "não" spelled correctly (issue #6). Captions draw them as the base letter, since their font is ASCII.
+
 ## How it works (src/bof_lang.c)
 
 At start-up, during the title's initialization and before the console reset:
