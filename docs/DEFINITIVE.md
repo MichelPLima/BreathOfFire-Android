@@ -6,6 +6,10 @@ reimplements a few of those rules on the original game as separate switches. You
 - Every switch starts **off**. With all of them off, the game plays exactly as the original.
 - None of them uses the hack's text: dialogue, place names and character names stay as they are. Item, gear and
   enemy names have their own switch (`de_names.txt`, see the launcher).
+  With that switch on, the item names the story text spells out also change (the GnPwdr, the WtrJr, the Remedy,
+  the B.Rang, Wisdon's Statue, the thief's Book, the Fruit); only the name changes, and a line that no longer
+  fits is wrapped. Three lines have no room to wrap and keep the old name: "the WtrJr. It will hold", "trade?
+  GnPwdr for G.Bar?" and "recorded in this Book."
 - None of them changes the save format. Saves move freely between on and off.
 - Each switch has a row in the Companion launcher (group **Gameplay**) and in the in-game settings menu (Esc), and
   takes effect at once.

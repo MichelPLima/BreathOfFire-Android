@@ -31,6 +31,7 @@ void BofDefxRotateInputs(uint32_t human);
 void BofDefxAfterConfig(void);
 uint32 BofDefxHitProbe(CpuState *cpu, uint32 pc24);
 uint32 BofDefxNameGlyph(CpuState *cpu, uint32 pc24);
+uint32 BofDefxStoryName(CpuState *cpu, uint32 pc24);
 uint32 BofDefxDamageProbe(CpuState *cpu, uint32 pc24);
 
 #endif

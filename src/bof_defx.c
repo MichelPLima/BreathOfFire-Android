@@ -516,8 +516,9 @@ int BofDefxNamesOn(void) { return s_name_on; }
  * halves), so the window's right frame ($0F0, the vertical border tile) is found in the cursor's own row. The rest
  * of the line is read ahead from the script pointer $02-$04 ($80:BD61 steps it, wrapping banks) up to the line's
  * end: a glyph (>= $0E) is one cell, $03 n a dictionary word ($8C:B400 + word n, ended by $03), $05 a colour switch
- * (no cell), $00/$01/$02/$04 end the line. Any other code (a name, a number) makes the width unknown, and the
- * original is kept: it is the one the script was written for. */
+ * (no cell), $0D n a sound (no cell), $0A/$0B/$0C n another item name (as many cells as the shorter of its two
+ * names, the one this same check falls back to), $00/$01/$02/$04 end the line. Any other code (a party member's
+ * name, a number) makes the width unknown, and the original is kept: it is the one the script was written for. */
 static int name_len(const uint8_t *b) { int n = 0; while (n < 8 && b[n]) n++; return n; }
 
 static uint8_t script_byte(const CpuState *cpu, uint32_t a)
@@ -537,6 +538,20 @@ static uint32_t script_next(uint32_t a)   /* $80:BD61 */
 }
 
 /* Cells the script prints after the name up to the end of its line; -1 when it cannot be known. */
+/* The cells an item name code ($0A/$0B/$0C n) prints at most: its record is found as $80:DBE1 finds it, base and
+ * size per category from $81:92F2. */
+static int item_name_cells(const CpuState *cpu, uint8_t code, uint8_t id)
+{
+    const uint32_t t = 0x8192F2u + 4u * (uint32_t)(code - 0x0A);
+    const uint32_t rec = 0xA70000u | (uint16_t)((script_byte(cpu, t) | script_byte(cpu, t + 1) << 8) + id * script_byte(cpu, t + 2));
+    uint8_t cur[8];
+    for (int j = 0; j < 8; j++) cur[j] = script_byte(cpu, rec + (uint32_t)j);
+    int n = name_len(cur);
+    for (int i = 0; i < kBofDeNameCount && i < kMaxNames; i++)
+        if (kBofDeNames[i].pc24 == rec && s_name_saved && name_len(s_name_orig[i]) < n) n = name_len(s_name_orig[i]);
+    return n;
+}
+
 static int rest_of_line(const CpuState *cpu, uint32_t a)
 {
     int n = 0;
@@ -546,6 +561,12 @@ static int rest_of_line(const CpuState *cpu, uint32_t a)
         switch (b) {
         case 0x00: case 0x01: case 0x02: case 0x04: return n;
         case 0x05: a = script_next(a); continue;
+        case 0x0D: a = script_next(script_next(a)); continue;
+        case 0x0A: case 0x0B: case 0x0C:
+            a = script_next(a);
+            n += item_name_cells(cpu, b, script_byte(cpu, a));
+            a = script_next(a);
+            continue;
         case 0x03: {
             a = script_next(a);
             const uint8_t k = script_byte(cpu, a);
@@ -571,11 +592,14 @@ static int s_dlg_name = -1;      /* the name record being printed and whether it
 static uint32_t s_dlg_at;
 static int s_dlg_def;
 
+static uint32_t s_story_rec;   /* a story-text name being printed from its Definitive record (BofDefxStoryName) */
+
 uint32 BofDefxNameGlyph(CpuState *cpu, uint32 pc24)
 {
     if (!s_name_on) return 0;
     const uint16 d = cpu->D;
     const uint32 p = cpu->ram[(uint16)(d + 0x18)] | cpu->ram[(uint16)(d + 0x19)] << 8 | (uint32)cpu->ram[(uint16)(d + 0x1A)] << 16;
+    if (s_story_rec && p >= s_story_rec && p < s_story_rec + 8) return 0;   /* already measured: print it whole */
     for (int i = 0; i < kBofDeNameCount && i < kMaxNames; i++) {
         if (!s_name_long[i] || p < kBofDeNames[i].pc24 || p >= kBofDeNames[i].pc24 + 8) continue;
         if (p == kBofDeNames[i].pc24 || s_dlg_name != i || s_dlg_at != p) {   /* a name starts: does it fit? */
@@ -607,6 +631,176 @@ uint32 BofDefxNameGlyph(CpuState *cpu, uint32 pc24)
     return 0;
 }
 
+/* Item names typed into the story text. Thirteen lines spell an old item name out letter by letter instead of
+ * through a name code (GnPwdr seven times, WtrJr three, Remedy twice, B.Rang once), and three more where the word
+ * plainly means the item (the Statue that lets you into Wisdon, the thief's Book, the Fruit for the sorceress).
+ * With the Definitive names on, those lines say the item's Definitive name, as the menus do.
+ *
+ * $80:BA3D is where the text handler reads the next script byte. When the script pointer reaches one of those
+ * names (and its bytes are still the original's, so a changed script is left alone), the name is printed from
+ * its Definitive record the way code $0A prints one: $18-$1A at the record, $16 = 8, waiting bit $0B.1, and the
+ * pointer past the typed name. Only the name changes; the words around it are the script's own.
+ *
+ * The name is measured first, as BofDefxNameGlyph measures a $0A name. If the line no longer fits, it wraps:
+ * the space before the first word that would cross the frame becomes a new line (the handler's own $02, so the
+ * next line is indented as the script's are). The words carried down then join the script's next line where
+ * they fit there (its $02 becomes a space), or else take a line of their own when the window has one free on
+ * this page. Only when neither works does the line keep the original name. */
+typedef struct StoryName { uint32_t at, rec; uint8_t len, bytes[6]; } StoryName;
+static const StoryName kStoryNames[] = {
+    { 0x8CA9B5u, 0xA7F510u, 6, { 0xD2, 0x85, 0x8D, 0x85, 0x84, 0x99 } },   /* Remedy -> Detoxant */
+    { 0x8CA9EBu, 0xA7F510u, 6, { 0xD2, 0x85, 0x8D, 0x85, 0x84, 0x99 } },
+    { 0x8D8613u, 0xA7F51Eu, 5, { 0xD7, 0x94, 0x92, 0xCA, 0x92 } },         /* WtrJr -> WaterJar */
+    { 0x8D8720u, 0xA7F51Eu, 5, { 0xD7, 0x94, 0x92, 0xCA, 0x92 } },
+    { 0x8D8F60u, 0xA7F51Eu, 5, { 0xD7, 0x94, 0x92, 0xCA, 0x92 } },
+    { 0x8D9D6Cu, 0xA7E7D0u, 6, { 0xC2, 0x2E, 0xD2, 0x81, 0x8E, 0x87 } },   /* B.Rang -> Boomrang */
+    { 0x8DACB9u, 0xA7F59Cu, 6, { 0xC7, 0x8E, 0xD0, 0x97, 0x84, 0x92 } },   /* GnPwdr -> GunGrain */
+    { 0x8DAD03u, 0xA7F59Cu, 6, { 0xC7, 0x8E, 0xD0, 0x97, 0x84, 0x92 } },
+    { 0x8DAD1Du, 0xA7F59Cu, 6, { 0xC7, 0x8E, 0xD0, 0x97, 0x84, 0x92 } },
+    { 0x8DBED3u, 0xA7F59Cu, 6, { 0xC7, 0x8E, 0xD0, 0x97, 0x84, 0x92 } },
+    { 0x8DBFB2u, 0xA7F59Cu, 6, { 0xC7, 0x8E, 0xD0, 0x97, 0x84, 0x92 } },
+    { 0x8DC107u, 0xA7F59Cu, 6, { 0xC7, 0x8E, 0xD0, 0x97, 0x84, 0x92 } },
+    { 0x8ED32Eu, 0xA7F59Cu, 6, { 0xC7, 0x8E, 0xD0, 0x97, 0x84, 0x92 } },
+    { 0x8DD103u, 0xA7F6C2u, 6, { 0xD3, 0x94, 0x81, 0x94, 0x95, 0x85 } },   /* Statue -> HolyIdol (Wisdon) */
+    { 0x8EDC06u, 0xA7F5D4u, 4, { 0xC2, 0x8F, 0x8F, 0x8B } },               /* Book -> CodeBook (the thief's) */
+    { 0x8EE0C4u, 0xA7F858u, 5, { 0xC6, 0x92, 0x95, 0x89, 0x94 } },         /* Fruit -> TeaFruit */
+};
+enum { kStoryCount = (int)(sizeof kStoryNames / sizeof kStoryNames[0]) };
+
+static uint32_t s_story_break, s_story_join;   /* script bytes to print as a new line / as a space, once */
+
+static uint16_t tile_at(const CpuState *cpu, int row, int col)
+{
+    const uint32_t o = 0x2000u + (uint32_t)((row + 2 * col) & 0xFFFF);
+    return (uint16_t)((cpu->ram[o] | cpu->ram[o + 1] << 8) & 0x3FF);
+}
+
+/* Where a line that starts after a new line begins: $80:B9C7 puts the cursor at $0F + $80 and indents it one cell
+ * unless the line starts with byte $3A. */
+static int next_line_col(const CpuState *cpu, uint16_t base, uint32_t first)
+{
+    return ((base & 0x3F) >> 1) + (script_byte(cpu, first) != 0x3A);
+}
+
+/* The new lines ($02) left on this page, up to its end ($00/$01/$04); -1 when a code is not known. */
+static int lines_left(const CpuState *cpu, uint32_t a)
+{
+    int n = 0;
+    for (int guard = 0; guard < 256; guard++) {
+        const uint8_t b = script_byte(cpu, a);
+        a = script_next(a);
+        if (b >= 0x0E || b == 0x05 || b == 0x06) continue;
+        switch (b) {
+        case 0x00: case 0x01: case 0x04: return n;
+        case 0x02: n++; continue;
+        case 0x03: case 0x07: case 0x0A: case 0x0B: case 0x0C: case 0x0D: a = script_next(a); continue;
+        default: return -1;
+        }
+    }
+    return -1;
+}
+
+static int s_story_probe = -1;
+static void story_log(const StoryName *sn, const char *what, int col, int edge, int rest)
+{
+    if (s_story_probe < 0) s_story_probe = getenv("BOF_DEFX_PROBE") != NULL;
+    if (s_story_probe)
+        fprintf(stderr, "[defx] f=%d story name $%06X col %d frame %d rest %d: %s\n", snes_frame_counter,
+                (unsigned)sn->at, col, edge, rest, what);
+}
+
+uint32 BofDefxStoryName(CpuState *cpu, uint32 pc24)
+{
+    s_story_rec = 0;
+    if (!s_name_on) { s_story_break = s_story_join = 0; return 0; }
+    const uint16 d = cpu->D;
+    const uint32_t p = cpu->ram[(uint16)(d + 0x02)] | cpu->ram[(uint16)(d + 0x03)] << 8 | (uint32_t)cpu->ram[(uint16)(d + 0x04)] << 16;
+    if (s_story_break == p && script_byte(cpu, p) == 0x7F) {   /* the wrap: this space becomes a new line */
+        s_story_break = 0;
+        cpu->A = 0x02;
+        return (pc24 & 0xFF0000u) | 0xBA42u;
+    }
+    if (s_story_join == p && script_byte(cpu, p) == 0x02) {    /* the carried words join the next line */
+        s_story_join = 0;
+        cpu->A = 0x7F;
+        return (pc24 & 0xFF0000u) | 0xBA42u;
+    }
+    const StoryName *sn = NULL;
+    for (int i = 0; i < kStoryCount && !sn; i++) if (kStoryNames[i].at == p) sn = &kStoryNames[i];
+    if (!sn) return 0;
+    uint32_t end = p;
+    for (int j = 0; j < sn->len; j++, end = script_next(end))
+        if (script_byte(cpu, end) != sn->bytes[j]) return 0;       /* not the original script here */
+    uint8_t name[8];
+    for (int j = 0; j < 8; j++) name[j] = script_byte(cpu, sn->rec + (uint32_t)j);
+    const int len = name_len(name);
+
+    const uint16_t cur = (uint16_t)(cpu->ram[(uint16)(d + 0x08)] | cpu->ram[(uint16)(d + 0x09)] << 8);
+    const uint16_t base = (uint16_t)(cpu->ram[(uint16)(d + 0x0F)] | cpu->ram[(uint16)(d + 0x10)] << 8);
+    const int col = (cur & 0x3F) >> 1, row = cur & 0xFFC0;
+    int edge = -1;
+    for (int c = col; c < 32 && edge < 0; c++) if (tile_at(cpu, row, c) == 0x0F0) edge = c;
+    const int rest = edge >= 0 ? rest_of_line(cpu, end) : -1;
+    if (rest < 0) { story_log(sn, "original (width unknown)", col, edge, rest); return 0; }
+
+    if (len + rest > edge - col) {
+        /* Wrap at the last space (a main-script $7F, not one inside a dictionary word) that keeps the line inside. */
+        uint32_t a = end, brk = 0, eol = 0;
+        int w = len, at_brk = -1;
+        for (int guard = 0; guard < 64 && !eol; guard++) {
+            const uint8_t b = script_byte(cpu, a);
+            if (b == 0x7F && w <= edge - col) { brk = a; at_brk = w; }
+            if (b >= 0x0E) { w++; a = script_next(a); continue; }
+            switch (b) {
+            case 0x00: case 0x01: case 0x02: case 0x04: eol = a; break;
+            case 0x05: a = script_next(a); break;
+            case 0x0D: a = script_next(script_next(a)); break;
+            case 0x03: case 0x0A: case 0x0B: case 0x0C: {
+                const int r0 = rest_of_line(cpu, a), r1 = rest_of_line(cpu, script_next(script_next(a)));
+                w += r0 - r1;
+                a = script_next(script_next(a));
+                break;
+            }
+            default: guard = 64; break;
+            }
+        }
+        if (!brk || !eol) { story_log(sn, "original (no place to wrap)", col, edge, rest); return 0; }
+        const int carried = w - at_brk - 1;
+        const uint32_t after_brk = script_next(brk);
+        const int carried_room = edge - next_line_col(cpu, base, after_brk);
+        int ok = 0;
+        if (carried <= carried_room && script_byte(cpu, eol) == 0x02) {
+            const uint32_t next = script_next(eol);
+            const int nxt = rest_of_line(cpu, next);
+            if (nxt >= 0 && carried + 1 + nxt <= carried_room) { s_story_join = eol; ok = 1; story_log(sn, "Definitive, wrapped onto the next line", col, edge, rest); }
+        }
+        if (!ok && carried <= carried_room) {
+            /* A line of its own: the page must have one free. Lines run every $80 from the window's first inner
+             * row; one fits where both its tile rows are inside the frame. */
+            int top = row;
+            while (top >= 0x40 && tile_at(cpu, top - 0x40, edge) == 0x0F0) top -= 0x40;
+            int lines = 0;
+            while (lines < 8 && tile_at(cpu, top + 0x80 * lines, edge) == 0x0F0 && tile_at(cpu, top + 0x80 * lines + 0x40, edge) == 0x0F0) lines++;
+            const int here = (row - top) / 0x80, left = lines_left(cpu, end);
+            if (left >= 0 && here + 1 + 1 + left <= lines) { ok = 1; story_log(sn, "Definitive, wrapped onto a free line", col, edge, rest); }
+        }
+        if (!ok) { story_log(sn, "original (does not fit, no free line)", col, edge, rest); return 0; }
+        s_story_break = brk;
+    } else {
+        story_log(sn, "Definitive", col, edge, rest);
+    }
+    cpu->ram[(uint16)(d + 0x02)] = (uint8)end;
+    cpu->ram[(uint16)(d + 0x03)] = (uint8)(end >> 8);
+    cpu->ram[(uint16)(d + 0x04)] = (uint8)(end >> 16);
+    cpu->ram[(uint16)(d + 0x18)] = (uint8)sn->rec;
+    cpu->ram[(uint16)(d + 0x19)] = (uint8)(sn->rec >> 8);
+    cpu->ram[(uint16)(d + 0x1A)] = (uint8)(sn->rec >> 16);
+    cpu->ram[(uint16)(d + 0x16)] = 8;
+    cpu->ram[(uint16)(d + 0x0B)] |= 0x02;
+    s_story_rec = sn->rec;
+    return (pc24 & 0xFF0000u) | 0xBA13u;                        /* CLC / RTS, as code $0A leaves */
+}
+
 static void arm(uint32 pc)
 {
     if (!snes_mod_hook_arm(pc, true)) fprintf(stderr, "[defx] no mod_hook at $%06X in this build\n", (unsigned)pc);
@@ -618,7 +812,7 @@ void BofDefxOnMachineReady(void)
     arm(0x83D0EBu); arm(0x83D105u); arm(0x83D113u); arm(0x83D124u); arm(0x83D181u);
     arm(0x84DCBAu); arm(0x87F5B7u); arm(0x90FD02u); arm(0x90FD15u);
     arm(0x87A15Au);
-    arm(0x80BA15u);
+    arm(0x80BA15u); arm(0x80BA3Du);
     apply_uncap();
     if (getenv("BOF_DEFX_PROBE")) { arm(0x84DC32u); arm(0x84DE71u); }
     for (int i = 0; i < kOptions; i++) {
