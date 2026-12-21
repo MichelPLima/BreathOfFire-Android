@@ -363,7 +363,29 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
 
     // ---------------------------------------------------------------- controllers
 
-    private static readonly IReadOnlyList<InputActionDefinition> Actions = SnesRecompGamepadMap.SnesActions();
+    /// <summary>
+    /// The twelve SNES buttons, then the game's own "Party rotate" and "Party rotate back" actions (src/bof_defx.c,
+    /// config.ini [Controller] Action2Pad / Action3Pad). Those two are never fed to the game, so they cannot share a
+    /// button with the SNES pad; the stick clicks are free for them by default.
+    /// </summary>
+    private static readonly (string Id, string Key)[] RotatePads = { ("bof.rotate", "Action2Pad"), ("bof.rotate_back", "Action3Pad") };
+    private static readonly IReadOnlyList<InputActionDefinition> Actions = SnesRecompGamepadMap.SnesActions().Concat(new InputActionDefinition[]
+    {
+        new("bof.rotate", "Party rotate", "Party rotate", new[] { new PadBinding(PhysicalControl.RightStickPress) }, MaximumBindings: 1),
+        new("bof.rotate_back", "Party rotate back", "Party rotate", new[] { new PadBinding(PhysicalControl.LeftStickPress) }, MaximumBindings: 1),
+    }).ToArray();
+
+    /// <summary>The host's pad code for one control (snesrecomp host_pad_binding.h): SDL button + 1, or 100 + 2 x axis (+1 positive).</summary>
+    public static int PadCode(PhysicalControl control) => control switch
+    {
+        < PhysicalControl.LeftTrigger => (int)control + 1,
+        PhysicalControl.LeftTrigger => 109, PhysicalControl.RightTrigger => 111,
+        PhysicalControl.LeftStickLeft => 100, PhysicalControl.LeftStickRight => 101, PhysicalControl.LeftStickUp => 102, PhysicalControl.LeftStickDown => 103,
+        PhysicalControl.RightStickLeft => 104, PhysicalControl.RightStickRight => 105, PhysicalControl.RightStickUp => 106, PhysicalControl.RightStickDown => 107,
+        _ => 0,
+    };
+    public static PhysicalControl? ControlOf(int code) =>
+        code <= 0 ? null : PhysicalControls.All.Cast<PhysicalControl?>().FirstOrDefault(control => PadCode(control!.Value) == code);
     public IReadOnlyList<InputActionDefinition> InputActions => Actions;
     public string ControllerConfigurationPath(ProfileDescriptor profile) => Path.Combine(DataRoot, GameId, "controllers.json");
     public IEnumerable<string> Sdl3SearchDirectories => Usable(StartupFolder) ? new[] { StartupFolder } : Array.Empty<string>();
@@ -383,6 +405,9 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
             if (document.Get("GamepadMap", "Controls") is { Length: > 0 } controls)
                 foreach (var (id, bindings) in SnesRecompGamepadMap.Read(StripComment(controls), SnesRecompGamepadMap.SnesActionIds()))
                     configuration.DefaultProfile.Bindings[id] = bindings;
+            foreach (var (id, key) in RotatePads)
+                if (document.Get("Controller", key) is { } text && int.TryParse(StripComment(text), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var code))
+                    configuration.DefaultProfile.Bindings[id] = ControlOf(code) is { } control ? new() { new PadBinding(control).ToString() } : new();
             if (Deadzone(document) is { } deadzone)
             {
                 var index = configuration.Profiles.IndexOf(configuration.DefaultProfile);
@@ -420,6 +445,9 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IRetroAchievement
         var profileToWrite = configuration.DefaultProfile;
         document.Set("GamepadMap", "Controls", SnesRecompGamepadMap.Write(profileToWrite, SnesRecompGamepadMap.SnesActionIds(), shoulderAsLb));
         document.Set("GamepadMap", "GamepadDeadzone", SnesRecompGamepadMap.Deadzone(profileToWrite).ToString(CultureInfo.InvariantCulture));
+        // The rotate buttons: one control each; -1 is the host's "cleared" (0 would give the game's default back).
+        foreach (var (id, key) in RotatePads)
+            document.Set("Controller", key, (profileToWrite.BindingsFor(id).FirstOrDefault() is { Modifier: null } binding && PadCode(binding.Control) is > 0 and var code ? code : -1).ToString(CultureInfo.InvariantCulture));
         // DeadzoneP1 overrides GamepadDeadzone, so it must say the same thing.
         document.Set("Controller", "DeadzoneP1", ((int)Math.Round(Math.Clamp(profileToWrite.LeftStick.InnerDeadzone, 0, 0.9) * 100)).ToString(CultureInfo.InvariantCulture));
         store.Write(document.ToBytes(), revision);

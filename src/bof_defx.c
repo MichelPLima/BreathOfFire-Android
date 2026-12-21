@@ -23,10 +23,12 @@
  * further right ($90:FD02/FD15). HP and AP were already capped at 999; STR, INT, ACT, FATE and the other base
  * stats are single bytes in the save (at most 255) and stay as they are.
  *
- * Party rotate: on the field, Start (unused there, see BofDefxRotate) rotates the front row with the same exchange
- * as the game's member swap $80:E3CC, repeated here (see swap_members). The L and R choice (as the Definitive Edition
- * hack and the GBA version) rotates with R and L instead; those two then no longer open their menu pages. The
- * player's button configuration ($7E:500C-F) is never changed.
+ * Party rotate: on the field, the host's two "Party rotate" title actions (R3 or E forward, L3 or Q back by default;
+ * the player rebinds them in the controls settings or the launcher) rotate the front row with the same exchange as
+ * the game's member swap $80:E3CC, repeated here (see swap_members). They are host buttons: the game never sees them,
+ * so no SNES button changes meaning (Start used to do it, and Start opens the world map's scroll map). The L and R
+ * choice (as the Definitive Edition hack and the GBA version) rotates with R and L instead; those two then no longer
+ * open their menu pages. The player's button configuration ($7E:500C-F) is never changed.
  *
  * Diagnostics only (BOF_DEFX_PROBE): logs every physical hit ($84:DC32) and its final damage ($84:DE71).
  *
@@ -44,8 +46,10 @@
 
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
+#include "config.h"
 #include "host_paths.h"
 #include "mod_operand.h"
+#include "runner_input.h"
 #include "snes_settings_menu.h"
 #include "snes/snes.h"
 
@@ -63,7 +67,7 @@ static const char *const kOffOnText[] = { "OFF", "ON" };
 static const char *const kExpWords[] = { "off", "on", "pool" };
 static const char *const kExpTexts[] = { "OFF", "WHOLE AMOUNT", "DEFINITIVE POOL" };
 static const char *const kRotateWords[] = { "off", "on", "lr" };
-static const char *const kRotateTexts[] = { "OFF", "START", "L AND R" };
+static const char *const kRotateTexts[] = { "OFF", "ROTATE BUTTONS", "L AND R" };
 
 enum { kSharedExp, kUncap, kRotate, kNames, kOptions };
 static Option s_opt[kOptions] = {
@@ -73,7 +77,7 @@ static Option s_opt[kOptions] = {
     { "uncap.txt", "BOF_UNCAP", "UNCAP DAMAGE AND ATK/DEF",
       "On: damage can reach 9,999 (was 999) and ATK and DEF 999 (was 511). Saves stay compatible.", 0, NULL, NULL, 0 },
     { "party_rotate.txt", "BOF_PARTY_ROTATE", "PARTY ROTATE",
-      "Start: on the field, Start moves the leader to the back of the front row (B + Start: the other way). L and R: R and L do it, and no longer open their menu pages.",
+      "Rotate buttons: on the field, R3 or E moves the leader to the back of the front row, L3 or Q the other way (change them under Controls: Party rotate). L and R: R and L do it, and no longer open their menu pages.",
       0, kRotateWords, kRotateTexts, 3 },
     { "de_names.txt", "BOF_DE_NAMES", "DEFINITIVE NAMES",
       "On: items, gear and enemies use Definitive Edition's names (Antdt -> Antidote, BronzSD -> [sword] Long, Slime -> Goo). Dialogue is unchanged.", 0, NULL, NULL, 0 },
@@ -289,10 +293,8 @@ static void swap_members(uint8 *r, uint16 a, uint16 b)
     }
 }
 
-/* $87:A15A, the field's button handler once Select is ruled out ($0C8A = 0, $82 bit 2 clear): Start is unused here.
- * Its one original use, on the world map with a key item ($87:A1BF), runs earlier in the same frame and skips this
- * handler, so it keeps priority. The front row is the first four blocks in the party ($00 != 0, as the roster
- * builder $80:FB8E counts them); the original L and R open menu pages ($7E:500E/F), so they are left alone. */
+/* $87:A15A, the field's button handler once Select is ruled out ($0C8A = 0, $82 bit 2 clear). The front row is the
+ * first four blocks in the party ($00 != 0, as the roster builder $80:FB8E counts them). */
 static void rotate(uint8 *w, int back)
 {
     const uint8 *r = w;
@@ -304,15 +306,48 @@ static void rotate(uint8 *w, int back)
     else for (int i = n - 1; i > 0; i--) swap_members(w, (uint16)(0x1000 + (i - 1) * 0xA0), (uint16)(0x1000 + i * 0xA0));
 }
 
-/* L and R: newly pressed in the low pad byte ($0CA8 & $0CAA: A $80, X $40, L $20, R $10), the bits the handler
- * below turns into menu pages. R rotates forward, L back; either one then returns at the handler's RTS ($87:A16C),
- * so no page opens. */
+/* The rotate buttons: title actions 2 (forward) and 3 (back), bits $2000 and $4000 of player 1's seat in the
+ * recorded input word (snesrecomp runner_input.h), so replays and netplay see them too. A new press is kept for a
+ * few frames, until the field handler below takes it; outside the field it lapses. Both at once do nothing. */
+static int s_rot_req, s_rot_ttl;
+
+/* BOF_ROTATE_AT=N[,bN...] (tests): the forward button (bN: the back one) pressed at frame N, as BOF_DIAG_MARK_AT. */
+static uint16 test_press(void)
+{
+    static const char *at;
+    static int init;
+    if (!init) { init = 1; at = getenv("BOF_ROTATE_AT"); }
+    for (const char *e = at; e && *e; ) {
+        const int back = *e == 'b';
+        if (atol(e + back) == (long)snes_frame_counter) return back ? 0x4000 : 0x2000;
+        e = strchr(e, ','); if (e) e++;
+    }
+    return 0;
+}
+
+void BofDefxRotateInputs(uint32_t human)
+{
+    static uint16 held;
+    const uint16 now = (SnesInputSeat(human, 0) & 0x6000) | test_press();
+    const uint16 pressed = now & ~held;
+    held = now;
+    if (s_rot_ttl > 0 && --s_rot_ttl == 0) s_rot_req = 0;
+    if (!pressed || s_opt[kRotate].value != 1) return;
+    if (pressed == 0x6000 || now == 0x6000) { s_rot_req = 0; s_rot_ttl = 0; return; }
+    s_rot_req = (pressed & 0x2000) ? 1 : -1;
+    s_rot_ttl = 4;
+}
+
+/* Rotate buttons: a request from BofDefxRotateInputs. L and R: newly pressed in the low pad byte ($0CA8 & $0CAA:
+ * A $80, X $40, L $20, R $10), the bits the handler below turns into menu pages. R rotates forward, L back; either
+ * one then returns at the handler's RTS ($87:A16C), so no page opens. */
 uint32 BofDefxRotate(CpuState *cpu, uint32 pc24)
 {
     const int v = s_opt[kRotate].value;
     const uint8 *r = cpu->ram;
     if (v == 1) {
-        if (r[0x0CA9] & r[0x0CAB] & 0x10) rotate(cpu->ram, (r[0x0CAB] & 0x80) != 0);   /* Start, newly pressed; B held: back */
+        if (s_rot_req) rotate(cpu->ram, s_rot_req < 0);
+        s_rot_req = 0; s_rot_ttl = 0;
         return 0;
     }
     if (v != 2) return 0;
@@ -320,6 +355,51 @@ uint32 BofDefxRotate(CpuState *cpu, uint32 pc24)
     if (!lr) return 0;
     rotate(cpu->ram, !(lr & 0x10));
     return (pc24 & 0xFF0000u) | 0xA16Cu;
+}
+
+/* config.ini [Controller] Action2Key/Action2Pad (forward) and Action3Key/Action3Pad (back): SDL scancodes and the
+ * host's pad codes (SDL button + 1; snesrecomp host_pad_binding.h). The host leaves a missing key at 0, unbound;
+ * here a missing key gets its default, so a key the player cleared (written as 0, or -1 for a pad) stays cleared.
+ * E, Q and the stick clicks are used by nothing else: the game's keys are the pad's (keybinds.ini), the host's
+ * hotkeys are [KeyMap], the Field Guide's key is M by default, and the stick clicks feed no SNES button. */
+static int config_names(const char *text, const char *key)
+{
+    const size_t n = strlen(key);
+    for (const char *p = text; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (!_strnicmp(p, key, n) && (p[n] == ' ' || p[n] == '\t' || p[n] == '=')) return 1;
+    }
+    return 0;
+}
+
+void BofDefxAfterConfig(void)
+{
+    static const struct { const char *key; int pad, index, value; } kDefaults[] = {
+        { "Action2Key", 0, 1, 8 },    /* SDL_SCANCODE_E */
+        { "Action2Pad", 1, 1, 9 },    /* SDL_CONTROLLER_BUTTON_RIGHTSTICK + 1: R3 */
+        { "Action3Key", 0, 2, 20 },   /* SDL_SCANCODE_Q */
+        { "Action3Pad", 1, 2, 8 },    /* SDL_CONTROLLER_BUTTON_LEFTSTICK + 1: L3 */
+    };
+    char path[1100], *text = NULL;
+    if (snesrecomp_exe_dir_path("config.ini", path, sizeof path)) {
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            const long size = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            if (size > 0 && (text = (char *)malloc((size_t)size + 1)) != NULL) {
+                const size_t got = fread(text, 1, (size_t)size, f);
+                text[got] = 0;
+            }
+            fclose(f);
+        }
+    }
+    for (size_t i = 0; i < sizeof kDefaults / sizeof kDefaults[0]; i++) {
+        if (text && config_names(text, kDefaults[i].key)) continue;
+        int *slot = kDefaults[i].pad ? g_config.input_action_pad : g_config.input_action_key;
+        if (slot[kDefaults[i].index] == 0) slot[kDefaults[i].index] = kDefaults[i].value;
+    }
+    free(text);
 }
 
 /* ---- Diagnostics ---------------------------------------------------------------------------------------- */

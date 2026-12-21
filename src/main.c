@@ -149,14 +149,23 @@ static int BofHandleEvent(const union SDL_Event *event)
     return BofMouseHandleEvent(event);
 }
 
-/* Title action 1 opens the Field Guide; the mouse may press the game's buttons. */
+/* Title action 1 opens the Field Guide, 2 and 3 rotate the party (src/bof_defx.c); the mouse may press the game's
+ * buttons. */
 static uint32_t BofTitleInputs(uint32_t human)
 {
     BofFieldGuideTitleInputs(human);
+    BofDefxRotateInputs(human);
     return BofMouseTitleInputs(human);
 }
 
-static const char *const kTitleActions[] = { "Field guide" };
+static const char *const kTitleActions[] = { "Field guide", "Party rotate", "Party rotate back" };
+
+/* After config.ini: the widescreen shape, and the party rotate buttons' defaults. */
+static void BofAfterConfig(void)
+{
+    BofWideAfterConfig();
+    BofDefxAfterConfig();
+}
 
 /* Both the stats (practice-run marking) and the Field Guide (its map) follow a save-state load. */
 static void BofOnStateLoaded(int source)
@@ -193,14 +202,15 @@ static const SnesDesktopHostGame kGameHost = {
     .native_widescreen   = 1,
     .widescreen_mod      = BofWideMod,
     .prepare_frame       = BofWidePrepareFrame,
-    .after_config        = BofWideAfterConfig,
+    .after_config        = BofAfterConfig,
     .settings_menu       = 1,
     /* Mouse in the game's own menus (src/bof_mouse.c): pointer events in, d-pad presses out. */
     .handle_event        = BofHandleEvent,
     .title_inputs        = BofTitleInputs,
-    /* The Field Guide (src/bof_fieldguide.c): a bindable action; its map follows save-state loads (BofOnStateLoaded). */
+    /* The Field Guide (src/bof_fieldguide.c) and the party rotate (src/bof_defx.c): bindable host actions, never
+     * fed to the game; the Field Guide's map follows save-state loads (BofOnStateLoaded). */
     .input_action_labels = kTitleActions,
-    .input_action_count  = 1,
+    .input_action_count  = 3,
     .secondary_view      = BofFgSecondaryView,   /* the Map window option */
     /* Fast-forward music at normal tempo (src/bof_ffaudio.c). */
     .turbo_changed       = BofFfAudioTurboChanged,

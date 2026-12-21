@@ -248,8 +248,8 @@ public static class NativeConfig
             "A design choice. On: a hit can do up to 9,999 damage instead of 999, and ATK and DEF can reach 999 instead of 511. HP, AP and the other stats keep their limits. Saves stay compatible. See BUGFIXES.md. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "uncap.txt"),
         new(new("play.party_rotate", "Gameplay", "Party rotate", OptionKind.Choice, OptionValue.From("off"),
-            "Start: on the field, Start sends the leader to the back of the front row and the next member leads; B + Start turns the other way. L and R keep their menu shortcuts. L and R (as in the Definitive Edition hack and the GBA version): R rotates forward and L back, and those two buttons no longer open their menu pages. Your button setup is not changed. Dialogue is unchanged and saves stay compatible. Also in the in-game settings; applies at once.",
-            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "Start"), new ChoiceItem("lr", "L and R") }), "party_rotate.txt"),
+            "Rotate buttons: on the field, the Party rotate button sends the leader to the back of the front row and the next member leads; Party rotate back turns the other way. They are your own buttons, not the game's: R3 and L3 (the stick clicks) on a controller, E and Q on the keyboard. Change them on the Controllers page and under Keyboard. Start, L and R keep their own uses (Start opens the map on the world map). L and R (as in the Definitive Edition hack and the GBA version): R rotates forward and L back, and those two buttons no longer open their menu pages. Your button setup is not changed. Dialogue is unchanged and saves stay compatible. Also in the in-game settings; applies at once.",
+            Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "Rotate buttons (R3 / L3, E / Q)"), new ChoiceItem("lr", "L and R") }), "party_rotate.txt"),
         new(new("play.de_names", "Gameplay", "Definitive item, gear and enemy names", OptionKind.Choice, OptionValue.From("off"),
             "On: items, gear and enemies use the names from the Definitive Edition hack (Antdt becomes Antidote, BronzSD becomes a sword icon and Long, Slime becomes Goo). Lists show full names next to the count. Dialogue, places and characters keep their original names. English only. Also in the in-game settings; applies at once.",
             Choices: new[] { new ChoiceItem("off", "Off (original)"), new ChoiceItem("on", "On") }), "de_names.txt"),
@@ -362,6 +362,44 @@ public static class NativeConfig
     private static readonly OptionDefinition[] PadKeyOptions = PadKeys.Select(k =>
         OptionDefinition.KeyBinding("pad." + k.Key, "Keyboard", k.Label, k.Fallback, "The key for the SNES " + k.Label.Split(' ')[0] + " button when you play on the keyboard. Click, then press a key.")).ToArray();
 
+    /// <summary>
+    /// config.ini [Controller] Action2Key / Action3Key: the keyboard keys of the game's "Party rotate" and "Party rotate
+    /// back" actions (src/bof_defx.c), stored as SDL scancodes. The game gives a missing key its default (E, Q); 0 is no key.
+    /// </summary>
+    public static readonly (string Key, string Id, string Label, string Fallback)[] RotateKeys =
+    {
+        ("Action2Key", "rotate.key", "Party rotate", "E"), ("Action3Key", "rotate.key.back", "Party rotate back", "Q"),
+    };
+    private static readonly OptionDefinition[] RotateKeyOptions = RotateKeys.Select(k =>
+        OptionDefinition.KeyBinding(k.Id, "Keyboard", k.Label, k.Fallback, (k.Id == "rotate.key"
+            ? "With Party rotate set to the rotate buttons: on the field, this key sends the leader to the back of the front row."
+            : "With Party rotate set to the rotate buttons: on the field, this key turns the party the other way.")
+            + " It is the game's own button, never the SNES pad's. Click, then press a key.")).ToArray();
+
+    /// <summary>SDL scancodes of the key names the launcher writes (SDL_scancode.h).</summary>
+    private static readonly Dictionary<string, int> Scancodes = BuildScancodes();
+    private static Dictionary<string, int> BuildScancodes()
+    {
+        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var c = 'A'; c <= 'Z'; c++) map[c.ToString()] = 4 + (c - 'A');
+        for (var c = '1'; c <= '9'; c++) map[c.ToString()] = 30 + (c - '1');
+        map["0"] = 39;
+        string[] run = { "Return", "Escape", "Backspace", "Tab", "Space", "-", "=", "[", "]", "\\", "#", ";", "'", "`", ",", ".", "/", "CapsLock" };
+        for (var i = 0; i < run.Length; i++) map[run[i]] = 40 + i;
+        for (var i = 1; i <= 12; i++) map["F" + i] = 57 + i;
+        string[] nav = { "PrintScreen", "ScrollLock", "Pause", "Insert", "Home", "PageUp", "Delete", "End", "PageDown", "Right", "Left", "Down", "Up", "Numlock",
+            "Keypad /", "Keypad *", "Keypad -", "Keypad +", "Keypad Enter", "Keypad 1", "Keypad 2", "Keypad 3", "Keypad 4", "Keypad 5", "Keypad 6",
+            "Keypad 7", "Keypad 8", "Keypad 9", "Keypad 0", "Keypad ." };
+        for (var i = 0; i < nav.Length; i++) map[nav[i]] = 70 + i;
+        map["Application"] = 101; map["Keypad ="] = 103; map["Menu"] = 118;
+        for (var i = 13; i <= 24; i++) map["F" + i] = 104 + (i - 13);
+        string[] mods = { "Left Ctrl", "Left Shift", "Left Alt", "Left GUI", "Right Ctrl", "Right Shift", "Right Alt", "Right GUI" };
+        for (var i = 0; i < mods.Length; i++) map[mods[i]] = 224 + i;
+        return map;
+    }
+    public static int ScancodeOf(string name) => Scancodes.TryGetValue(name, out var code) ? code : 0;
+    public static string? KeyNameOf(int scancode) => scancode <= 0 ? KeyNames.None : Scancodes.FirstOrDefault(pair => pair.Value == scancode).Key;
+
     private static void ReadSlots(IniDocument? document, string key, OptionDefinition[] slots, Dictionary<string, JsonElement> values)
     {
         var list = document?.Get("KeyMap", key) is { } raw ? KeyNames.SplitList(StripInlineComment(raw)) : Array.Empty<string>();
@@ -372,7 +410,7 @@ public static class NativeConfig
     private static string SlotList(OptionDefinition[] slots, IReadOnlyDictionary<string, JsonElement> values) =>
         KeyNames.JoinList(slots.Select(slot => values[slot.Id].GetString()!));
 
-    private static IEnumerable<OptionDefinition> KeyOptions => LoadSlots.Concat(SaveSlots).Concat(PadKeyOptions);
+    private static IEnumerable<OptionDefinition> KeyOptions => LoadSlots.Concat(SaveSlots).Concat(PadKeyOptions).Concat(RotateKeyOptions);
 
     public static IEnumerable<OptionDefinition> Options => Fields.Select(field => field.Option).Append(Language).Append(OriginalMusic).Append(TextSpeed).Append(Run).Append(BattleSides).Concat(Assists.Select(a => a.Option)).Concat(Rando.Select(r => r.Option)).Concat(Ap.Select(a => a.Option)).Concat(KeyOptions);
 
@@ -387,6 +425,10 @@ public static class NativeConfig
         }
         ReadSlots(document, "Load", LoadSlots, values);
         ReadSlots(document, "Save", SaveSlots, values);
+        for (var i = 0; i < RotateKeys.Length; i++)
+            values[RotateKeyOptions[i].Id] = document?.Get("Controller", RotateKeys[i].Key) is { } raw
+                && int.TryParse(StripInlineComment(raw), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var code)
+                && KeyNameOf(code) is { } name ? OptionValue.From(name) : RotateKeyOptions[i].DefaultValue.Clone();
         var (pad, padRevision) = new NativeFileStore(Path.Combine(gameFolder, KeybindsFile)).ReadIni();
         for (var i = 0; i < PadKeys.Length; i++)
             values[PadKeyOptions[i].Id] = pad?.Get("player1", PadKeys[i].Key) is { } raw && KeyNames.Normalize(StripInlineComment(raw), false) is { } k
@@ -442,7 +484,8 @@ public static class NativeConfig
         var changed = Fields.Where(field => Changed(field.Option.Id)).ToList();
         var loadChanged = LoadSlots.Any(slot => Changed(slot.Id));
         var saveChanged = SaveSlots.Any(slot => Changed(slot.Id));
-        if (changed.Count > 0 || loadChanged || saveChanged)
+        var rotateChanged = RotateKeyOptions.Any(option => Changed(option.Id));
+        if (changed.Count > 0 || loadChanged || saveChanged || rotateChanged)
         {
             var store = new NativeFileStore(Path.Combine(gameFolder, ConfigFile));
             var (bytes, revision) = store.Read();
@@ -468,6 +511,9 @@ public static class NativeConfig
             }
             if (loadChanged) document.Set("KeyMap", "Load", SlotList(LoadSlots, after));
             if (saveChanged) document.Set("KeyMap", "Save", SlotList(SaveSlots, after));
+            for (var i = 0; i < RotateKeys.Length; i++)
+                if (Changed(RotateKeyOptions[i].Id))
+                    document.Set("Controller", RotateKeys[i].Key, ScancodeOf(after[RotateKeyOptions[i].Id].GetString()!).ToString(CultureInfo.InvariantCulture));
             edits.Add(new(store.FilePath, bytes, revision, document.ToBytes()));
         }
         if (PadKeyOptions.Any(option => Changed(option.Id)))

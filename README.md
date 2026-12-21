@@ -92,7 +92,7 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 ### Gameplay switches (design choices, all off by default)
 - **Shared EXP:** every member gets the full EXP of a battle, reserve included.
 - **Uncapped damage and stats:** damage up to 9,999 and ATK/DEF up to 999.
-- **Start rotates the party** (B+Start reverses), like the GBA release.
+- **Party rotate:** R3 / L3 on a controller, E / Q on the keyboard (rebindable in the launcher), like the GBA release.
 - **Bug fixes** for known original-game bugs: Nina's EXP curve and the high-ATK damage wrap-around
   ([docs/BUGFIXES.md](docs/BUGFIXES.md)).
 

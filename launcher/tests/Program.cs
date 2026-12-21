@@ -296,6 +296,16 @@ try
     pad = pad.Replace(" = ", "="); Check(pad.Contains("[player1]") && pad.Contains("a=Return") && pad.Contains("select=Right Shift"), "keybinds.ini written with every pad key");
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values["key.turbo"].GetString() == "Space" && snapshot.Values["key.save3"].GetString() == "Ctrl+3" && snapshot.Values["pad.a"].GetString() == "Return", "keys read back");
+    // the party rotate keys: config.ini [Controller] Action2Key / Action3Key as SDL scancodes (E and Q when absent)
+    Check(snapshot.Values["rotate.key"].GetString() == "E" && snapshot.Values["rotate.key.back"].GetString() == "Q", "rotate keys default to E and Q");
+    values = snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+    values["rotate.key"] = OptionValue.From("W");
+    values["rotate.key.back"] = OptionValue.From(KeyNames.None);
+    adapter.ApplySettings(profile, values, snapshot.Revision);
+    ini = File.ReadAllText(Path.Combine(game, "config.ini")).Replace(" = ", "=");
+    Check(ini.Contains("Action2Key=26") && ini.Contains("Action3Key=0"), "rotate keys written as scancodes (W = 26, none = 0)");
+    snapshot = adapter.ReadSettings(profile);
+    Check(snapshot.Values["rotate.key"].GetString() == "W" && snapshot.Values["rotate.key.back"].GetString() == KeyNames.None, "rotate keys read back");
 
     // ---- inventory and bug-fix rows: one word file each, original by default
     snapshot = adapter.ReadSettings(profile);
@@ -444,6 +454,17 @@ try
     adapter.ExportToRuntime(profile, configuration);
     ini = File.ReadAllText(Path.Combine(game, "config.ini"));
     Check(ini.Contains("[Controller]") && ini.Contains("DeadzoneP1") && ini.Contains("WindowScale = 4"), "controller export keeps the rest of config.ini");
+    Check(configuration.DefaultProfile.BindingsFor("bof.rotate")[0].Control == PhysicalControl.RightStickPress
+        && configuration.DefaultProfile.BindingsFor("bof.rotate_back")[0].Control == PhysicalControl.LeftStickPress, "party rotate defaults to R3 / L3");
+    ini = ini.Replace(" = ", "=");
+    Check(ini.Contains("Action2Pad=9") && ini.Contains("Action3Pad=8"), "party rotate pads written as host codes (R3 = 9, L3 = 8)");
+    configuration.DefaultProfile.Bindings["bof.rotate"] = new() { new PadBinding(PhysicalControl.RightTrigger).ToString() };
+    configuration.DefaultProfile.Bindings["bof.rotate_back"] = new();
+    adapter.ExportToRuntime(profile, configuration);
+    ini = File.ReadAllText(Path.Combine(game, "config.ini")).Replace(" = ", "=");
+    Check(ini.Contains("Action2Pad=111") && ini.Contains("Action3Pad=-1"), "a trigger and a cleared row written (R2 = 111, cleared = -1)");
+    configuration = adapter.ImportExisting(profile)!;
+    Check(configuration.DefaultProfile.BindingsFor("bof.rotate")[0].Control == PhysicalControl.RightTrigger && configuration.DefaultProfile.BindingsFor("bof.rotate_back").Count == 0, "party rotate pads read back");
 
     // ---- saves
     Check(adapter.SaveSources(profile).Single() == Path.Combine(game, "saves"), "saves\\ (with each translation's saves\\<code>\\)");

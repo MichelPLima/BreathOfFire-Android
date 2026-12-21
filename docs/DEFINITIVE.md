@@ -262,7 +262,8 @@ Headless runs from a chapter-5 party, the switch off and on:
     EXP plus this battle's share. The game then applies level-ups in its own way (`$83:D124`, `$83:D181`).
 - **Party rotate** (`party_rotate.txt`) has three choices:
   - **Off:** the original.
-  - **Start** (`on`): Start rotates the party.
+  - **Rotate buttons** (`on`): the port's own Party rotate buttons (R3 / L3, E / Q by default; see
+    [BUGFIXES.md](BUGFIXES.md)). No SNES button changes meaning.
   - **L and R** (`lr`), as in the hack and the GBA version: R rotates forward and L rotates back. Those two
     buttons then no longer open their menu pages. Your button setup is never rewritten.
 

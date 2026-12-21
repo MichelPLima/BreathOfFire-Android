@@ -90,17 +90,21 @@ routine's own 16-bit result, so high ATK keeps counting. The battle message alre
 999. STR, INT, ACT, FATE and the other base stats are single bytes in the save, so they cannot go past 255
 without changing the save format; they are left alone.
 
-### Start rotates the party (`party_rotate.txt`, "START ROTATES THE PARTY")
+### Party rotate (`party_rotate.txt`, "PARTY ROTATE")
 
-On the field, Start moves the leader to the back of the front row and the next member steps up; B + Start
-turns the other way. The field sprite and its colours follow the new leader, and so does everything the game
-reads from the first party slot, as when the order is changed in the menu. It is the same exchange the game's own party swap makes (`$80:E3CC`: the
-character's data moves, each slot keeps its place on the map) and it only works when you could walk: not in a
-menu, a message, a battle or a cutscene.
+On the field, the **Party rotate** button moves the leader to the back of the front row and the next member steps
+up; **Party rotate back** turns the other way. The field sprite and its colours follow the new leader, and so does
+everything the game reads from the first party slot, as when the order is changed in the menu. It is the same
+exchange the game's own party swap makes (`$80:E3CC`: the character's data moves, each slot keeps its place on the
+map) and it only works when you could walk: not in a menu, a message, a battle or a cutscene.
 
-L and R are not used: in the original they open pages of the field menu (the button layout at `$7E:500C`).
-Start does nothing on the field in the original, with one exception that keeps priority: on the world map,
-once a particular key item is held (`$87:A1BF`), Start has its own use there.
+The two buttons are the port's own, never the SNES pad's: R3 and L3 (the stick clicks) on a controller and E and Q
+on the keyboard by default. Change them in the launcher (the Controllers page and Keyboard) or in the in-game
+controls settings. No game button changes meaning: Start still opens the scroll map on the world map, and L and R
+still open their menu pages. (The first version used Start, which clashed with that map.)
+
+The **L and R** choice does it as the Definitive Edition hack and the GBA version do: R rotates forward and L back,
+and those two buttons then no longer open their menu pages (the button layout at `$7E:500C`).
 
 ### Looked into, nothing to switch
 
