@@ -227,7 +227,7 @@ static int covered(const Ppu *ppu, int layer, int sx, int sy)
         if (l == layer || (l == 1 && layer == 0) || !(ppu->screenEnabled[0] & (1 << l))) continue;
         for (int k = 0; k < 8; k++)
             for (int r = 0; r < 2; r++) {
-                const int cx = (sx + k * 8 + (ppu->hScroll[l] & 0x3FF)) >> 3, cy = (sy + r * 8 + (ppu->vScroll[l] & 0x3FF)) >> 3;
+                const int cx = (sx + k * 8 + (ppu->hScroll[l] & 0x3FF)) >> 3, cy = (sy + r * 8 + ((ppu->vScroll[l] + 1) & 0x3FF)) >> 3;
                 if (map_entry(ppu, l, cx, cy) & 0x3FF) return 1;
             }
     }
@@ -239,7 +239,7 @@ static int scan_layer(const Ppu *ppu, int L, uint32_t *px, int stride, int w, in
     s_layer = L;
     /* The count's "x" is its own tile ($80:E1DE writes $2058 under a blank $2003), not the letter x. */
     const uint16_t blank = s_top[0x7F];
-    const int hs = ppu->hScroll[L] & 0x3FF, vs = ppu->vScroll[L] & 0x3FF;
+    const int hs = ppu->hScroll[L] & 0x3FF, vs = (ppu->vScroll[L] + 1) & 0x3FF;   /* row 0 of the picture shows BG line vscroll + 1 */
     const int c0 = hs >> 3, r0 = vs >> 3;
 #define AT(c, r) (map_entry(ppu, L, c0 + (c), r0 + (r)) & 0x3FF)
     int drawn = 0;
@@ -291,7 +291,7 @@ static uint32_t layer_rgb(const Ppu *ppu, int layer, int pal, int idx)
 
 static int paint_icons(const Ppu *ppu, int L, uint32_t *px, int stride, int w, int h, int pillar)
 {
-    const int hs = ppu->hScroll[L] & 0x3FF, vs = ppu->vScroll[L] & 0x3FF, c0 = hs >> 3, r0 = vs >> 3;
+    const int hs = ppu->hScroll[L] & 0x3FF, vs = (ppu->vScroll[L] + 1) & 0x3FF, c0 = hs >> 3, r0 = vs >> 3;
 #define AT(c, r) (map_entry(ppu, L, c0 + (c), r0 + (r)) & 0x3FF)
     int drawn = 0;
     for (int row = 0; row + 1 < 28; row++)
