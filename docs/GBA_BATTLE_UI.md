@@ -92,7 +92,8 @@ Where it does not draw, and why:
   GBA panels show the faces anyway.
 - **Dialogue.** Neither version has faces in its text boxes. The GBA's script has no portrait code (its control
   codes are text, names, items and colours, per the Normmatt/bof charmap); when a party member speaks, the line
-  names the speaker in the text ("Nina: ..."). The GBA loads its face sheets only in battle and in its menus. With
+  names the speaker in the text ("Nina: ..."). In the disassembly the face sheets are referenced only by the battle code and by one
+  asset loader that also loads the item icons and the text-box frame, never per text line. With
   nothing to map a text block to, adding faces would mean guessing the speaker from the words, which this port
   does not do.
 - A knocked-out member's face is not dimmed in the menus, as the SNES game does not dim it there either (its
