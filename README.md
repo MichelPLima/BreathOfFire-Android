@@ -68,6 +68,9 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 - **Colour-blind filters** (correct or simulate protan, deutan, tritan) with a live before/after split.
 - **Palette packs:** human-made recolours of characters and enemies, applied to the picture only
   ([docs/PALETTE_PACKS.md](docs/PALETTE_PACKS.md)).
+- **GBA battle UI** (optional): the Game Boy Advance version's party panels in battle (portraits, gold
+  HP/AP numbers, red and green bars). Uses your own Breath of Fire (USA) GBA ROM, chosen in the Companion
+  or the in-game settings; no GBA data is included ([docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md)).
 
 ### Play
 - **Text speed:** Original, Fast or Instant.
@@ -245,6 +248,9 @@ This project stands on other people's work. Thank you to all of them.
 - [Breath of Fire Definitive Edition](https://www.romhacking.net/hacks/7597/), the fan hack (built on the
   *War of the Goddess* hack) whose item, gear and enemy names, gear icons and gameplay ideas the
   Definitive switches reimplement. Its rewritten script is not used.
+- **GBA battle UI (optional):** the look of *Breath of Fire* for Game Boy Advance (Capcom, 2001), read at
+  runtime from **your own** Breath of Fire (USA) GBA ROM. No GBA data is included. Asset locations were worked
+  out with the help of [Normmatt/bof](https://github.com/Normmatt/bof), the GBA disassembly, as a research reference.
 - Translations, applied from the player's own patch: **Hexagon Traduções** (Portuguese, Brazil),
   **Vegetal Translations** (Spanish), **Terminus Traduction** (French) and **Clomax** (Italian).
 
