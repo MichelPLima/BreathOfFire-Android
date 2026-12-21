@@ -630,6 +630,34 @@ uint32 BofDeFieldMagicDeis(CpuState *cpu, uint32 pc24)
     return 0;
 }
 
+/* $94:F5B8, the field cast of a healing spell (D = 0; $16 = the spell's place in the caster's list, $1A = the
+ * target's block): the original finds the effect by that place, in per-caster tables at $81:FF58 (Nina: 0 Cura,
+ * 5 Cura2, 10 Cura3, 11 Renew, 2 Heal, 14 Cura4, 19 RenewX, 20 CuraX; Bo: 6 Cura; Ox: 0 Cura3, 1 Heal), the table's
+ * position choosing the handler ($94:F614). With the hack's lists those places hold other spells, so a heal asked
+ * for a member and then did nothing (Bo's Cura, Nina's Cura2) or cast the wrong one. The hack rewrote this to look
+ * the spell up; here, on, the spell in the caster's list is mapped to the original's handler for it. Deis keeps
+ * the original's plain return (her Warp and Exit go their own way); anything else fails as in the original. */
+uint32 BofDeFieldCast(CpuState *cpu, uint32 pc24)
+{
+    if (!on()) return 0;
+    const uint8 *r = cpu->ram;
+    const uint16 caster = rd16(r, 0x0F0C);
+    const unsigned id = r[(uint16)(caster + 0x0E)];
+    cpu->Y = caster;
+    if (id == 7) return at(pc24, 0xF5D2);
+    static const uint8 kHandler[][2] = {   /* spell, the original's handler slot */
+        { 0x00, 0 }, { 0x05, 1 }, { 0x09, 3 }, { 0x0A, 4 }, { 0x0B, 5 }, { 0x0D, 6 }, { 0x12, 7 }, { 0x13, 8 },
+    };
+    const int spell = list_spell(id, r[0x0016]);
+    for (size_t k = 0; k < sizeof kHandler / sizeof kHandler[0]; k++)
+        if (kHandler[k][0] == spell) {
+            cpu->X = (uint16)(kHandler[k][1] * 2);
+            cpu->Y = rd16(r, 0x001A);
+            return at(pc24, 0xF611);
+        }
+    return at(pc24, 0xF5CE);
+}
+
 /* $87:A71A, a field step (D = the member): the Life armour ($211D worn), the Ivory charm ($2141) and the Cupid lyre
  * ($2144) each heal 1 HP, up to max HP, unless dead. RTS at $A741. */
 uint32 BofDeWalkHeal(CpuState *cpu, uint32 pc24)
@@ -733,7 +761,7 @@ void BofDeBalanceOnMachineReady(void)
     static const uint32 kHooks[] = {
         0x84DE9Au, 0x84D2C1u, 0x84D13Eu, 0x84D139u, 0x84D1F1u, 0x84D21Du, 0x84D523u, 0x84D0E1u, 0x83D4A1u,
         0x80DE6Cu, 0x83AA0Eu, 0x87A77Au, 0x84D784u, 0x84CDEEu, 0x80E0D9u, 0x87CBB5u, 0x94F6D5u, 0x83CABBu,
-        0x84D296u, 0x84D2CDu, 0x84D574u, 0x87A71Au, 0x83D614u, 0x84D79Bu, 0x87ED24u, 0x83CBF3u, 0x87CB31u, 0x87C9C8u,
+        0x84D296u, 0x84D2CDu, 0x84D574u, 0x87A71Au, 0x83D614u, 0x84D79Bu, 0x87ED24u, 0x83CBF3u, 0x87CB31u, 0x87C9C8u, 0x94F5B8u,
         0x87F637u, 0x87F753u, 0x87940Fu,   /* shared with the randomizer (src/bof_rando.c) */
     };
     for (size_t i = 0; i < sizeof kHooks / sizeof kHooks[0]; i++) arm(kHooks[i]);
