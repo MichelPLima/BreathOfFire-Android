@@ -219,6 +219,23 @@ static int draw_cell(const Ppu *ppu, uint32_t *px, int stride, int w, int h, int
     return 1;
 }
 
+/* The palette the game printed a cell's text in: the one most of its inked tiles (not blank $000 or space $003) carry.
+ * Not simply the first column: the game leaves blank tiles with another palette's bits behind (the equip screen's
+ * slot and list cursors leave palette 2, the gold one, under a cell's first letter), and colour 3 of that palette,
+ * painted as the cell's background, is a gold bar no one sees in the game. */
+static int cell_pal(const Ppu *ppu, int layer, int col, int row, int n)
+{
+    int votes[8] = { 0 };
+    for (int k = 0; k < n; k++)
+        for (int r = 0; r < 2; r++) {
+            const uint16_t e = map_entry(ppu, layer, col + k, row + r);
+            if ((e & 0x3FF) != 0 && (e & 0x3FF) != 3) votes[(e >> 10) & 7]++;
+        }
+    int best = (map_entry(ppu, layer, col, row + 1) >> 10) & 7;
+    for (int p = 0; p < 8; p++) if (votes[p] > votes[best]) best = p;
+    return best;
+}
+
 /* A tile of a layer in front over any of the cell's 16 tiles (a popup window): leave the cell alone. In front of
  * BG2 is BG1; BG3 is checked for both (its windows open over the lists). */
 static int covered(const Ppu *ppu, int layer, int sx, int sy)
@@ -270,7 +287,7 @@ static int scan_layer(const Ppu *ppu, int L, uint32_t *px, int stride, int w, in
             if (!found) continue;
             const int sx = col * 8 - (hs & 7), sy = row * 8 - (vs & 7);
             if (sx < 0 || sx + 64 > 256 || sy < 0 || sy + 16 > 224 || covered(ppu, L, sx, sy)) continue;
-            const int pal = (map_entry(ppu, L, c0 + col, r0 + row + 1) >> 10) & 7;
+            const int pal = cell_pal(ppu, L, c0 + col, r0 + row, 8);
             if (draw_cell(ppu, px, stride, w, h, pillar, sx, sy, pal, name, digit)) { drawn = 1; col += 7; }
         }
     }
@@ -320,7 +337,7 @@ static int paint_icons(const Ppu *ppu, int L, uint32_t *px, int stride, int w, i
             if (!match) continue;
             const int sx = col * 8 - (hs & 7), sy = row * 8 - (vs & 7);
             if (sx < 0 || sx + 8 > 256 || sy < 0 || sy + 16 > 224) continue;
-            const int pal = (map_entry(ppu, L, c0 + col, r0 + row + 1) >> 10) & 7;
+            const int pal = cell_pal(ppu, L, c0 + col, r0 + row, 3);
             const uint32_t bg = layer_rgb(ppu, L, pal, 3);
             for (int y = 0; y < 16; y++)
                 for (int x = 0; x < 8; x++) {
