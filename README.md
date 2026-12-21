@@ -68,8 +68,9 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 - **Colour-blind filters** (correct or simulate protan, deutan, tritan) with a live before/after split.
 - **Palette packs:** human-made recolours of characters and enemies, applied to the picture only
   ([docs/PALETTE_PACKS.md](docs/PALETTE_PACKS.md)).
-- **GBA battle UI** (optional): the Game Boy Advance version's party panels in battle (portraits, gold
-  HP/AP numbers, red and green bars). Uses your own Breath of Fire (USA) GBA ROM, chosen in the Companion
+- **GBA battle UI** (optional): the Game Boy Advance version's battle look: party panels (portraits, gold
+  HP/AP numbers, red and green bars), the command window with its lavender highlight, the portrait-and-level
+  header, and gold-framed gradient windows in the GBA font for messages, names and lists. Uses your own Breath of Fire (USA) GBA ROM, chosen in the Companion
   or the in-game settings; no GBA data is included ([docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md)).
 
 ### Play

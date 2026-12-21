@@ -1,8 +1,9 @@
 # GBA battle UI: uses your own GBA ROM
 
-An optional look for battles: the party's status panels from the **Game Boy Advance** release of
-Breath of Fire (Capcom, 2001) along the bottom of the battle screen, one per front-row member, each
-with the member's portrait, gold HP and AP numbers, and a red HP bar and a green AP bar. It is off by
+An optional look for battles, from the **Game Boy Advance** release of Breath of Fire (Capcom, 2001):
+the party's status panels along the bottom (portrait, gold HP and AP numbers, a red HP bar and a green
+AP bar), the GBA command window with its lavender highlight, the portrait-and-level header, and the
+GBA's gold-framed gradient windows with its own font for messages, names and lists. It is off by
 default; with it off the game looks exactly as before.
 
 ## It needs your own GBA ROM
@@ -33,20 +34,36 @@ the file is missing or fails a check, the game quietly keeps the SNES look and l
 
 ## What changes, and what does not
 
-- Only the picture changes. Controls, menus, the command bar, messages and lists are the game's own,
-  and they stay in front of the panels.
-- While a member's commands are chosen, that member's panel shows at the left, where the game shows its
-  box; while actions play, every front-row member has a panel.
-- The numbers are the game's live ones, so they count down with its own HP drain. Values over 999
-  (uncapped or Definitive play) use a fourth cell or a narrower five-digit form.
-- A defeated member's portrait is dimmed, as on the GBA. A dragon form or a fusion keeps the member's
-  own portrait.
-- In widescreen the panels sit over the centred 4:3 battle, as the game's boxes do. Our enemy HP bars
-  stay as they are.
-- Saves, save states, replays, netplay, RetroAchievements and Archipelago are not affected.
+Only the picture changes. The controls, the cursor and everything the game decides are the SNES
+game's own; the GBA windows are drawn over the SNES picture from what the game shows.
 
-Not yet: the GBA command window, header and message windows and the target reticle. They keep the SNES
-look for now.
+- **Command window.** While a member's command is chosen, the GBA command window sits over the
+  battlefield where the GBA puts it, with the GBA's lavender bar on the game's cursor. The party bar
+  is the GBA's three-column window: FGHT, STAT, ORDR and SWAP in the middle, AUTO down the left,
+  RUN down the right (the GBA's words; STAT, ORDR and SWAP are new four-letter words for commands the
+  GBA does not have). A member's actions are ATTK, DFND, SPEL and ITEM. The mouse (Mouse in menus)
+  clicks these words.
+- **Header.** Above it, the member's 32x32 GBA portrait and "Name LV.nn" in the GBA's thin font.
+  Names the font lacks fall back to the game's own letters.
+- **Party panels.** During command choice and targeting all four front-row panels show along the
+  bottom, as on the GBA; the member a spell or item is aimed at has its panel raised, as on the GBA.
+  While actions play, the panels sit under the game's action window. Values over 999 (uncapped or
+  Definitive play) use a fourth cell or a narrower five-digit form. A defeated member's portrait is
+  dimmed; a dragon form or a fusion keeps the member's own portrait.
+- **Enemy target.** The targeted enemy's name shows in a GBA name window at the top. The GBA has no
+  target reticle (the gold ring in some GBA screenshots is a spell effect), so none is added. Our
+  enemy HP bars stay as they are, in place of the GBA's small enemy gauge.
+- **Every other battle window** (attack names such as "Slam", the action window, the spell and item
+  lists, their description and AP windows, the victory message) is redrawn in the GBA style: the GBA's
+  gold frame and diagonal gradient, and the game's text in the GBA's bold font. Icons, the list
+  cursor, the scroll arrow and the action window's HP bar are the game's own pixels on the GBA
+  window, so lists keep the SNES layout (three columns) rather than the GBA's two.
+- **Definitive names** show in full in the lists ("Antidote x9"), as they do with the SNES look.
+- **Translations:** the translations change the game's font and text codes, so with a translation the
+  windows get the GBA frame and gradient but keep the game's own letters.
+- In widescreen (16:9 to 32:9) everything sits over the centred 4:3 battle, as the game's windows do.
+- Saves, save states, replays, netplay, RetroAchievements and Archipelago are not affected; the
+  settings menu and the Field Guide open over a battle as before.
 
 ## Credit
 
