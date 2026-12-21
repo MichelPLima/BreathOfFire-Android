@@ -87,6 +87,7 @@ page.
 </p>
 <p align="center">
   <img src="docs/images/gba-ui-target.png" alt="The optional GBA battle UI: the targeted enemy's name in a GBA window, with the four GBA party panels below" width="49%">
+  <img src="docs/images/gba-portraits.png" alt="The SNES field menu's party list with the optional GBA portraits" width="49%">
 </p>
 <p align="center">
   <img src="docs/images/ultrawide-32-9.png" alt="The world map by the waterfall at 32:9 ultrawide" width="98%">
@@ -98,7 +99,8 @@ page.
 The widescreen shots are the game's own picture at 16:9 (no shader); the menus are shown as they appear in play.
 The ultrawide shot is the same game at 32:9. The shader strip is one frame at full size: no shader, **CRT Soft**
 (built in) and **CRT-Royale** (ready-built release). The Kaiser battle shot has the stat and damage uncap on
-(Ryu's ATK was raised for the picture). The three GBA shots are the optional **GBA battle UI**, drawn from the
+(Ryu's ATK was raised for the picture). The three GBA battle shots are the optional **GBA battle UI**, and the menu
+shot the optional **GBA portraits**, both with **GBA colours: Corrected** (the default), drawn from the
 player's own GBA ROM (none of its data is in this repository or the download).
 
 ## Features
@@ -125,6 +127,8 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
   HP/AP numbers, red and green bars), the command window with its lavender highlight, the portrait-and-level
   header, and gold-framed gradient windows in the GBA font for messages, names and lists. Uses your own Breath of Fire (USA) GBA ROM, chosen in the Companion
   or the in-game settings; no GBA data is included ([docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md)).
+  **GBA colours:** Corrected (default) tones the GBA art down for modern screens, since it was made for the
+  GBA's unlit screen; As on the GBA keeps the ROM's colours.
 - **GBA portraits** (optional, Portraits: SNES / GBA): the GBA version's faces in the menus' party list, Equip,
   Magic, ST, Order and Swap, same size and place as the SNES faces; works with either battle look. Same GBA ROM
   ([docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md#gba-portraits-in-the-snes-menus)).
