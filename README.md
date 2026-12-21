@@ -29,10 +29,43 @@ original never had. Settings live in the Breath of Fire Companion Launcher
    Or install it from [**RecompLauncher**](https://recomplauncher.com).
 2. Run **Breath of Fire Companion.exe**, pick your own **Breath of Fire (USA)** SNES ROM (`.sfc`/`.smc`) and
    press **Play**.
-3. Change anything in the Companion or in game with **Esc** (or **Select+L** on a controller). Updates come
+3. Change settings in the Companion, or **while playing with Esc** (or **Select+L** on a controller): see
+   [Controls and the in-game menu](#controls-and-the-in-game-menu). Updates come
    from the Companion's **Update** button and keep your saves and settings.
 
 Windows 10/11, 64-bit. Questions people ask a lot are answered in the [FAQ](#faq).
+
+## Controls and the in-game menu
+
+> **Press Esc in game** (or **Select+L** on a controller) for the **in-game settings menu**. Nearly everything
+> in the Companion is also there: display, widescreen, shaders, text speed, battles, music and the jukebox,
+> the Field Guide, gameplay switches, language and more, changed while you play. A few things, like key
+> rebinding, the ROM and updates, are in the Companion only.
+
+Every key and button below can be rebound in the Companion (**Keyboard**, **Controllers** and **Hotkeys**
+pages). Controllers work as plugged in: see [docs/CONTROLS.md](docs/CONTROLS.md) for handhelds and the A/B
+layout.
+
+| Keyboard | SNES button | | Hotkey | Default |
+|---|---|---|---|---|
+| Arrow keys | D-pad | | **In-game settings** | **Esc** |
+| X | A (confirm) | | Field Guide (automap, bestiary) | M |
+| Z | B (cancel, hold to run) | | Fast-forward (hold) | Tab |
+| S | X (menu) | | Rewind (hold) | Backspace |
+| A | Y | | Save state, slots 1-10 | Shift+F1 to Shift+F10 |
+| C / V | L / R | | Load state, slots 1-10 | F1 to F10 |
+| Enter | Start | | Save-state menu | F11 |
+| Right Shift | Select | | Pause / pause and dim | Shift+P / P |
+| Q / E | Party rotate (if on) | | Window or fullscreen | Alt+Enter |
+| | | | Window size | Ctrl+Up / Ctrl+Down |
+| | | | Volume | Keypad + / Keypad - |
+| | | | Screenshot | Print Screen |
+| | | | Show speed | F |
+| | | | Reset | Ctrl+R |
+
+**On a controller:** **Select+L** opens the in-game settings, **Select+R3** rewinds, and **L3 / R3** rotate
+the party when Party rotate is on. The Field Guide can be put on a controller button on the **Controllers**
+page.
 
 ## Screenshots
 
