@@ -219,6 +219,7 @@ void BofHudOnMachineReady(void)
         if (*e == ',') e++;
     }
 
+    snes_hud_register_draw(BofGbaPortraitsDraw);   /* the faces first: the menu notes go over them */
     snes_hud_register_draw(draw_menus);
     snes_hud_register_draw(draw_enemy_hp);
     snes_hud_register_draw(BofGbaUiDraw);   /* under the captions and the timer */

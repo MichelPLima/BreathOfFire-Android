@@ -1,5 +1,6 @@
-/* GBA battle UI (battle_ui.txt, gba_rom.txt, gba_colors.txt; launcher rows Battles > GBA ROM, Battle UI and GBA colours;
- * in-game BATTLE UI and GBA COLOURS).
+/* GBA battle UI and GBA portraits (battle_ui.txt, portraits.txt, gba_rom.txt, gba_colors.txt; launcher rows Battles >
+ * GBA ROM, Battle UI, Portraits and GBA colours; in-game BATTLE UI, GBA COLOURS and PORTRAITS). Portraits: see the
+ * section of that name below.
  *
  * Optional, off by default: the party's status panels from the Game Boy Advance release of Breath of Fire, drawn
  * by the HUD layer (snes_hud.h) over the battle screen's bottom strip. The art is read at start-up from the
@@ -243,6 +244,20 @@ static void ui_set(void *ud, int v)
     write_word("battle_ui.txt", line);
 }
 static int ui_dimmed(void *ud) { (void)ud; return s_status != kGbaOk; }
+
+/* Portraits (portraits.txt): "snes" (the default, also when the file is missing) or "gba". Independent of Battle UI. */
+static int s_ports;
+static int ports_get(void *ud) { (void)ud; return s_ports; }
+static void ports_set(void *ud, int v)
+{
+    (void)ud;
+    if (v < 0 || v > 1 || v == s_ports) return;
+    if (v == 1 && s_status != kGbaOk) return;   /* GBA needs the verified ROM: the row stays on SNES */
+    s_ports = v;
+    char line[16];
+    snprintf(line, sizeof line, "%s\n", kUiWords[v]);
+    write_word("portraits.txt", line);
+}
 
 /* GBA colours (gba_colors.txt): "gba" (the default, also when the file is missing) or "corrected". */
 static const char *const kColorWords[] = { "gba", "corrected" };
@@ -1041,6 +1056,106 @@ int BofGbaUiCommandAt(int kind, int x, int y)
     return -1;
 }
 
+/* ---------------------------------------------------------------- Portraits: GBA (portraits.txt)
+ *
+ * The SNES game's own 32x32 faces, outside battle: the party list under the field menu bar, the status sheet (ST),
+ * Order, Swap and the shops' party windows. Every one is the same 4x4 block of BG1 or BG2 tiles: character id n is
+ * tiles $280 + 16n ... $28F + 16n, laid row by row, all in one palette (verified in VRAM dumps of each screen: the
+ * game loads each member's face into the slot of its id, wherever the screen puts it). The GBA's 32x32 face of the
+ * same id (its ids are the SNES ones, as the battle panels use) is drawn 1:1 over it, pixel for pixel in the same
+ * square, so nothing else on the screen moves or is covered. A pixel of the face that a layer in front of it hides
+ * (a window opened over the list) stays hidden: each pixel is checked against the layers the PPU draws in front. */
+
+enum { kPortTile0 = 0x280, kPortIds = 8 };
+
+int BofGbaPortraitsActive(void) { return s_ports && s_status == kGbaOk; }
+
+/* The colour index (0 transparent) of BG layer `layer` at picture pixel (x, y), and its tile's priority bit. Mode 1:
+ * BG1 and BG2 are 4bpp, BG3 2bpp; 16x16 tiles are not used by this game's menus and count as transparent. */
+static int bg_pixel(const Ppu *ppu, int layer, int x, int y, int *prio)
+{
+    *prio = 0;
+    if (PPU_bigTiles(ppu, layer)) return 0;
+    const int mx = (x + (ppu->hScroll[layer] & 0x3FF)) & 0x3FF, my = (y + (ppu->vScroll[layer] & 0x3FF) + 1) & 0x3FF;
+    const uint16_t e = map_entry(ppu, layer, mx >> 3, my >> 3);
+    *prio = (e >> 13) & 1;
+    const int bpp = layer < 2 ? 4 : 2;
+    const int fx = (e & kFlipH) ? 7 - (mx & 7) : (mx & 7), fy = (e & kFlipV) ? 7 - (my & 7) : (my & 7);
+    const unsigned base = PPU_bgTileAdr(ppu, layer) + (unsigned)(e & 0x3FF) * (unsigned)(bpp * 4);
+    const uint16_t p01 = ppu->vram[(base + (unsigned)fy) & 0x7FFF];
+    int v = ((p01 >> (7 - fx)) & 1) | ((p01 >> (15 - fx)) & 1) << 1;
+    if (bpp == 4) {
+        const uint16_t p23 = ppu->vram[(base + 8u + (unsigned)fy) & 0x7FFF];
+        v |= ((p23 >> (7 - fx)) & 1) << 2 | ((p23 >> (15 - fx)) & 1) << 3;
+    }
+    return v;
+}
+
+/* Whether a layer the PPU draws in front of the face (mode 1, main screen) shows an opaque pixel at (x, y). */
+static int face_hidden(const Ppu *ppu, int layer, int prio, int x, int y)
+{
+    const unsigned on = ppu->screenEnabled[0];
+    int p;
+    const int other = layer ^ 1;   /* BG1 over BG2 at the same priority; a high BG2 over a low BG1 */
+    if ((on & (1u << other)) && bg_pixel(ppu, other, x, y, &p) &&
+        (other == 0 ? p >= prio : (p && !prio))) return 1;
+    if ((on & 4u) && PPU_bg3priority(ppu) && bg_pixel(ppu, 2, x, y, &p) && p) return 1;   /* BG3 high, in front of all */
+    return 0;
+}
+
+/* Character id of the face whose top-left cell is (col, row) of `layer`'s map, or -1. */
+static int face_at(const Ppu *ppu, int layer, int col, int row)
+{
+    const uint16_t e0 = map_entry(ppu, layer, col, row);
+    const int t0 = e0 & 0x3FF;
+    if (t0 < kPortTile0 || t0 >= kPortTile0 + 16 * kPortIds || (t0 - kPortTile0) & 15 || (e0 & (kFlipH | kFlipV))) return -1;
+    for (int k = 1; k < 16; k++) {
+        const uint16_t e = map_entry(ppu, layer, col + (k & 3), row + (k >> 2));
+        if ((e & 0x3FF) != t0 + k || (e & 0xFC00) != (e0 & 0xFC00)) return -1;
+    }
+    return (t0 - kPortTile0) >> 4;
+}
+
+static int s_ports_logged = -1;
+
+int BofGbaPortraitsDraw(uint32_t *px, int stride, int w, int h)
+{
+    const Ppu *ppu = g_ppu;
+    if (!BofGbaPortraitsActive() || !ppu || PPU_forcedBlank(ppu) || !PPU_brightness(ppu)) return 0;
+    if (PPU_mode(ppu) != 1 || (g_ram[0x0088] & 0x80)) return 0;   /* the field's menus (battle has no faces here) */
+    Canvas cv = { px, stride, w, h, 0, PPU_brightness(ppu) };
+    const int fw = w / 2;
+    cv.ox = fw > 256 ? 2 * ((fw - 256) / 2) : 0;
+    s_mask_on = 0;
+    int drew = 0, found = 0;
+    for (int layer = 0; layer < 2; layer++) {
+        if (!(ppu->screenEnabled[0] & (1u << layer))) continue;
+        const int hs = ppu->hScroll[layer] & 0x3FF, vs = ppu->vScroll[layer] & 0x3FF;
+        /* every map cell that can reach the picture (with the scroll's fine offset) */
+        for (int r = 0; r < 30; r++)
+            for (int c = 0; c < 33; c++) {
+                const int col = ((hs >> 3) + c) & 63, row = (((vs + 1) >> 3) + r) & 63;
+                const int id = face_at(ppu, layer, col, row);
+                if (id < 0) continue;
+                found |= 1 << id;
+                const int x0 = ((hs >> 3) + c) * 8 - hs, y0 = ((((vs + 1) >> 3) + r) * 8) - (vs + 1);
+                const int prio = (map_entry(ppu, layer, col, row) >> 13) & 1;
+                for (int y = 0; y < 32; y++)
+                    for (int x = 0; x < 32; x++) {
+                        const int sx = x0 + x, sy = y0 + y;
+                        if (sx < 0 || sx > 255 || sy < 0 || sy > 223 || face_hidden(ppu, layer, prio, sx, sy)) continue;
+                        plot(&cv, sx, sy, s_port_rgb[id][s_big[id][y][x]]);
+                    }
+                drew = 1;
+            }
+    }
+    if (getenv("BOF_HUD_LOG") && s_ports_logged != found) {
+        s_ports_logged = found;
+        fprintf(stderr, "[gbaui] portraits: ids drawn mask %02x\n", found);
+    }
+    return drew;
+}
+
 /* ---------------------------------------------------------------- wiring */
 
 void BofGbaUiOnMachineReady(void)
@@ -1054,12 +1169,16 @@ void BofGbaUiOnMachineReady(void)
     e = getenv("BOF_GBA_COLORS");   /* tests; never saved */
     if (e) snprintf(word, sizeof word, "%s", e);
     s_colors = !strcmp(word, "corrected");
+    read_first_line("portraits.txt", word, sizeof word);
+    e = getenv("BOF_PORTRAITS");   /* tests; never saved */
+    if (e) snprintf(word, sizeof word, "%s", e);
+    s_ports = !strcmp(word, "gba");
     read_first_line("gba_rom.txt", s_path, sizeof s_path);
     e = getenv("BOF_GBA_ROM");
     if (e) snprintf(s_path, sizeof s_path, "%s", e);
     s_status = load_rom(s_path);
     update_label();
-    if (s_status != kGbaNotSet && (s_gba || s_status != kGbaOk)) log_status();
+    if (s_status != kGbaNotSet && (s_gba || s_ports || s_status != kGbaOk)) log_status();
 
     SnesSettingItem it;
     memset(&it, 0, sizeof it);
@@ -1087,6 +1206,20 @@ void BofGbaUiOnMachineReady(void)
     it.help = "The colours of the GBA panels. The GBA's art was made for its unlit screen, so on a modern monitor it can look "
               "bright and saturated. AS ON THE GBA (default): the ROM's colours unchanged. CORRECTED: a standard GBA "
               "screen colour correction, softer and warmer (gold turns tan, blue turns teal). Only the GBA art changes, never the SNES picture. Applies at once.";
+    snes_settings_menu_add(&it);
+
+    memset(&it, 0, sizeof it);
+    it.kind = kSnesSetting_Choice;
+    it.label = "PORTRAITS";
+    it.choices = kUiTexts;
+    it.count = 2;
+    it.get = ports_get;
+    it.set = ports_set;
+    it.dimmed = ui_dimmed;
+    it.indent = 1;
+    it.help = "GBA: the party's faces in the menus (the party list, ST, Order, Swap, shops) are the Game Boy Advance "
+              "version's, the same size and place as the SNES ones. Works with either Battle UI. Needs your own Breath "
+              "of Fire (USA) GBA ROM; until then it stays SNES. Applies at once.";
     snes_settings_menu_add(&it);
 
 #ifdef _WIN32

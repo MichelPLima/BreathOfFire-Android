@@ -17,6 +17,10 @@ int BofGbaUiDraw(uint32_t *px, int stride, int w, int h);
 /* The mouse's cells over the GBA command windows: the game's cursor index under (x, y) of the 256x224 picture, -1 for
  * none, or -2 when the GBA look is off. kind 0: the party bar ($0F04), 1: the actions after Fight ($0F05). */
 int BofGbaUiCommandAt(int kind, int x, int y);
+/* Nonzero while Portraits is GBA and the GBA ROM is verified (portraits.txt; independent of Battle UI). */
+int BofGbaPortraitsActive(void);
+/* The HUD draw element: the GBA's 32x32 faces over the SNES menus' own faces, 1:1 in their place. */
+int BofGbaPortraitsDraw(uint32_t *px, int stride, int w, int h);
 
 #ifdef __cplusplus
 }
