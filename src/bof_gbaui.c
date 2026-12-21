@@ -942,6 +942,29 @@ static int battle_state(void)
     return kStateOther;
 }
 
+/* The frames between the command screens (issue #5). While commands are chosen, the game animates its own strip
+ * windows between one screen and the next: the icon bar opening at the start of a turn ($0F01 = $02-$06), the bar
+ * giving way to the actions ($0A, then $0C until $0F0C = 4), the actions going back to the bar ($0E), a sub-menu
+ * opening and closing ($10, $14), the pause after an action is chosen ($26), the member box sliding to the next
+ * member ($0A), and the windows closing once every command is in ($1E while $0F02 is 0 or 2, before any action
+ * plays). Those frames belong to the GBA screens on either side of them, so they are drawn the same way: the strip
+ * holds only the panels, and only a window that reaches above the strip (a list, a description) shows.
+ * A sub-menu that is up ($12: the item icons, a list, a spell's target) and everything after the commands keep the
+ * game's own windows in the GBA style, as before. */
+static int command_transition(void)
+{
+    const uint8_t *r = g_ram;
+    switch (r[0x0F01]) {
+    case 0x02: case 0x04: case 0x06: case 0x0A: case 0x0C: case 0x0E: case 0x10: case 0x14: case 0x26: return 1;
+    case 0x1E: return r[0x0F02] <= 0x02;
+    default: return 0;
+    }
+}
+
+/* The command screen shown last (kStateBar or kStateActs, or -1): held over the frames between it and the next
+ * screen, so the GBA command window does not blink out while the game swaps its own windows. */
+static int s_hold = -1;
+
 static int s_logged = -1;
 
 int BofGbaUiDraw(uint32_t *px, int stride, int w, int h)
@@ -973,9 +996,12 @@ int BofGbaUiDraw(uint32_t *px, int stride, int w, int h)
     cv.ox = fw > 256 ? 2 * ((fw - 256) / 2) : 0;
 
     const int state = battle_state();
+    const int transition = state == kStateOther && command_transition();
+    if (state == kStateBar || state == kStateActs) s_hold = state;
+    else if (!transition) s_hold = -1;
     const int panel_y = box_r >= 0 ? 8 * (box_r - 2) - 1 - s_vs + 2 : kPanelY;
     int drew = 0;
-    if (state != kStateOther) {
+    if (state != kStateOther || transition) {
         /* The GBA's way: the strip holds only the party's panels (every front-row member, as on the GBA); the command
          * windows, the header and the target's name sit over the battle, and the game's windows in the strip are
          * hidden. A window that reaches above the strip (the item description) stays, in the GBA style. */
@@ -990,9 +1016,9 @@ int BofGbaUiDraw(uint32_t *px, int stride, int w, int h)
         reskin_windows(&cv, ppu, strip_row);
         int m = g_ram[0x0F2B];
         if (m > 3 || !g_ram[0x1000 + m * 0xA0]) m = 0;
-        if (state == kStateBar || state == kStateActs) {
+        if (state == kStateBar || state == kStateActs || (transition && s_hold >= 0)) {
             draw_header(&cv, ppu, 0x1000u + (unsigned)m * 0xA0u);
-            draw_command(&cv, state == kStateActs);
+            draw_command(&cv, (transition ? s_hold : state) == kStateActs);
         } else if (state == kStateEnemy) {
             /* the target's name, from the game's own target window (the lowest one in the strip) */
             const Win *best = NULL;
@@ -1033,9 +1059,10 @@ int BofGbaUiDraw(uint32_t *px, int stride, int w, int h)
         reskin_windows(&cv, ppu, -1);
         if (s_nwins) drew = 1;
     }
-    if (getenv("BOF_HUD_LOG") && s_logged != (state << 8 | count << 4 | s_nwins)) {
-        s_logged = state << 8 | count << 4 | s_nwins;
-        fprintf(stderr, "[gbaui] state %d, %d box(es) (bottom row %d), %d window(s):", state, count, box_r, s_nwins);
+    if (getenv("BOF_HUD_LOG") && s_logged != (g_ram[0x0F01] << 12 | state << 8 | count << 4 | s_nwins)) {
+        s_logged = g_ram[0x0F01] << 12 | state << 8 | count << 4 | s_nwins;
+        fprintf(stderr, "[gbaui] f=%d $0F01=%02X state %d%s, %d box(es) (bottom row %d), %d window(s):", snes_frame_counter,
+                g_ram[0x0F01], state, transition ? " (between screens)" : "", count, box_r, s_nwins);
         for (int i = 0; i < s_nwins; i++) fprintf(stderr, " %d,%d-%d,%d%s", s_wins[i].r0, s_wins[i].c0, s_wins[i].r1, s_wins[i].c1, s_wins[i].full ? "" : "p");
         fputc('\n', stderr);
     }

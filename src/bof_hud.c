@@ -18,7 +18,8 @@
  *
  * Tests: BOF_HUD_SHOT="<frame>:<name>,..." with BOF_HUD_SHOT_DIR=<dir> writes <name>.hud.bmp, the field at twice its
  * size with the HUD composited over it as the host would, at the end of the emulated frame whose snes_frame_counter
- * is <frame> (the frame numbers a script's "dump" lines log). BOF_ENEMY_HP=off|bar|numbers overrides the option. */
+ * is <frame> (the frame numbers a script's "dump" lines log); "<first>-<last>:<name>" writes <name>_<frame>.hud.bmp for
+ * every frame of the range. BOF_ENEMY_HP=off|bar|numbers overrides the option. */
 #include "bof_hud.h"
 
 #include <stdio.h>
@@ -145,7 +146,7 @@ static int draw_captions(uint32_t *px, int stride, int w, int h) { return BofTts
 
 /* ---------------------------------------------------------------- test shots */
 
-typedef struct Shot { uint32_t frame; char name[48]; } Shot;
+typedef struct Shot { uint32_t frame, last; char name[48]; } Shot;
 static Shot s_shots[32];
 static int s_shot_count;
 static char s_shot_dir[512];
@@ -191,8 +192,15 @@ static void write_shot(const uint8_t *field, const char *name)
 void BofHudEndSimFrame(const uint8_t *field, unsigned number)
 {
     (void)number;
-    for (int i = 0; i < s_shot_count; i++)
-        if (s_shots[i].frame == (uint32_t)snes_frame_counter) write_shot(field, s_shots[i].name);
+    const uint32_t n = (uint32_t)snes_frame_counter;
+    for (int i = 0; i < s_shot_count; i++) {
+        const Shot *s = &s_shots[i];
+        if (n < s->frame || n > s->last) continue;
+        if (s->last == s->frame) { write_shot(field, s->name); continue; }
+        char name[64];
+        snprintf(name, sizeof name, "%s_%06u", s->name, n);
+        write_shot(field, name);
+    }
 }
 
 /* ---------------------------------------------------------------- wiring */
@@ -213,7 +221,10 @@ void BofHudOnMachineReady(void)
     while (e && *e && s_shot_count < (int)(sizeof s_shots / sizeof s_shots[0])) {
         Shot *s = &s_shots[s_shot_count];
         int used = 0;
-        if (sscanf(e, "%u:%47[^,]%n", &s->frame, s->name, &used) < 2) break;
+        if (sscanf(e, "%u-%u:%47[^,]%n", &s->frame, &s->last, s->name, &used) == 3 && s->last >= s->frame) {
+        } else if (used = 0, sscanf(e, "%u:%47[^,]%n", &s->frame, s->name, &used) >= 2) {
+            s->last = s->frame;
+        } else break;
         s_shot_count++;
         e += used;
         if (*e == ',') e++;
