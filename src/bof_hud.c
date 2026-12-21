@@ -9,6 +9,7 @@
  *                   point (+$06/+$09 minus the BG1 camera $0CC6/$0CC9). An enemy is "seen" only while a sprite of the
  *                   frame's OAM covers the space just above that point, so one that has not appeared yet, has left or
  *                   is hidden gets no bar. Bar + numbers adds HP/max under it. Unknown HP ($FFFF) shows "??".
+ *   GBA battle UI   src/bof_gbaui.c (option, off by default): the GBA release's party panels over the battle strip.
  *   speedrun timer  src/bof_timer.c, in the corner its option names.
  *   captions        src/bof_tts.c: the page being read aloud.
  *
@@ -35,6 +36,7 @@
 #include "bof_bagnames.h"
 #include "bof_timer.h"
 #include "bof_tts.h"
+#include "bof_gbaui.h"
 
 static uint16_t rd16(unsigned a) { return (uint16_t)(g_ram[a] | g_ram[a + 1] << 8); }
 
@@ -219,6 +221,7 @@ void BofHudOnMachineReady(void)
 
     snes_hud_register_draw(draw_menus);
     snes_hud_register_draw(draw_enemy_hp);
+    snes_hud_register_draw(BofGbaUiDraw);   /* under the captions and the timer */
     snes_hud_register_draw(draw_captions);
     snes_hud_register_draw(draw_timer);
 
@@ -233,4 +236,6 @@ void BofHudOnMachineReady(void)
     it.help = "In battle, a bar under each enemy you can see shows its HP, falling as the game takes damage off. "
               "Bar + numbers adds the HP under it. Applies at once.";
     snes_settings_menu_add(&it);
+
+    BofGbaUiOnMachineReady();   /* BATTLE UI and the GBA ROM rows, after ENEMY HP */
 }

@@ -1,0 +1,22 @@
+#ifndef BOF_GBAUI_H
+#define BOF_GBAUI_H
+
+/* GBA battle UI (src/bof_gbaui.c): the GBA release's party panels in battle, read from the player's own GBA ROM. */
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Reads battle_ui.txt and gba_rom.txt, verifies the GBA ROM and adds the settings rows. */
+void BofGbaUiOnMachineReady(void);
+/* Nonzero while Battle UI is GBA and the GBA ROM is verified. */
+int BofGbaUiActive(void);
+/* The HUD draw element (snes_hud.h draw form): the panels over the battle strip. */
+int BofGbaUiDraw(uint32_t *px, int stride, int w, int h);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

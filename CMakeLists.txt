@@ -69,6 +69,7 @@ add_executable(BreathOfFireSNESRecomp
     src/bof_confirm.c
     src/bof_menuinfo.c
     src/bof_hud.c
+    src/bof_gbaui.c
     src/bof_statspanel.c
     src/bof_ffaudio.c
     src/bof_jukebox.c
