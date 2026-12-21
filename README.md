@@ -215,11 +215,18 @@ windows. It needs your own Breath of Fire (USA) **GBA** ROM, because none of its
 battle interface changes; sprites, music and the rest of the game stay SNES. See
 [docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md).
 
+**Are there item descriptions?** Yes. Pick **?** (Help) in the item menu to see what an item does, with the
+accessory effects spelled out (e.g. ATK +10). With **Definitive names** on, items also have full names.
+
+**Is there an English retranslation?** No. The English script is the original, untouched (the Definitive
+Edition's rewritten dialogue is deliberately left out). Fan translations into Portuguese, Spanish, French and
+Italian can be applied from your own patch ([docs/LANGUAGES.md](docs/LANGUAGES.md)).
+
 **Does it change the story or the game's difficulty?** Not unless you turn something on. With every switch
 off it plays exactly like the original, bugs included (the [bug fixes](docs/BUGFIXES.md) are a switch too).
 
-**Linux, Mac, Steam Deck?** Only the Windows 64-bit build is made and tested. Proton/Wine on Linux or Steam
-Deck has not been tested yet: reports are welcome.
+**Linux, Mac, Steam Deck, Android?** Only the Windows 64-bit build is made and tested; there is no Android
+version. Proton/Wine on Linux or Steam Deck has not been tested yet: reports are welcome.
 
 **Was AI used?** Yes. The code, tools and docs were written with Claude. The game's graphics, music and text
 are Capcom's originals, read from your own ROM.
