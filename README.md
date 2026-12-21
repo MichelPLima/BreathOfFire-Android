@@ -22,6 +22,18 @@ original never had. Settings live in the Breath of Fire Companion Launcher
 > this project, in the repository or in any release. The recompiled C is
 > generated locally from your own copy and is never committed.
 
+## Quick start (players)
+
+1. Download the latest `breathoffire-x.y.z-windows-x64.zip` from
+   [**Releases**](https://github.com/rages4calm/BreathOfFireSNESRecomp/releases/latest) and unzip it anywhere.
+   Or install it from [**RecompLauncher**](https://recomplauncher.com).
+2. Run **Breath of Fire Companion.exe**, pick your own **Breath of Fire (USA)** SNES ROM (`.sfc`/`.smc`) and
+   press **Play**.
+3. Change anything in the Companion or in game with **Esc** (or **Select+L** on a controller). Updates come
+   from the Companion's **Update** button and keep your saves and settings.
+
+Windows 10/11, 64-bit. Questions people ask a lot are answered in the [FAQ](#faq).
+
 ## Screenshots
 
 <p align="center">
@@ -37,6 +49,13 @@ original never had. Settings live in the Breath of Fire Companion Launcher
   <img src="docs/images/kaiser-drogen.png" alt="Kaiser Ryu with gold hair in Drogen after the ending" width="49%">
 </p>
 <p align="center">
+  <img src="docs/images/gba-ui-commands.png" alt="The optional GBA battle UI: Ryu's portrait and level header, the GBA command window with FGHT highlighted and AUTO and RUN at the sides, and the four GBA party panels along the bottom" width="49%">
+  <img src="docs/images/gba-ui-spells.png" alt="The optional GBA battle UI: the spell list in a gold-framed blue gradient window in the GBA font" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/gba-ui-target.png" alt="The optional GBA battle UI: the targeted enemy's name in a GBA window, with the four GBA party panels below" width="49%">
+</p>
+<p align="center">
   <img src="docs/images/ultrawide-32-9.png" alt="The world map by the waterfall at 32:9 ultrawide" width="98%">
 </p>
 <p align="center">
@@ -46,7 +65,8 @@ original never had. Settings live in the Breath of Fire Companion Launcher
 The widescreen shots are the game's own picture at 16:9 (no shader); the menus are shown as they appear in play.
 The ultrawide shot is the same game at 32:9. The shader strip is one frame at full size: no shader, **CRT Soft**
 (built in) and **CRT-Royale** (ready-built release). The Kaiser battle shot has the stat and damage uncap on
-(Ryu's ATK was raised for the picture).
+(Ryu's ATK was raised for the picture). The three GBA shots are the optional **GBA battle UI**, drawn from the
+player's own GBA ROM (none of its data is in this repository or the download).
 
 ## Features
 
@@ -157,6 +177,55 @@ in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
 ### The Companion launcher
 - Every setting above, key and button rebinding, shaders, music and translation management, the jukebox,
   and **built-in updates** that keep your folder, saves, settings, music and languages.
+
+## FAQ
+
+**Is this an emulator?** No. The game's code was translated to C and compiled into a normal Windows program,
+so it runs natively. That is what makes widescreen, smooth motion and the extras possible.
+
+**Do I need the ROM? Is the game included?** You need your own **Breath of Fire (USA)** SNES ROM. Nothing from
+the game is in the download or this repository. Other regions and hacked ROMs are refused, because the program
+is built from the USA cartridge's code.
+
+**Are there cheats?** There are no Game Genie or Action Replay codes (they patch the original code, which no
+longer runs here). The same jobs are done by settings: **EXP and gold up to 16x**, **random battles off** or an
+**encounter rate** from 1/4x to 16x, **uncapped damage and stats**, **Shared EXP**, a **full 64-slot bag**,
+**save states anywhere** and **fast-forward**. All are off by default.
+
+**Can I use my old save, or a Definitive Edition hack save?** Yes for a normal SNES battery save: copy your
+emulator's `.srm` into the `saves` folder as `save.srm`. A save from the Definitive Edition hack should load
+the same way (turn the Definitive switches on so items show their Definitive names), but hack-only content
+may not carry over. Back the file up first, and please report anything odd.
+
+**Is it the Definitive Edition hack?** No, but its ideas are here as optional switches: full item and enemy
+names, the balance changes, the field changes, Karn's fusion order and New Game+ with Kaiser Ryu. The hack's
+rewritten story text is not used. See [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
+
+**Does my controller work? Can I swap A and B?** Any controller SDL knows works, including Xbox, PlayStation,
+Switch and handhelds like the ROG Ally or Steam Deck in Windows, plugged in at any time. Every button and key
+can be rebound in the Companion. **Confirm button** chooses B (Nintendo, the original) or A (Xbox). See
+[docs/CONTROLS.md](docs/CONTROLS.md).
+
+**What is AP / Archipelago?** Archipelago is a multiworld randomizer: several people play their own games and
+the items are shuffled between all of them. Support is built into the game, no extra client needed. See
+[docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md).
+
+**Can I have the GBA version's battle screen?** Yes, as an option: the GBA party panels, command window and
+windows. It needs your own Breath of Fire (USA) **GBA** ROM, because none of its art is included. Only the
+battle interface changes; sprites, music and the rest of the game stay SNES. See
+[docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md).
+
+**Does it change the story or the game's difficulty?** Not unless you turn something on. With every switch
+off it plays exactly like the original, bugs included (the [bug fixes](docs/BUGFIXES.md) are a switch too).
+
+**Linux, Mac, Steam Deck?** Only the Windows 64-bit build is made and tested. Proton/Wine on Linux or Steam
+Deck has not been tested yet: reports are welcome.
+
+**Was AI used?** Yes. The code, tools and docs were written with Claude. The game's graphics, music and text
+are Capcom's originals, read from your own ROM.
+
+**Where do I report a bug or ask something?** [Open an issue](https://github.com/rages4calm/BreathOfFireSNESRecomp/issues),
+or find us on Discord (below). Your save (`saves/`) and the `diagnostics` folder help a lot.
 
 ## ROM identity
 
