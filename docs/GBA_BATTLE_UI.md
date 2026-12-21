@@ -75,6 +75,29 @@ game's own; the GBA windows are drawn over the SNES picture from what the game s
 - Saves, save states, replays, netplay, RetroAchievements and Archipelago are not affected; the
   settings menu and the Field Guide open over a battle as before.
 
+## GBA portraits in the SNES menus
+
+**Portraits** (Companion Battles page, and the in-game PORTRAITS row) is **SNES** by default. **GBA** puts the
+GBA version's 32x32 faces in place of the SNES game's own faces wherever the SNES menus show them: the party list
+under the menu bar, Equip, Magic, ST (status), Order and Swap. The faces are the same size, so each one sits
+exactly in the SNES face's square and nothing else on the screen moves or is covered; a window opened over a face
+still covers it. It works with either Battle UI and needs the same verified GBA ROM (until then it stays SNES).
+**GBA colours** applies to the faces too, at once. In 4:3 and every widescreen width the faces stay in the centred
+menu, as the game's windows do.
+
+Where it does not draw, and why:
+
+- **The SNES battle boxes.** A box is 5 tiles wide inside and every row is taken (the name, then L, H and A), so
+  there is no room for even the GBA's 16x16 face without covering the name or a number. With Battle UI = GBA the
+  GBA panels show the faces anyway.
+- **Dialogue.** Neither version has faces in its text boxes. The GBA's script has no portrait code (its control
+  codes are text, names, items and colours, per the Normmatt/bof charmap); when a party member speaks, the line
+  names the speaker in the text ("Nina: ..."). The GBA loads its face sheets only in battle and in its menus. With
+  nothing to map a text block to, adding faces would mean guessing the speaker from the words, which this port
+  does not do.
+- A knocked-out member's face is not dimmed in the menus, as the SNES game does not dim it there either (its
+  numbers turn red).
+
 ## Credit
 
 The asset locations in the USA ROM were worked out with the help of

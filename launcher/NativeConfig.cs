@@ -289,7 +289,7 @@ public static class NativeConfig
         Choices: new[] { new ChoiceItem("snes", "SNES"), new ChoiceItem("gba", "GBA (needs your GBA ROM)") });
 
     private static readonly OptionDefinition Portraits = new(PortraitsId, "Battles", "Portraits", OptionKind.Choice, OptionValue.From("snes"),
-        "SNES: the game's own faces. GBA: the party's faces in the menus (the party list, ST, Equip, Magic, Order, Swap and the shops) are the Game Boy Advance version's, drawn in the same place and size as the SNES ones, so nothing else on the screen changes. Works with either Battle UI (the GBA battle panels always use the GBA faces). Needs your own Breath of Fire (USA) GBA ROM, set above and verified; until then it stays on SNES. GBA colours below applies to them. Also in the in-game settings; applies at once.",
+        "SNES: the game's own faces. GBA: the party's faces in the menus (the party list, Equip, Magic, ST, Order and Swap) are the Game Boy Advance version's, drawn in the same place and size as the SNES ones, so nothing else on the screen changes. Works with either Battle UI (the GBA battle panels always use the GBA faces). Needs your own Breath of Fire (USA) GBA ROM, set above and verified; until then it stays on SNES. GBA colours below applies to them. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("snes", "SNES"), new ChoiceItem("gba", "GBA (needs your GBA ROM)") });
 
     private static readonly OptionDefinition GbaColors = new(GbaColorsId, "Battles", "GBA colours", OptionKind.Choice, OptionValue.From("gba"),

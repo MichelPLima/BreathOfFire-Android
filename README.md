@@ -125,6 +125,9 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
   HP/AP numbers, red and green bars), the command window with its lavender highlight, the portrait-and-level
   header, and gold-framed gradient windows in the GBA font for messages, names and lists. Uses your own Breath of Fire (USA) GBA ROM, chosen in the Companion
   or the in-game settings; no GBA data is included ([docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md)).
+- **GBA portraits** (optional, Portraits: SNES / GBA): the GBA version's faces in the menus' party list, Equip,
+  Magic, ST, Order and Swap, same size and place as the SNES faces; works with either battle look. Same GBA ROM
+  ([docs/GBA_BATTLE_UI.md](docs/GBA_BATTLE_UI.md#gba-portraits-in-the-snes-menus)).
 
 ### Play
 - **Text speed:** Original, Fast or Instant.

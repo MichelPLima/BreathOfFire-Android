@@ -1058,8 +1058,8 @@ int BofGbaUiCommandAt(int kind, int x, int y)
 
 /* ---------------------------------------------------------------- Portraits: GBA (portraits.txt)
  *
- * The SNES game's own 32x32 faces, outside battle: the party list under the field menu bar, the status sheet (ST),
- * Order, Swap and the shops' party windows. Every one is the same 4x4 block of BG1 or BG2 tiles: character id n is
+ * The SNES game's own 32x32 faces, outside battle: the party list under the field menu bar, Equip, Magic, the status
+ * sheet (ST), Order and Swap (any other screen that shows them the same way gets them too). Every one is the same 4x4 block of BG1 or BG2 tiles: character id n is
  * tiles $280 + 16n ... $28F + 16n, laid row by row, all in one palette (verified in VRAM dumps of each screen: the
  * game loads each member's face into the slot of its id, wherever the screen puts it). The GBA's 32x32 face of the
  * same id (its ids are the SNES ones, as the battle panels use) is drawn 1:1 over it, pixel for pixel in the same
@@ -1217,7 +1217,7 @@ void BofGbaUiOnMachineReady(void)
     it.set = ports_set;
     it.dimmed = ui_dimmed;
     it.indent = 1;
-    it.help = "GBA: the party's faces in the menus (the party list, ST, Order, Swap, shops) are the Game Boy Advance "
+    it.help = "GBA: the party's faces in the menus (the party list, Equip, Magic, ST, Order, Swap) are the Game Boy Advance "
               "version's, the same size and place as the SNES ones. Works with either Battle UI. Needs your own Breath "
               "of Fire (USA) GBA ROM; until then it stays SNES. Applies at once.";
     snes_settings_menu_add(&it);
