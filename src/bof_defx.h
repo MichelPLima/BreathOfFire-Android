@@ -10,6 +10,9 @@
 void BofDefxOnMachineReady(void);
 /* Nonzero while the Definitive item/enemy names are in the ROM image. */
 int BofDefxNamesOn(void);
+/* After a save-state load: Definitive names still printed in the loaded maps are reprinted as the originals when
+ * the names are off now. */
+void BofDefxNamesAfterStateLoad(void);
 int BofDefxUncapOn(void);
 unsigned BofDefxDefCap(void);   /* 511, 655 (Definitive balance) or 999 (uncap) */
 void BofDefxApplyCaps(void);    /* after the uncap or the Definitive balance switch changes */

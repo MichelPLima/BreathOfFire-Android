@@ -52,11 +52,13 @@
 #include "runner_input.h"
 #include "snes_settings_menu.h"
 #include "snes/snes.h"
+#include "snes/ppu.h"
 #include "desktop/sdl_compat.h"
 #include "host_pad_binding.h"
 #include "keybinds.h"
 
 extern int snes_frame_counter;
+extern Ppu *g_ppu;
 
 typedef struct Option {
     const char *file, *env, *label, *help;
@@ -571,6 +573,93 @@ void BofDefxFillNames(uint8_t *image, size_t size)
 }
 
 int BofDefxNamesOn(void) { return s_name_on; }
+
+/* A save state keeps the picture it was made on. A state made with the Definitive names on, loaded with them off,
+ * showed the Definitive names still printed in an open list, now without the icons drawn over their first letter
+ * ("EKing", "RArmband" for [crown]King, [ring]Armband) until the game drew that list again. So after a state loads
+ * with the names off, every Definitive name still printed in a tile map, in VRAM and in the game's WRAM copies of
+ * its maps (the list is uploaded from $7E:2800 each frame), is replaced by the original name, as the game would
+ * print it now. A name is found by its tiles: each character is a top and a bottom tile ($81:8905 + code*4), the
+ * bottom one a map row (32 words) below. Whole names are matched with no letter right after them, and a counted
+ * cell's first six letters followed by "x" (the item cell printer $80:E177 cuts a stackable's name to six; the count's "x" is tile $058 under a blank). The
+ * tile attributes (palette, priority) are kept. Names the two settings print alike are left alone. */
+static uint16_t s_tile_top[256], s_tile_bot[256];
+static int is_letter(int c) { return (c >= 0xC1 && c <= 0xDA) || (c >= 0x81 && c <= 0x9A); }
+
+static int scrub_map(uint16_t *m, size_t words, const uint8_t *from, int n, int need_x, const uint8_t *to, int want)
+{
+    int hits = 0;
+    for (size_t i = 0; i + 32 + (size_t)n + 1 < words; i++) {
+        int k = 0;
+        while (k < n && (m[i + k] & 0x3FF) == s_tile_top[from[k]] && (m[i + 32 + k] & 0x3FF) == s_tile_bot[from[k]]) k++;
+        if (k < n) continue;
+        const uint16_t nt = m[i + n] & 0x3FF, nb = m[i + 32 + n] & 0x3FF;
+        int next = -1;
+        for (int c = 0x20; c < 0x100 && next < 0; c++) if (s_tile_top[c] == nt && s_tile_bot[c] == nb) next = c;
+        if (need_x ? !(nt == s_tile_top[0x7F] && nb == 0x058) : is_letter(next)) continue;   /* the count's "x" cell */
+        if (i > 0) {   /* nor a letter right before it */
+            const uint16_t pt = m[i - 1] & 0x3FF, pb = m[i + 31] & 0x3FF;
+            int prev = -1;
+            for (int c = 0x20; c < 0x100 && prev < 0; c++) if (s_tile_top[c] == pt && s_tile_bot[c] == pb) prev = c;
+            if (is_letter(prev)) continue;
+        }
+        int cells = n;   /* a longer original runs on only over blank cells */
+        while (cells < want && i + 32 + (size_t)cells < words && (m[i + cells] & 0x3FF) == s_tile_top[0x7F]
+               && (m[i + 32 + cells] & 0x3FF) == s_tile_bot[0x7F]) cells++;
+        /* every cell takes a plain letter's attributes: an icon cell had the icon's own palette */
+        const uint16_t at = m[i + 1] & 0xFC00, ab = m[i + 33] & 0xFC00;
+        for (int k2 = 0; k2 < cells; k2++) {
+            const uint8_t c = k2 < 8 && to[k2] && to[k2] != 0x7F ? to[k2] : 0x7F;
+            m[i + k2] = (uint16_t)(at | s_tile_top[c]);
+            m[i + 32 + k2] = (uint16_t)(ab | s_tile_bot[c]);
+        }
+        hits++;
+        i += (size_t)n - 1;
+    }
+    return hits;
+}
+
+/* True when an original name (the image holds them now) starts with these n bytes: then the text on screen may be
+ * that item's own name, not a Definitive one (Definitive's item 125 "Charm x9" against the original Charm). */
+static int original_starts_with(const uint8_t *text, int n)
+{
+    static const struct { uint32_t base; int stride, lo, hi; } kTables[] = {
+        { 0xA7F200u, 14, 8, 128 }, { 0xA7E200u, 16, 0, 96 }, { 0xA7E800u, 16, 0, 160 }, { 0x8BA000u, 31, 0, 130 } };
+    for (size_t t = 0; t < sizeof kTables / sizeof kTables[0]; t++)
+        for (int k = kTables[t].lo; k < kTables[t].hi; k++) {
+            const uint8 *nm = RomPtr(kTables[t].base + (uint32_t)(k * kTables[t].stride));
+            if (!nm) continue;
+            int j = 0;   /* a blank is a blank, 0 or $7F */
+            while (j < n && (nm[j] == text[j] || ((!nm[j] || nm[j] == 0x7F) && (!text[j] || text[j] == 0x7F)))) j++;
+            if (j == n) return 1;
+        }
+    return 0;
+}
+
+void BofDefxNamesAfterStateLoad(void)
+{
+    if (s_name_on || !g_ppu) return;
+    for (int c = 0; c < 256; c++) {
+        const uint8 *t = RomPtr(0x818905u + (uint32_t)c * 4);
+        s_tile_top[c] = t ? (uint16_t)((t[0] | t[1] << 8) & 0x3FF) : 0xFFFF;
+        s_tile_bot[c] = t ? (uint16_t)((t[2] | t[3] << 8) & 0x3FF) : 0xFFFF;
+    }
+    int hits = 0;
+    for (int i = 0; i < kBofDeNameCount; i++) {
+        const uint8 *orig = RomPtr(kBofDeNames[i].pc24);   /* the names are off: the image holds the originals */
+        if (!orig) continue;
+        const uint8_t *de = kBofDeNames[i].bytes;
+        const int dl = name_len(de), ol = name_len(orig);
+        if (dl < 3 || !memcmp(de, orig, 8)) continue;
+        uint16_t *maps[2] = { g_ppu->vram, (uint16_t *)g_ram };
+        const size_t words[2] = { 0x8000, 0x10000 };
+        for (int m = 0; m < 2; m++) {
+            if (!original_starts_with(de, dl)) hits += scrub_map(maps[m], words[m], de, dl, 0, orig, ol);
+            if (dl > 6 && !original_starts_with(de, 6)) hits += scrub_map(maps[m], words[m], de, 6, 1, orig, 6);
+        }
+    }
+    if (hits) fprintf(stderr, "[defx] state loaded with the Definitive names off: %d name(s) on screen reprinted\n", hits);
+}
 
 /* Item names in dialogue. Control code $0A ($80:B727) points $18-$1A at an item's 8-byte name record and the glyph
  * loop prints it a byte at a time ($80:BA15 LDA [$18]; a 0 byte ends it). The original script's lines were written
