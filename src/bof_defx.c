@@ -427,10 +427,69 @@ int BofDefxNamesOn(void) { return s_name_on; }
 
 /* Item names in dialogue. Control code $0A ($80:B727) points $18-$1A at an item's 8-byte name record and the glyph
  * loop prints it a byte at a time ($80:BA15 LDA [$18]; a 0 byte ends it). The original script's lines were written
- * for the original names, so a longer Definitive name (Iron Ore for IronOre) pushes the line past the window's
- * frame, and the letters outside it are never cleared. Where the Definitive name is longer than the original, the
- * dialogue prints the original; the menus, shops and battle keep the Definitive name. */
+ * for the original names, so a longer Definitive name (Iron Ore for I.Ore) can push the line past the window's
+ * frame, and the letters outside it are never cleared (Tantar's "...the Iron Ore. OK?", playtest mark 1797797336).
+ *
+ * So the dialogue prints the Definitive name, as the menus, shops and battle do, whenever the whole rest of the
+ * line still fits inside the window; only where it would not fit does it print the original. The glyph loop writes
+ * into a copy of BG3's map at $7E:2000 (64 bytes a tile row, the cursor $08 an offset into it, $2040 the bottom
+ * halves), so the window's right frame ($0F0, the vertical border tile) is found in the cursor's own row. The rest
+ * of the line is read ahead from the script pointer $02-$04 ($80:BD61 steps it, wrapping banks) up to the line's
+ * end: a glyph (>= $0E) is one cell, $03 n a dictionary word ($8C:B400 + word n, ended by $03), $05 a colour switch
+ * (no cell), $00/$01/$02/$04 end the line. Any other code (a name, a number) makes the width unknown, and the
+ * original is kept: it is the one the script was written for. */
 static int name_len(const uint8_t *b) { int n = 0; while (n < 8 && b[n]) n++; return n; }
+
+static uint8_t script_byte(const CpuState *cpu, uint32_t a)
+{
+    if ((a >> 16) == 0x7E) return cpu->ram[a & 0xFFFF];
+    if ((a >> 16) == 0x7F) return cpu->ram[0x10000 | (a & 0xFFFF)];
+    if ((a & 0xFFFF) < 0x8000) return 0;
+    const uint8 *p = RomPtr(a);
+    return p ? *p : 0;
+}
+static uint32_t script_next(uint32_t a)   /* $80:BD61 */
+{
+    uint16_t lo = (uint16_t)(a + 1);
+    uint32_t bank = a >> 16;
+    if (bank != 0x7E && lo < 0x8000) { lo = (uint16_t)(lo + 0x8000); bank++; }
+    return bank << 16 | lo;
+}
+
+/* Cells the script prints after the name up to the end of its line; -1 when it cannot be known. */
+static int rest_of_line(const CpuState *cpu, uint32_t a)
+{
+    int n = 0;
+    for (int guard = 0; guard < 64; guard++) {
+        const uint8_t b = script_byte(cpu, a);
+        if (b >= 0x0E) { n++; a = script_next(a); continue; }
+        switch (b) {
+        case 0x00: case 0x01: case 0x02: case 0x04: return n;
+        case 0x05: a = script_next(a); continue;
+        case 0x03: {
+            a = script_next(a);
+            const uint8_t k = script_byte(cpu, a);
+            a = script_next(a);
+            const uint32_t t = 0x8CB400u + 2u * k;
+            uint16_t w = (uint16_t)(script_byte(cpu, t) | script_byte(cpu, t + 1) << 8);
+            uint32_t s = 0x8C0000u | (uint16_t)(w + 0xB400);
+            for (int j = 0; j < 32; j++, s++) {
+                const uint8_t c = script_byte(cpu, s);
+                if (c == 0x03) break;
+                if (c < 0x0E) return -1;
+                n++;
+            }
+            continue;
+        }
+        default: return -1;
+        }
+    }
+    return -1;
+}
+
+static int s_dlg_name = -1;      /* the name record being printed and whether it is the Definitive one */
+static uint32_t s_dlg_at;
+static int s_dlg_def;
 
 uint32 BofDefxNameGlyph(CpuState *cpu, uint32 pc24)
 {
@@ -439,8 +498,29 @@ uint32 BofDefxNameGlyph(CpuState *cpu, uint32 pc24)
     const uint32 p = cpu->ram[(uint16)(d + 0x18)] | cpu->ram[(uint16)(d + 0x19)] << 8 | (uint32)cpu->ram[(uint16)(d + 0x1A)] << 16;
     for (int i = 0; i < kBofDeNameCount && i < kMaxNames; i++) {
         if (!s_name_long[i] || p < kBofDeNames[i].pc24 || p >= kBofDeNames[i].pc24 + 8) continue;
+        if (p == kBofDeNames[i].pc24 || s_dlg_name != i || s_dlg_at != p) {   /* a name starts: does it fit? */
+            const uint16_t cur = (uint16_t)(cpu->ram[(uint16)(d + 0x08)] | cpu->ram[(uint16)(d + 0x09)] << 8);
+            const int col = (cur & 0x3F) >> 1, row = cur & 0xFFC0;
+            int edge = -1;
+            for (int c = col; c < 32 && edge < 0; c++) {
+                const uint32_t o = 0x2000u + (uint32_t)((row + 2 * c) & 0xFFFF);
+                if (((cpu->ram[o] | cpu->ram[o + 1] << 8) & 0x3FF) == 0x0F0) edge = c;
+            }
+            const uint32_t sp = cpu->ram[(uint16)(d + 0x02)] | cpu->ram[(uint16)(d + 0x03)] << 8 | (uint32)cpu->ram[(uint16)(d + 0x04)] << 16;
+            const int rest = edge >= 0 ? rest_of_line(cpu, sp) : -1;
+            const int left = name_len(kBofDeNames[i].bytes) - (int)(p - kBofDeNames[i].pc24);
+            s_dlg_def = rest >= 0 && left + rest <= edge - col;
+            s_dlg_name = i;
+            static int probe = -1;   /* BOF_DEFX_PROBE: also logs each dialogue name's fit */
+            if (probe < 0) probe = getenv("BOF_DEFX_PROBE") != NULL;
+            if (probe)
+                fprintf(stderr, "[defx] f=%d dialogue name $%06X col %d frame %d rest %d: %s\n", snes_frame_counter,
+                        (unsigned)kBofDeNames[i].pc24, col, edge, rest, s_dlg_def ? "Definitive" : "original");
+        }
+        s_dlg_at = p + 1;
+        if (s_dlg_def) return 0;                                  /* the Definitive name, as the image holds it */
         const uint8_t ch = s_name_orig[i][p - kBofDeNames[i].pc24];
-        if (!ch) return (pc24 & 0xFF0000u) | 0xBA0Fu;           /* the original name ends here */
+        if (!ch) { s_dlg_name = -1; return (pc24 & 0xFF0000u) | 0xBA0Fu; }   /* the original name ends here */
         cpu->A = ch;                                              /* as LDA [$18] left it (B is 0, from the XBA) */
         return (pc24 & 0xFF0000u) | 0xBA19u;
     }
