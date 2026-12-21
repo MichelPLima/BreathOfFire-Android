@@ -225,8 +225,9 @@ Italian can be applied from your own patch ([docs/LANGUAGES.md](docs/LANGUAGES.m
 **Does it change the story or the game's difficulty?** Not unless you turn something on. With every switch
 off it plays exactly like the original, bugs included (the [bug fixes](docs/BUGFIXES.md) are a switch too).
 
-**Linux, Mac, Steam Deck, Android?** Only the Windows 64-bit build is made and tested; there is no Android
-version. Proton/Wine on Linux or Steam Deck has not been tested yet: reports are welcome.
+**Linux, Mac, Steam Deck, Android?** For now only the Windows 64-bit build is made and tested. **Android and
+Linux builds are planned** once a full playthrough has shaken out the remaining bugs, so every fix doesn't
+have to ship three times. Until then, Proton/Wine on Linux or Steam Deck is untested: reports are welcome.
 
 **Was AI used?** Yes. The code, tools and docs were written with Claude. The game's graphics, music and text
 are Capcom's originals, read from your own ROM.
