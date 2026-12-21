@@ -10,7 +10,7 @@
  * Y zoom, B close. Keys: the Field Guide key or Escape closes. Mouse: click a page or an enemy, wheel scrolls,
  * drag pans the map.
  * Test hooks (never set in play): BOF_FG_OPEN_AT=<frame> opens the panel after that many main-loop passes; BOF_FG_PAGE=0..2 the
- * page it opens on. With SNESRECOMP_PANEL_SCRIPT / SNESRECOMP_PANEL_DUMP that gives headless dumps. */
+ * page it opens on, BOF_FG_ZOOM=1 opens a map page in the close view (pad Y; SNESRECOMP_PANEL_SCRIPT has no Y). With SNESRECOMP_PANEL_SCRIPT / SNESRECOMP_PANEL_DUMP that gives headless dumps. */
 #include "bof_fieldguide.h"
 
 #include <stdio.h>
@@ -695,6 +695,7 @@ static int ui_requested(void)
     s_open = 1;
     static int first = 1;
     if (first && getenv("BOF_FG_PAGE")) s_page = atoi(getenv("BOF_FG_PAGE")) % kPages;
+    if (first && getenv("BOF_FG_ZOOM")) s_zoom = atoi(getenv("BOF_FG_ZOOM")) != 0;
     first = 0;
     s_pan_x = s_pan_y = 0;
     build_list();   /* the bestiary opens on the last enemy met, not on a row of question marks */
