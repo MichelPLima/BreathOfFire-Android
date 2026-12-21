@@ -80,14 +80,14 @@ try
 
     // ---- the GBA battle UI: Battle UI = GBA only with a verified USA GBA ROM; a wrong file is refused with its game code
     Check(snapshot.Values[NativeConfig.BattleUiId].GetString() == "snes" && snapshot.Values[NativeConfig.GbaRomId].GetString() == "", "battle UI SNES, no GBA ROM by default");
-    Check(snapshot.Values[NativeConfig.GbaColorsId].GetString() == "corrected", "GBA colours Corrected by default");
+    Check(snapshot.Values[NativeConfig.GbaColorsId].GetString() == "gba", "GBA colours As on the GBA by default");
     {
         var sc = adapter.ReadSettings(profile);
         var vc = sc.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
-        vc[NativeConfig.GbaColorsId] = OptionValue.From("gba");
+        vc[NativeConfig.GbaColorsId] = OptionValue.From("corrected");
         adapter.ApplySettings(profile, vc, sc.Revision);
-        Check(File.ReadAllText(Path.Combine(game, NativeConfig.GbaColorsFile)).Trim() == "gba" && adapter.ReadSettings(profile).Values[NativeConfig.GbaColorsId].GetString() == "gba",
-            "GBA colours = As on the GBA saved and read back (no GBA ROM needed)");
+        Check(File.ReadAllText(Path.Combine(game, NativeConfig.GbaColorsFile)).Trim() == "corrected" && adapter.ReadSettings(profile).Values[NativeConfig.GbaColorsId].GetString() == "corrected",
+            "GBA colours = Corrected saved and read back (no GBA ROM needed)");
         File.Delete(Path.Combine(game, NativeConfig.GbaColorsFile));
         snapshot = adapter.ReadSettings(profile);
     }

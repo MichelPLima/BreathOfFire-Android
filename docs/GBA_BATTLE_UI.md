@@ -34,11 +34,12 @@ the file is missing or fails a check, the game quietly keeps the SNES look and l
 
 ## GBA colours
 
-The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours look too
+The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours can look
 bright and saturated. **GBA colours** (Companion Battles page, and the in-game row under BATTLE UI)
-is **Corrected** by default: the GBA art's palettes go through the standard GBA screen colour
+is **As on the GBA** by default, the ROM's colours unchanged. **Corrected** puts the GBA art's palettes through the standard GBA screen colour
 correction of libretro's `gba-color` shader (sRGB profile: gamma 2.2, its colour matrix, luminance
-0.91), once when the palettes are read. **As on the GBA** shows the ROM's colours unchanged. Only the
+0.91), once when the palettes are read: softer and warmer, with the gold frames turning tan and the blue
+windows teal. Only the
 GBA panels and windows change, never the SNES picture; it applies at once.
 
 ## What changes, and what does not

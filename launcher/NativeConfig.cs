@@ -284,9 +284,9 @@ public static class NativeConfig
         "SNES: the game's own battle boxes. GBA: the party's status panels from the Game Boy Advance version (portraits, gold HP and AP numbers, red and green bars) along the bottom of the battle screen. Needs your own Breath of Fire (USA) GBA ROM, set above and verified; until then it stays on SNES. Only the picture changes: controls, menus and the game are the same. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("snes", "SNES"), new ChoiceItem("gba", "GBA (needs your GBA ROM)") });
 
-    private static readonly OptionDefinition GbaColors = new(GbaColorsId, "Battles", "GBA colours", OptionKind.Choice, OptionValue.From("corrected"),
-        "For Battle UI = GBA. The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours look too bright and saturated (gold frames, blue gradients, portraits). Corrected: a standard GBA screen colour correction, for natural colours. As on the GBA: the ROM's colours unchanged. Only the GBA panels change, never the SNES picture. Also in the in-game settings; applies at once.",
-        Choices: new[] { new ChoiceItem("corrected", "Corrected"), new ChoiceItem("gba", "As on the GBA") });
+    private static readonly OptionDefinition GbaColors = new(GbaColorsId, "Battles", "GBA colours", OptionKind.Choice, OptionValue.From("gba"),
+        "For Battle UI = GBA. The GBA's art was made for its unlit, non-backlit screen, so on a modern monitor its colours can look bright and saturated. As on the GBA (default): the ROM's colours unchanged. Corrected: a standard GBA screen colour correction, softer and warmer (gold frames turn tan, blue windows turn teal). Only the GBA panels change, never the SNES picture. Also in the in-game settings; applies at once.",
+        Choices: new[] { new ChoiceItem("gba", "As on the GBA"), new ChoiceItem("corrected", "Corrected") });
 
     // ---------------------------------------------------------------- the randomizer (src/bof_rando.c): randomizer.ini [Randomizer]
 
@@ -477,7 +477,7 @@ public static class NativeConfig
         var (battleUi, battleUiRevision) = FirstWord(gameFolder, BattleUiFile);
         values[BattleUiId] = OptionValue.From(battleUi == "gba" ? "gba" : "snes");
         var (gbaColors, gbaColorsRevision) = FirstWord(gameFolder, GbaColorsFile);
-        values[GbaColorsId] = OptionValue.From(gbaColors == "gba" ? "gba" : "corrected");
+        values[GbaColorsId] = OptionValue.From(gbaColors == "corrected" ? "corrected" : "gba");
         revision += "+" + gbaRomRevision + "+" + battleUiRevision + "+" + gbaColorsRevision;
         var (pack, packRevision) = FirstWord(gameFolder, PalettePackFile);
         values[PalettePackId] = OptionValue.From(pack is not null && PaletteFiles(gameFolder).FirstOrDefault(name => name.Equals(pack, StringComparison.OrdinalIgnoreCase)) is { } known ? known : "off");
