@@ -52,6 +52,9 @@
 #include "runner_input.h"
 #include "snes_settings_menu.h"
 #include "snes/snes.h"
+#include "desktop/sdl_compat.h"
+#include "host_pad_binding.h"
+#include "keybinds.h"
 
 extern int snes_frame_counter;
 
@@ -323,6 +326,67 @@ static uint16 test_press(void)
         e = strchr(e, ','); if (e) e++;
     }
     return 0;
+}
+
+/* The title actions' buttons the host's own poll (PollTitleActions, snesrecomp host_main.c) leaves out. It reads the
+ * pad bindings only when config.ini [Controller] SourceP1 is 2 (gamepad) and the key bindings only when it is 1
+ * (keyboard). SourceP1 is 1 in every config.ini the game writes, while a seated pad still plays player 1 alongside
+ * the keyboard, so R3/L3 (and any pad button bound to the Field Guide) did nothing for almost everyone, while the
+ * "L and R" choice, which goes through the SNES buttons, worked (Carl's playtest, 2026-12-21). Here: every pad the
+ * host has opened (SDL keeps its state), and the keys when the source is the pad. Same focus rule as the host's. */
+uint32_t BofDefxActionsHostSkips(void)
+{
+    uint32_t actions = 0;
+    static int test = -1;
+    if (test < 0) test = getenv("BOF_VPAD_AT") != NULL;   /* headless: no window has focus */
+    if (!SDL_GetKeyboardFocus() && !test) return 0;
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    for (int p = 0; ids && p < n; p++) {
+        SDL_Gamepad *pad = SDL_GetGamepadFromID(ids[p]);
+        if (!pad) continue;   /* not one the host opened (EnableGamepad off, no free seat) */
+        uint32_t buttons = 0;
+        int16_t axes[6];
+        for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 32; b++)
+            if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)b)) buttons |= 1u << b;
+        for (int a = 0; a < 6; a++) axes[a] = SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)a);
+        for (int i = 0; i < 3; i++)
+            if (SnesHostPadBindingDown(g_config.input_action_pad[i], buttons, axes)) actions |= 0x1000u << i;
+    }
+    SDL_free(ids);
+    if (g_config.player_src[0] == 2) {
+        const uint8_t *keys = snesrecomp_sdl_get_keyboard_state();
+        for (int i = 0; keys && i < 3; i++)
+            if (keybinds_binding_down(keys, 0, g_config.input_action_key[i])) actions |= 0x1000u << i;
+    }
+    return actions;
+}
+
+/* BOF_VPAD_AT=N (tests): an SDL virtual gamepad is plugged in on the first frame and holds R3 (the stick click) N
+ * frames later for 10 frames, through the host's own device events and seating, as a real pad's would arrive. */
+void BofDefxVirtualPadTest(void)
+{
+    static const char *at;
+    static int init;
+    static SDL_JoystickID id;
+    static long press;
+    if (!init) { init = 1; at = getenv("BOF_VPAD_AT"); }
+    if (!at) return;
+    if (!id) {
+        press = (long)snes_frame_counter + atol(at);
+        SDL_VirtualJoystickDesc d;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        d.vendor_id = 0x0B05; d.product_id = 0x1ABE;   /* the ROG Ally's built-in controls */
+        d.naxes = 6; d.nbuttons = 15;
+        d.name = "virtual test pad";
+        id = SDL_AttachVirtualJoystick(&d);
+        fprintf(stderr, "[vpad] attached %u at frame %d\n", (unsigned)id, snes_frame_counter);
+    }
+    SDL_Joystick *j = id ? SDL_GetJoystickFromID(id) : NULL;
+    if (!j) return;
+    const int down = snes_frame_counter >= press && snes_frame_counter < press + 10;
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_RIGHT_STICK, down);
 }
 
 void BofDefxRotateInputs(uint32_t human)

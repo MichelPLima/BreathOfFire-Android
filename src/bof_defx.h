@@ -27,6 +27,10 @@ uint32 BofDefxDamageDigits(CpuState *cpu, uint32 pc24);
 uint32 BofDefxRotate(CpuState *cpu, uint32 pc24);
 /* Title actions 2 and 3 (party rotate forward / back), once per frame from the host's title_inputs. */
 void BofDefxRotateInputs(uint32_t human);
+/* Title-action presses (bits $1000 << i) the host's poll leaves out: pad bindings while SourceP1 is the keyboard, keys
+ * while it is the pad. Joined into the recorded input word by the title_inputs hook. */
+uint32_t BofDefxActionsHostSkips(void);
+void BofDefxVirtualPadTest(void);   /* BOF_VPAD_AT tests */
 /* After config.ini is read: the rotate buttons' defaults (R3/E, L3/Q) where config.ini names none. */
 void BofDefxAfterConfig(void);
 uint32 BofDefxHitProbe(CpuState *cpu, uint32 pc24);

@@ -38,6 +38,7 @@
 #include "bof_ap.h"
 #include "bof_gamedata.h"
 #include "bof_defx.h"
+#include "runner_input.h"
 #include "bof_definitive.h"
 #include "bof_debalance.h"
 #include "bof_widescreen.h"
@@ -153,9 +154,13 @@ static int BofHandleEvent(const union SDL_Event *event)
  * buttons. */
 static uint32_t BofTitleInputs(uint32_t human)
 {
+    BofDefxVirtualPadTest();
+    /* The action buttons the host's poll skipped (src/bof_defx.c): returned, so they are recorded like its own. */
+    const uint32_t skipped = SnesInputPackSeat((uint16_t)BofDefxActionsHostSkips(), 0);
+    human |= skipped;
     BofFieldGuideTitleInputs(human);
     BofDefxRotateInputs(human);
-    return BofMouseTitleInputs(human);
+    return skipped | BofMouseTitleInputs(human);
 }
 
 static const char *const kTitleActions[] = { "Field guide", "Party rotate", "Party rotate back" };
