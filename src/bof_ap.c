@@ -41,6 +41,7 @@
  * Goal: the last Goddess phase (battle script $33) won, from the stats observer (src/bof_stats.c). */
 #include "bof_ap.h"
 #include "bof_ap_net.h"
+#include "bof_defx.h"
 #include "bof_rando_gen.h"
 #include "bof_stats.h"
 #include "bof_hud.h"
@@ -342,9 +343,18 @@ static void game_item_name(uint16_t word, char *out, size_t cap)
 }
 
 /* The data package's name ("Bronze Sword", "Progressive Sword"), else the game's own for one of ours, else the
- * number. */
+ * number. With the Definitive names on, one of ours is named as the game names it (the bag's "HeroRing", not the
+ * package's "Ring"), the gear icon left out: a toast says what the menus will show. */
 static void any_item_name(int64_t item, int player, char *out, size_t cap)
 {
+    const uint16_t word = (uint16_t)(item - kIdBase);
+    const int ours = BofApNetPlayerGameIs(player, kGame) && item >= kIdBase && item < kIdBase + 0x10000;
+    const int gold = !((word >> 12) & 3) && (word & 0xFF) < 8;   /* gold keeps the package's "150 Gold" */
+    if (BofDefxNamesOn() && ours && !gold) {
+        game_item_name(word, out, cap);
+        if (out[0] == '?' && ((word >> 12) & 3)) memmove(out, out + 1, strlen(out));   /* gear: the icon code */
+        if (out[0] && out[0] != '#') return;
+    }
     if (BofApNetItemName(item, player, out, cap)) return;
     if (BofApNetPlayerGameIs(player, kGame) && item >= kIdBase && item < kIdBase + 0x10000) { game_item_name((uint16_t)(item - kIdBase), out, cap); return; }
     snprintf(out, cap, "item %lld", (long long)item);
