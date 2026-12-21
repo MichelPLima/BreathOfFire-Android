@@ -19,6 +19,7 @@
  * (x, y in the 256x224 picture; frame = emulated frames since start), turning the mouse on for the run.
  * BOF_MOUSE_LOG=1 logs each decision to stderr. */
 #include "bof_mouse.h"
+#include "bof_gbaui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -172,6 +173,11 @@ const char *BofMouseScreenName(void)
 static int hit(const BofMouseScreen *s, int x, int y, int *c, int *r)
 {
     if (x < 0 || y < 0) return 0;
+    /* With the GBA battle UI the party bar and the actions are drawn as the GBA's command window (src/bof_gbaui.c). */
+    if (s->active == battle_bar || s->active == battle_actions) {
+        const int k = BofGbaUiCommandAt(s->active == battle_actions, x, y);
+        if (k != -2) { if (k < 0) return 0; *c = k; *r = 0; return 1; }
+    }
     for (int rr = 0; rr < s->rows; rr++)
         for (int cc = 0; cc < s->cols; cc++) {
             const int x0 = s->x0 + s->dx * cc, y0 = s->y0 + s->dy * rr;

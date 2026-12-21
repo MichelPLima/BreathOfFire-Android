@@ -49,6 +49,8 @@
 #include "sha256.h"
 #include "snes_settings_menu.h"
 #include "snes/ppu.h"
+#include "bof_bagnames.h"
+#include "bof_lang.h"
 
 /* ---------------------------------------------------------------- the GBA ROM */
 
@@ -60,6 +62,10 @@ static const uint8_t kSha256[32] = {
 enum {
     kHudTiles = 0x2D4CE4, kHudPal = 0x2D4CC4, kPortTiles = 0x240268, kPortPals = 0x1505A8,
     kPorts = 12, kPortRow = 0x400, kLiteralPool = 0x6B400,
+    /* phase 3: the window set (BG tiles 64-85: gradient 65-70, arrows 71-73, frame 76-85), the window palette (BG 8),
+     * the bold 8x8 font (BG tile 126 on), the thin 8x16 font, the 32x32 portraits and the highlight colour */
+    kWinTiles = 0x2D4A04, kWinPal = 0x150BE8, kSmallFont = 0x22FA68, kLargeFont = 0x231668, kBigPorts = 0x241268,
+    kHilitePal = 0x1511C8,
 };
 
 typedef enum { kGbaNotSet, kGbaOk, kGbaMissing, kGbaWrong, kGbaUnreadable } GbaStatus;
@@ -71,6 +77,16 @@ static uint8_t s_hud[64][64];
 static uint8_t s_port[kPorts][32][16];   /* id, row, column */
 static uint32_t s_hud_rgb[16];
 static uint32_t s_port_rgb[kPorts][16], s_port_dim[kPorts][16];
+static uint8_t s_win[22][64];            /* window tiles 64-85 */
+static uint8_t s_small[224][64];         /* bold font: GBA character code - 0x20 */
+static uint8_t s_large[448][64];         /* thin font: two tiles a character, the bottom 32 tiles after the top */
+static uint8_t s_big[kPorts][32][32];    /* 32x32 portraits */
+static uint32_t s_win_rgb[16], s_hilite;
+
+static void tile4(const uint8_t *src, uint8_t out[64])
+{
+    for (int i = 0; i < 64; i++) out[i] = (uint8_t)(i & 1 ? src[i / 2] >> 4 : src[i / 2] & 15);
+}
 
 static uint32_t rgb555(uint16_t c)
 {
@@ -130,7 +146,19 @@ static GbaStatus load_rom(const char *path)
                 s_port_rgb[id][c] = rgb555(v);
                 s_port_dim[id][c] = rgb555((uint16_t)((v >> 1) & 0x3DEF));   /* the GBA's KO dimming */
             }
+            /* 32x32: a sheet 8 faces wide (32 tiles a row), 4 tile rows a face */
+            for (int ty = 0; ty < 4; ty++)
+                for (int tx = 0; tx < 4; tx++) {
+                    uint8_t t[64];
+                    tile4(rom + kBigPorts + (((id / 8) * 4 + ty) * 32 + (id % 8) * 4 + tx) * 32, t);
+                    for (int i = 0; i < 64; i++) s_big[id][ty * 8 + i / 8][tx * 8 + i % 8] = t[i];
+                }
         }
+        for (int t = 0; t < 22; t++) tile4(rom + kWinTiles + t * 32, s_win[t]);
+        for (int t = 0; t < 224; t++) tile4(rom + kSmallFont + t * 32, s_small[t]);
+        for (int t = 0; t < 448; t++) tile4(rom + kLargeFont + t * 32, s_large[t]);
+        for (int c = 0; c < 16; c++) s_win_rgb[c] = rgb555(rd16le(rom + kWinPal + 2 * c) & 0x7FFF);
+        s_hilite = rgb555(rd16le(rom + kHilitePal + 2) & 0x7FFF);
     }
     memset(rom, 0, kRomSize);
     free(rom);
@@ -243,15 +271,18 @@ static uint16_t map_entry(const Ppu *ppu, int layer, int col, int row)
     return ppu->vram[a & 0x7FFF];
 }
 
-enum { kCorner = 0x101, kEdgeH = 0x102, kEdgeV = 0x100, kTeeH = 0x103, kTeeV = 0x104, kColon = 0x0F9 };
-enum { kPanelW = 52, kPanelH = 29 };
+enum { kCorner = 0x101, kEdgeH = 0x102, kEdgeV = 0x100, kTeeH = 0x103, kTeeV = 0x104, kColon = 0x0F9, kFill = 0x003 };
+enum { kPanelW = 52, kPanelH = 29, kPanelY = 193, kStripTop = 144, kStripBlack = 150 };   /* the strip starts at picture row 150 */
+enum { kFlipH = 0x4000, kFlipV = 0x8000 };
 
-/* The strip's cells, in map rows/columns relative to the picture: row r covers picture rows 8r - 1 - vs ... */
+/* BG2's cells over the whole picture, in map rows/columns: row r covers picture rows 8r - 1 - vs ... 8r + 6 - vs. */
 static uint16_t s_map[32][32];
-static uint8_t s_other[32][32];   /* cells of a window that is not a member box */
+static uint8_t s_other[32][32];   /* cells of a window that is not a member box (it stays in front of the panels) */
+static uint8_t s_done[32][32];    /* text cells already drawn */
 static int s_vs;                  /* BG2 vertical scroll: picture row y shows map line y + vs + 1 */
 
 static int cell_row_of(int y) { return ((y + s_vs + 1) & 0xFF) >> 3; }
+static int row_y(int r) { return 8 * r - 1 - s_vs; }
 static int tile_at(int r, int c) { return (r < 0 || r > 31 || c < 0 || c > 31) ? 0 : s_map[r][c] & 0x3FF; }
 
 /* A member box whose bottom frame row is r at column c (7 wide). */
@@ -262,25 +293,45 @@ static int is_box(int r, int c)
     return tile_at(r - 1, c + 2) == kColon && tile_at(r - 2, c + 2) == kColon && tile_at(r - 1, c) == kEdgeV;
 }
 
-/* Every window traced from a top-left corner is "another window" and stays in front, except a member box: a frame
- * as tall as the boxes on their bottom row (the boxes slide and widen into place, so a narrow or shifted one counts). */
-static void mark_windows(int box_r)
+/* The game's windows, traced from their top-left corners. A window partly under another one ends where its edge does,
+ * so its visible part is still found. A member box (a frame as tall as the boxes on their bottom row; they slide and
+ * widen into place, so a narrow or shifted one counts) is not a window: it becomes a panel. */
+typedef struct Win { int r0, c0, r1, c1, full; } Win;
+static Win s_wins[64];
+static int s_nwins;
+
+static int is_hedge(int t) { return t == kEdgeH || t == kTeeH; }
+static int is_vedge(int t) { return t == kEdgeV || t == kTeeV; }
+
+static void trace_windows(int box_r)
 {
+    s_nwins = 0;
     memset(s_other, 0, sizeof s_other);
-    for (int r = 0; r < 31; r++)
-        for (int c = 0; c < 31; c++) {
-            if (tile_at(r, c) != kCorner) continue;
-            const int right = tile_at(r, c + 1), down = tile_at(r + 1, c);
-            if ((right != kEdgeH && right != kTeeH) || (down != kEdgeV && down != kTeeV)) continue;
-            int c2 = c + 1;
-            while (c2 < 32 && (tile_at(r, c2) == kEdgeH || tile_at(r, c2) == kTeeH)) c2++;
-            if (tile_at(r, c2) != kCorner) continue;
-            int r2 = r + 1;
-            while (r2 < 32 && (tile_at(r2, c) == kEdgeV || tile_at(r2, c) == kTeeV)) r2++;
-            if (tile_at(r2, c) != kCorner) continue;
-            if (r2 == box_r && r == box_r - 7) continue;
-            for (int y = r; y <= r2; y++)
-                for (int x = c; x <= c2; x++) s_other[y][x] = 1;
+    /* From each of a window's corners (TL plain, TR h, BL v, BR hv) run along its two edges: a window partly under
+     * another one is still found from a corner that shows. */
+    for (int r = 0; r < 32; r++)
+        for (int c = 0; c < 32; c++) {
+            const uint16_t e = s_map[r][c];
+            if ((e & 0x3FF) != kCorner) continue;
+            const int dx = (e & kFlipH) ? -1 : 1, dy = (e & kFlipV) ? -1 : 1;
+            if (!is_hedge(tile_at(r, c + dx)) || !is_vedge(tile_at(r + dy, c))) continue;
+            int c2 = c + dx;
+            while (c2 > 0 && c2 < 31 && is_hedge(tile_at(r, c2))) c2 += dx;
+            int r2 = r + dy;
+            while (r2 > 0 && r2 < 31 && is_vedge(tile_at(r2, c))) r2 += dy;
+            const int full = tile_at(r, c2) == kCorner && tile_at(r2, c) == kCorner;
+            if (tile_at(r, c2) != kCorner) c2 -= dx;
+            if (tile_at(r2, c) != kCorner) r2 -= dy;
+            const int ra = r < r2 ? r : r2, rb = r < r2 ? r2 : r, ca = c < c2 ? c : c2, cb = c < c2 ? c2 : c;
+            if (cb - ca < 2 || rb - ra < 2) continue;
+            if (box_r >= 0 && rb == box_r && ra >= box_r - 7) continue;   /* a member box, whole or partly covered */
+            int dup = 0;
+            for (int i = 0; i < s_nwins && !dup; i++)
+                dup = s_wins[i].r0 == ra && s_wins[i].c0 == ca && s_wins[i].r1 == rb && s_wins[i].c1 == cb;
+            if (dup || s_nwins >= 64) continue;
+            s_wins[s_nwins++] = (Win){ ra, ca, rb, cb, full };
+            for (int y = ra; y <= rb; y++)
+                for (int x = ca; x <= cb; x++) s_other[y][x] = 1;
         }
 }
 
@@ -293,12 +344,13 @@ static uint32_t lit(const Canvas *cv, uint32_t c)
     return 0xFF000000u | r << 16 | g << 8 | b;
 }
 
-/* One picture pixel (2x2 canvas pixels), unless a window in front owns that cell. */
+static int s_mask_on;   /* plot() skips the cells of windows in front (the panels under the game's windows) */
+
+/* One picture pixel (2x2 canvas pixels). */
 static void plot(const Canvas *cv, int x, int y, uint32_t c)
 {
     if (x < 0 || x > 255 || y < 0 || y > 223) return;
-    const int col = x >> 3, row = cell_row_of(y);
-    if (s_other[row][col]) return;
+    if (s_mask_on && s_other[cell_row_of(y)][x >> 3]) return;
     const int cx = cv->ox + 2 * x, cy = 2 * y;
     if (cx < 0 || cx + 1 >= cv->w || cy + 1 >= cv->h) return;
     const uint32_t v = lit(cv, c);
@@ -347,11 +399,16 @@ static void put_bar(const Canvas *cv, int x, int y, int base, unsigned cur, unsi
     }
 }
 
+static int portrait_id(unsigned blk)
+{
+    const int id = g_ram[blk + 0x0E];
+    return id < 8 ? id : 0;   /* no GBA face: never expected, the block keeps its member's id */
+}
+
 static void draw_panel(const Canvas *cv, int x, int y, unsigned blk)
 {
     const uint8_t *r = g_ram;
-    int id = r[blk + 0x0E];
-    if (id >= 8) id = 0;   /* no GBA face: never expected, the block keeps its member's id */
+    const int id = portrait_id(blk);
     const unsigned hp_max = r[blk + 0x4C] | r[blk + 0x4D] << 8, hp = r[blk + 0x4E] | r[blk + 0x4F] << 8;
     const unsigned ap_max = r[blk + 0x50] | r[blk + 0x51] << 8, ap = r[blk + 0x52] | r[blk + 0x53] << 8;
     const int ko = (r[blk + 0x49] & 0x80) || hp == 0;
@@ -372,6 +429,444 @@ static void draw_panel(const Canvas *cv, int x, int y, unsigned blk)
     put_bar(cv, x + 16, y + 24, 41, ap, ap_max);
 }
 
+/* ---------------------------------------------------------------- GBA windows */
+
+/* Window tile t (64-85) at (x, y), its first `rows` pixel rows, flipped by kFlipH/kFlipV in f; opaque pixels only. */
+static void win_tile(const Canvas *cv, int t, int x, int y, int f, int rows)
+{
+    if (t < 0x40 || t > 0x55) return;
+    const uint8_t *p = s_win[t - 0x40];
+    for (int ty = 0; ty < rows; ty++)
+        for (int tx = 0; tx < 8; tx++) {
+            const uint8_t v = p[((f & kFlipV) ? 7 - ty : ty) * 8 + ((f & kFlipH) ? 7 - tx : tx)];
+            if (v) plot(cv, x + tx, y + ty, s_win_rgb[v]);
+        }
+}
+
+/* The GBA's diagonal blue gradient (tiles 65-70 along the diagonals), laid in picture space, over a rectangle. */
+static void gradient(const Canvas *cv, int x0, int y0, int w, int h)
+{
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++) {
+            const int t = 1 + ((((x >> 3) - (y >> 3)) % 6) + 6) % 6;
+            plot(cv, x, y, s_win_rgb[s_win[t][(y & 7) * 8 + (x & 7)]]);
+        }
+}
+
+static void fill(const Canvas *cv, int x0, int y0, int w, int h, uint32_t c)
+{
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = x0; x < x0 + w; x++) plot(cv, x, y, c);
+}
+
+/* GBA character codes (Normmatt/bof charmap.txt): '0' 0x20, 'A' 0x2A, 'a' 0x48. -1: not in the GBA fonts. */
+static int gba_code(int ch)
+{
+    if (ch >= '0' && ch <= '9') return 0x20 + (ch - '0');
+    if (ch >= 'A' && ch <= 'Z') return 0x2A + (ch - 'A');
+    if (ch >= 'a' && ch <= 'z') return 0x48 + (ch - 'a');
+    switch (ch) {
+    case '/': return 0x44; case '!': return 0x45; case '?': return 0x46; case '\'': return 0x62; case ',': return 0x63;
+    case ':': return 0x64; case '&': return 0x67; case ';': return 0x68; case '.': return 0xEF; case '-': return 0xF0;
+    default: return -1;
+    }
+}
+
+/* The SNES text codes (the game's own, src/bof_tts.c) as ASCII; ' ' for its space, -1 for anything else. */
+static int snes_char(unsigned c)
+{
+    if (c == 0x7F || c == 0x20) return ' ';
+    if (c >= 0x81 && c <= 0x9A) return 'a' + (int)(c - 0x81);
+    if (c >= 0xC1 && c <= 0xDA) return 'A' + (int)(c - 0xC1);
+    switch (c) {
+    case '>': return '!';
+    case '<': return '.';
+    case ')': return '\'';
+    case '\'': return ':';
+    case '%': return ',';
+    default: break;
+    }
+    if (c > 0x20 && c < 0x7F) return (int)c;
+    return -1;
+}
+
+/* Bold 8x8 glyph, its ink (colour 1) in `ink`. */
+static void small_glyph(const Canvas *cv, int code, int x, int y, uint32_t ink)
+{
+    if (code < 0x20 || code >= 0x100) return;
+    const uint8_t *p = s_small[code - 0x20];
+    for (int i = 0; i < 64; i++) if (p[i]) plot(cv, x + (i & 7), y + (i >> 3), ink);
+}
+
+/* Thin 8x16 glyph: the top tile in sheet row 2k, the bottom one 32 tiles on. */
+static void large_glyph(const Canvas *cv, int code, int x, int y, uint32_t ink)
+{
+    if (code < 0x20 || code >= 0x100) return;
+    const int g = code - 0x20, top = (g / 32) * 64 + g % 32;
+    for (int half = 0; half < 2; half++) {
+        const uint8_t *p = s_large[top + 32 * half];
+        for (int i = 0; i < 64; i++) if (p[i]) plot(cv, x + (i & 7), y + 8 * half + (i >> 3), ink);
+    }
+}
+
+static void small_text(const Canvas *cv, const char *s, int x, int y)
+{
+    for (; *s; s++, x += 8) { const int c = gba_code((unsigned char)*s); if (c >= 0) small_glyph(cv, c, x, y, s_win_rgb[1]); }
+}
+
+/* ---------------------------------------------------------------- the game's text, read from BG2 */
+
+static int s_english = 1;                  /* the game runs in English: its text codes are the original ones */
+static uint16_t s_ctop[256], s_cbot[256];   /* character code -> its two BG tiles ($81:8905 + code*4) */
+static int s_ctable;
+static void load_char_table(void)
+{
+    for (int c = 0; c < 256; c++) {
+        const uint8_t *p = RomPtr(0x818905u + (uint32_t)c * 4);
+        s_ctop[c] = p ? (uint16_t)((p[0] | p[1] << 8) & 0x3FF) : 0xFFFF;
+        s_cbot[c] = p ? (uint16_t)((p[2] | p[3] << 8) & 0x3FF) : 0xFFFF;
+    }
+    s_ctable = 1;
+}
+/* The code drawn with these two tiles. Letters first: the game draws its 'g' with the same tiles as '&'. */
+static int char_of(int top, int bot)
+{
+    for (int c = 0x80; c < 0x100; c++) if (s_ctop[c] == top && s_cbot[c] == bot) return c;
+    for (int c = 0x20; c < 0x80; c++) if (s_ctop[c] == top && s_cbot[c] == bot) return c;
+    return -1;
+}
+
+/* A BG2 tile as colour indices. */
+static void snes_tile(const Ppu *ppu, unsigned tile, uint8_t out[64])
+{
+    const unsigned base = PPU_bgTileAdr(ppu, 1) + (tile & 0x3FF) * 16;
+    for (int y = 0; y < 8; y++) {
+        const uint16_t p01 = ppu->vram[(base + (unsigned)y) & 0x7FFF], p23 = ppu->vram[(base + 8u + (unsigned)y) & 0x7FFF];
+        for (int x = 0; x < 8; x++) {
+            const int b = 7 - x;
+            out[y * 8 + x] = (uint8_t)(((p01 >> b) & 1) | ((p01 >> (b + 8)) & 1) << 1 | ((p23 >> b) & 1) << 2 | ((p23 >> (b + 8)) & 1) << 3);
+        }
+    }
+}
+static uint32_t snes_rgb(const Ppu *ppu, int pal, int idx) { return rgb555(ppu->cgram[(pal * 16 + idx) & 0xFF] & 0x7FFF); }
+
+/* The game's own pixels of one map cell, less its window's fill colour: icons, bars, cursors, the small digits and
+ * any letter the GBA fonts lack (accents of the translations) keep the SNES look on the GBA gradient. */
+static void snes_cell(const Canvas *cv, const Ppu *ppu, uint16_t e, int x, int y)
+{
+    uint8_t t[64];
+    snes_tile(ppu, e, t);
+    const int pal = (e >> 10) & 7;
+    const uint32_t bg = snes_rgb(ppu, pal, 3);
+    for (int i = 0; i < 64; i++) {
+        const int tx = i & 7, ty = i >> 3;
+        const uint8_t v = t[((e & kFlipV) ? 7 - ty : ty) * 8 + ((e & kFlipH) ? 7 - tx : tx)];
+        if (!v) continue;
+        const uint32_t c = snes_rgb(ppu, pal, v);
+        if (c != bg) plot(cv, x + tx, y + ty, c);
+    }
+}
+
+/* The ink of a SNES character (its brightest colour other than the fill): white text stays the GBA's white; coloured
+ * or dimmed text (an enemy's name tinted by its HP, an item you cannot use) keeps its colour. */
+static uint32_t snes_ink(const Ppu *ppu, uint16_t top, uint16_t bot)
+{
+    uint8_t a[64], b[64];
+    snes_tile(ppu, top, a);
+    snes_tile(ppu, bot, b);
+    const int pal = (top >> 10) & 7;
+    int best = -1, best_l = -1;
+    for (int i = 0; i < 128; i++) {
+        const int v = i < 64 ? a[i] : b[i - 64];
+        if (!v || v == 3) continue;
+        const uint32_t c = snes_rgb(ppu, pal, v);
+        const int l = (int)((c >> 16) & 255) + (int)((c >> 8) & 255) + (int)(c & 255);
+        if (l > best_l) { best_l = l; best = v; }
+    }
+    if (best < 0) return s_win_rgb[1];
+    const uint32_t c = snes_rgb(ppu, pal, best);
+    if (((c >> 16) & 255) >= 0xB0 && ((c >> 8) & 255) >= 0xB0 && (c & 255) >= 0xB0) return s_win_rgb[1];
+    return c;
+}
+
+/* One cell of a game window in the GBA style: the gradient, then the frame piece, the GBA letter or the game's pixels. */
+static void reskin_cell(const Canvas *cv, const Ppu *ppu, int r, int c, int win_r1)
+{
+    const int x = 8 * c, y = row_y(r);
+    const uint16_t e = s_map[r][c];
+    const int t = e & 0x3FF, f = e & (kFlipH | kFlipV);
+    if (s_done[r][c]) return;   /* the bottom half of a letter drawn from the row above */
+    gradient(cv, x, y, 8, 8);
+    switch (t) {
+    case kCorner: win_tile(cv, 0x4C, x, y, (f & kFlipV) | ((f & kFlipH) ? 0 : kFlipH), 8); return;
+    case kEdgeH: win_tile(cv, 0x4D, x, y, f & kFlipV, 8); return;
+    case kEdgeV: win_tile(cv, 0x4E, x, y, f & kFlipH, 8); return;
+    case kTeeH: win_tile(cv, 0x55, x, y, f & kFlipV, 8); return;
+    case kTeeV: win_tile(cv, 0x54, x, y, f & kFlipH, 8); return;
+    case kFill: return;
+    default: break;
+    }
+    /* a character: its top here, its bottom in the row below (inside the window). The translations patch the font
+     * and the text, so only English is read as letters; their text keeps the game's own glyphs (plan adaptation 5). */
+    if (s_english && r + 1 < win_r1 && !s_done[r + 1][c]) {
+        const uint16_t eb = s_map[r + 1][c];
+        const int code = char_of(t, eb & 0x3FF);
+        if (code >= 0) {
+            const int ch = snes_char((unsigned)code), g = ch > 0 ? gba_code(ch) : -1;
+            if (ch == ' ' || g >= 0) {
+                s_done[r][c] = s_done[r + 1][c] = 1;
+                gradient(cv, x, row_y(r + 1), 8, 8);
+                if (g >= 0) small_glyph(cv, g, x, y + 4, snes_ink(ppu, e, eb));
+                return;
+            }
+        }
+    }
+    snes_cell(cv, ppu, e, x, y);
+}
+
+/* With the Definitive names on, a counted cell of a battle list (six letters, then "x" and the count) shows the item's
+ * full name, as src/bof_bagnames.c does for the SNES look: the name, "x" and the game's count digit, at a narrower
+ * pitch when they need it, in the cell's eight tiles. */
+enum { kCountX = 0x058 };
+static void full_names(const Canvas *cv, const Ppu *ppu, const Win *w)
+{
+    for (int r = w->r0 + 1; r + 1 < w->r1; r++)
+        for (int c = w->c0 + 7; c + 1 < w->c1; c++) {
+            if (tile_at(r + 1, c) != kCountX || s_done[r][c - 6]) continue;
+            uint16_t top[6], bot[6];
+            for (int k = 0; k < 6; k++) { top[k] = s_map[r][c - 6 + k]; bot[k] = s_map[r + 1][c - 6 + k]; }
+            uint8_t full[9];
+            const int n = BofBagNamesFullName(top, bot, full);
+            if (n <= 6) continue;
+            const int x0 = 8 * (c - 6), y = row_y(r), pitch = 64 / (n + 2) < 8 ? 64 / (n + 2) : 8;
+            gradient(cv, x0, y, 64, 16);
+            const uint32_t ink = snes_ink(ppu, top[0], bot[0]);
+            for (int k = 0; k < n; k++) {
+                const int ch = snes_char(full[k]), g = ch > 0 ? gba_code(ch) : -1;
+                if (g >= 0) small_glyph(cv, g, x0 + pitch * k, y + 4, ink);
+            }
+            small_glyph(cv, gba_code('x'), x0 + pitch * n, y + 4, ink);
+            snes_cell(cv, ppu, s_map[r + 1][c + 1], x0 + pitch * (n + 1), y + 4);   /* the count digit, on the letters' line */
+            for (int k = -6; k <= 1; k++) s_done[r][c + k] = s_done[r + 1][c + k] = 1;
+        }
+}
+
+/* Every cell of every game window that is not hidden, in the GBA style. */
+static void reskin_windows(const Canvas *cv, const Ppu *ppu, int hide_from_row)
+{
+    memset(s_done, 0, sizeof s_done);
+    for (int i = 0; i < s_nwins; i++) {
+        const Win *w = &s_wins[i];
+        if (hide_from_row >= 0 && w->r0 >= hide_from_row) continue;
+        full_names(cv, ppu, w);
+        for (int r = w->r0; r <= w->r1; r++)
+            for (int c = w->c0; c <= w->c1; c++) reskin_cell(cv, ppu, r, c, w->r1);
+    }
+}
+
+/* The first line of text in a window, as ASCII (unknown letters as '?'); the number of characters. */
+static int window_text(const Win *w, char *out, int cap)
+{
+    int n = 0;
+    out[0] = 0;
+    for (int r = w->r0 + 1; r < w->r1 - 1 && !n; r++) {
+        int last = 0;
+        for (int c = w->c0 + 1; c < w->c1 && n < cap - 1; c++) {
+            const int code = char_of(tile_at(r, c), tile_at(r + 1, c));
+            if (code < 0) { if (n) break; continue; }
+            const int ch = snes_char((unsigned)code);
+            out[n++] = (char)(ch < 0 ? '?' : ch);
+            if (ch != ' ') last = n;
+        }
+        n = last;
+        out[n] = 0;
+        while (n && out[0] == ' ') { memmove(out, out + 1, (size_t)n); n--; }
+    }
+    return n;
+}
+
+/* ---------------------------------------------------------------- the GBA command screens */
+
+/* The GBA's command window (10x9 tiles at 80,48 on the GBA; its blank rows are half height, so the words are 12 px
+ * apart): row tiles from the battle screen's own tile map, read from a VRAM dump of the GBA game. */
+enum { kCmdX = 88, kCmdY = 48 };
+static const int kCmdRowY[11] = { 0, 8, 16, 24, 28, 36, 40, 48, 52, 60, 64 }, kCmdRowH[11] = { 8, 8, 8, 4, 8, 4, 8, 4, 8, 4, 8 };
+#define H kFlipH
+#define V kFlipV
+static const int kCmdTop[10] = { 0x4C | H, 0x47, 0x4D, 0x4D, 0x4D, 0x4D, 0x4D, 0x4D, 0x47 | H, 0x4C };   /* ◄ ... ► */
+static const int kCmdDiv[10] = { 0x54, 0x4D, 0x55, 0x4D, 0x4D, 0x4D, 0x4D, 0x55 | H, 0x4D, 0x54 | H };
+static const int kCmdMid[10] = { 0x4E, 0, 0x4F, 0, 0, 0, 0, 0x4F | H, 0, 0x4E | H };
+static const int kCmdBot[10] = { 0x4C | H | V, 0x4D | V, 0x55 | V, 0x4D | V, 0x4D | V, 0x4D | V, 0x4D | V, 0x55 | H | V, 0x4D | V, 0x4C | V };
+#undef H
+#undef V
+
+static void cmd_row(const Canvas *cv, const int *row, int first, int count, int x, int y, int h)
+{
+    for (int k = 0; k < count; k++) {
+        const int e = row[first + k];
+        win_tile(cv, e & 0xFF, x + 8 * k, y, e & (kFlipH | kFlipV), h);
+    }
+}
+
+/* The party bar ($0F01 = $08, cursor $0F04: Fight, AB, RUN, ST, Order, Swap) as the GBA's window: AUTO and RUN in
+ * the side columns, as on the GBA, and FGHT / STAT / ORDR / SWAP in the middle, words in the GBA's style for the
+ * SNES commands it lacks. The actions after Fight ($0F01 = $0C, cursor $0F05: Attack, Defend, the special, Item) as
+ * its middle column alone: ATTK / DFND / SPEL / ITEM. The lavender band follows the game's cursor. */
+static const char *const kBarWords[4] = { "FGHT", "STAT", "ORDR", "SWAP" };
+static const int kBarRow[6] = { 0, -1, -2, 1, 2, 3 };   /* cursor -> middle row, or -1 AUTO / -2 RUN */
+static const char *const kActWords[4] = { "ATTK", "DFND", "SPEL", "ITEM" };
+
+static void draw_command(const Canvas *cv, int acts)
+{
+    const int col0 = acts ? 2 : 0, cols = acts ? 6 : 10, x0 = acts ? kCmdX + 16 : kCmdX;
+    int sel = acts ? g_ram[0x0F05] : g_ram[0x0F04];
+    if (sel < 0 || sel > (acts ? 3 : 5)) sel = 0;
+    gradient(cv, x0, kCmdY, 8 * cols, 72);
+    /* the highlight, under the words */
+    const int row = acts ? sel : kBarRow[sel];
+    if (row >= 0) fill(cv, kCmdX + 24, kCmdY + 16 + 12 * row, 32, 8, s_hilite);
+    else if (row == -1) fill(cv, kCmdX + 8, kCmdY + 16, 8, 44, s_hilite);
+    else fill(cv, kCmdX + 64, kCmdY + 16, 8, 32, s_hilite);
+    for (int k = 0; k < 11; k++) {
+        const int *tiles = k == 0 ? kCmdTop : k == 1 ? kCmdDiv : k == 10 ? kCmdBot : kCmdMid;
+        if (acts) {
+            /* the middle column alone: its own edges at both sides */
+            int one[6];
+            for (int i = 0; i < 6; i++) one[i] = tiles[2 + i];
+            if (k == 0) { one[0] = 0x4C | kFlipH; one[1] = 0x47; one[4] = 0x47 | kFlipH; one[5] = 0x4C; }
+            else if (k == 1) { one[0] = 0x54; one[5] = 0x54 | kFlipH; }
+            else if (k == 10) { one[0] = 0x4C | kFlipH | kFlipV; one[5] = 0x4C | kFlipV; }
+            else { one[0] = 0x4E; one[5] = 0x4E | kFlipH; }
+            cmd_row(cv, one, 0, 6, x0, kCmdY + kCmdRowY[k], kCmdRowH[k]);
+        } else cmd_row(cv, tiles, col0, cols, x0, kCmdY + kCmdRowY[k], kCmdRowH[k]);
+    }
+    for (int i = 0; i < 4; i++) small_text(cv, acts ? kActWords[i] : kBarWords[i], kCmdX + 24, kCmdY + 16 + 12 * i);
+    if (!acts) {
+        static const char kAuto[] = "AUTO", kRun[] = "RUN";
+        for (int i = 0; i < 4; i++) small_glyph(cv, gba_code(kAuto[i]), kCmdX + 8, kCmdY + 16 + 12 * i, s_win_rgb[1]);
+        for (int i = 0; i < 3; i++) small_glyph(cv, gba_code(kRun[i]), kCmdX + 64, kCmdY + 16 + 12 * i, s_win_rgb[1]);
+    }
+}
+
+/* A member's name as ASCII from the block (+$40, up to 8 codes); letters the GBA font lacks stay as their SNES codes
+ * (high bytes), drawn in the game's glyphs. */
+static int member_name(unsigned blk, int codes[8])
+{
+    int n = 0;
+    for (int i = 0; i < 8; i++) {
+        const int c = g_ram[blk + 0x40 + i];
+        if (!c) break;
+        codes[n++] = c;
+    }
+    while (n && codes[n - 1] == 0x7F) n--;
+    return n;
+}
+
+/* The header: the 32x32 portrait in its gold frame and "Name LV.nn" in the thin font (GBA 56,8: 16x4 tiles for a
+ * name of four letters). A longer name (Definitive, translations) widens it; it stays centred. */
+static void draw_header(const Canvas *cv, const Ppu *ppu, unsigned blk)
+{
+    int codes[8];
+    const int n = member_name(blk, codes), name_cells = n > 4 ? n : 4, text = name_cells + 6, cells = 5 + text + 1;
+    const int x0 = 128 - 4 * cells, y0 = 8;
+    gradient(cv, x0, y0, 8 * cells, 32);
+    const int id = portrait_id(blk);
+    const int ko = (g_ram[blk + 0x49] & 0x80) || !(g_ram[blk + 0x4E] | g_ram[blk + 0x4F]);
+    const uint32_t *pal = ko ? s_port_dim[id] : s_port_rgb[id];
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 32; x++) if (s_big[id][y][x]) plot(cv, x0 + x, y0 + y, pal[s_big[id][y][x]]);
+    for (int c = 0; c < cells; c++) {
+        const int x = x0 + 8 * c, last = c == cells - 1;
+        int top, bot;
+        if (c == 0) { top = 0x4C | kFlipH; bot = 0x4C | kFlipH | kFlipV; win_tile(cv, 0x4E, x, y0 + 8, 0, 8); win_tile(cv, 0x4E, x, y0 + 16, 0, 8); }
+        else if (last) { top = 0x4C; bot = 0x4C | kFlipV; win_tile(cv, 0x4E, x, y0 + 8, kFlipH, 8); win_tile(cv, 0x4E, x, y0 + 16, kFlipH, 8); }
+        else if (c == 3) { top = 0x50; bot = 0x50 | kFlipV; win_tile(cv, 0x4E, x, y0 + 8, kFlipH, 8); win_tile(cv, 0x4E, x, y0 + 16, kFlipH, 8); }
+        else if (c == 4) { top = 0x51; bot = 0x51 | kFlipV; }
+        else { top = 0x4D; bot = 0x4D | kFlipV; }
+        win_tile(cv, top & 0xFF, x, y0, top & (kFlipH | kFlipV), 8);
+        win_tile(cv, bot & 0xFF, x, y0 + 24, bot & (kFlipH | kFlipV), 8);
+    }
+    /* "Name" padded to four, a space, "LV." and the level */
+    const int tx = x0 + 40, ty = y0 + 8;
+    if (!s_ctable) load_char_table();
+    for (int i = 0; i < n; i++) {
+        const int ch = snes_char((unsigned)codes[i]), g = ch > 0 && s_english ? gba_code(ch) : -1;
+        if (g >= 0) large_glyph(cv, g, tx + 8 * i, ty, s_win_rgb[1]);
+        else if (ch != ' ') {
+            /* a letter the GBA font lacks: the game's own glyph */
+            snes_cell(cv, ppu, s_ctop[codes[i]], tx + 8 * i, ty);
+            snes_cell(cv, ppu, s_cbot[codes[i]], tx + 8 * i, ty + 8);
+        }
+    }
+    char lv[8];
+    snprintf(lv, sizeof lv, "LV.%u", (unsigned)g_ram[blk + 0x4A] % 100);
+    for (int i = 0; lv[i]; i++) large_glyph(cv, gba_code(lv[i]), tx + 8 * (name_cells + 1 + i), ty, s_win_rgb[1]);
+}
+
+/* A GBA message-style window (one line, three tiles tall) with its text centred, right-aligned to x1 or left from x0. */
+static void message_window(const Canvas *cv, const char *text, int x0, int x1, int y0)
+{
+    const int n = (int)strlen(text), inner = n + 4 > 8 ? n + 4 : 8, cells = inner + 2;
+    if (x1 > 0) x0 = x1 - 8 * cells;
+    if (x0 < 0) x0 = 0;
+    gradient(cv, x0, y0, 8 * cells, 24);
+    for (int c = 0; c < cells; c++) {
+        const int x = x0 + 8 * c;
+        if (c == 0) { win_tile(cv, 0x4C, x, y0, kFlipH, 8); win_tile(cv, 0x4E, x, y0 + 8, 0, 8); win_tile(cv, 0x4C, x, y0 + 16, kFlipH | kFlipV, 8); }
+        else if (c == cells - 1) { win_tile(cv, 0x4C, x, y0, 0, 8); win_tile(cv, 0x4E, x, y0 + 8, kFlipH, 8); win_tile(cv, 0x4C, x, y0 + 16, kFlipV, 8); }
+        else { win_tile(cv, 0x4D, x, y0, 0, 8); win_tile(cv, 0x4D, x, y0 + 16, kFlipV, 8); }
+    }
+    small_text(cv, text, x0 + 8 + 4 * (inner - n), y0 + 8);
+}
+
+/* The same window holding the first text line of a game window in the game's own glyphs (four tiles tall). */
+static void glyph_window(const Canvas *cv, const Ppu *ppu, const Win *w, int x1, int y0)
+{
+    for (int r = w->r0 + 1; r + 1 < w->r1; r++) {
+        int a = -1, b = -1;
+        for (int c = w->c0 + 1; c < w->c1; c++) {
+            const int t = tile_at(r, c);
+            if (t == kFill || t == 0x7F || is_hedge(t) || is_vedge(t) || t == kCorner) continue;
+            if (a < 0) a = c;
+            b = c;
+        }
+        if (a < 0) continue;
+        const int n = b - a + 1, inner = n + 4 > 8 ? n + 4 : 8, cells = inner + 2;
+        int x0 = x1 - 8 * cells;
+        if (x0 < 0) x0 = 0;
+        gradient(cv, x0, y0, 8 * cells, 32);
+        for (int c = 0; c < cells; c++) {
+            const int x = x0 + 8 * c, l = c == 0, rt = c == cells - 1;
+            if (l || rt) {
+                win_tile(cv, 0x4C, x, y0, l ? kFlipH : 0, 8);
+                win_tile(cv, 0x4E, x, y0 + 8, l ? 0 : kFlipH, 8);
+                win_tile(cv, 0x4E, x, y0 + 16, l ? 0 : kFlipH, 8);
+                win_tile(cv, 0x4C, x, y0 + 24, (l ? kFlipH : 0) | kFlipV, 8);
+            } else { win_tile(cv, 0x4D, x, y0, 0, 8); win_tile(cv, 0x4D, x, y0 + 24, kFlipV, 8); }
+        }
+        const int tx = x0 + 8 + 4 * (inner - n);
+        for (int k = 0; k < n; k++) {
+            snes_cell(cv, ppu, s_map[r][a + k], tx + 8 * k, y0 + 8);
+            snes_cell(cv, ppu, s_map[r + 1][a + k], tx + 8 * k, y0 + 16);
+        }
+        return;
+    }
+}
+
+/* ---------------------------------------------------------------- the frame */
+
+enum { kStateOther, kStateBar, kStateActs, kStateEnemy, kStateAlly };
+
+static int battle_state(void)
+{
+    const uint8_t *r = g_ram;
+    if (r[0x0F01] == 0x08) return kStateBar;
+    if (r[0x0F01] == 0x0C && r[0x0F0C] == 0x04) return kStateActs;
+    if (r[0x0F01] == 0x12 && r[0x0F0C] == 0x00 && r[0x0F06] == 0x06) return kStateEnemy;
+    if (r[0x0F01] == 0x18 && r[0x0F02] == 0x06) return kStateAlly;
+    return kStateOther;
+}
+
 static int s_logged = -1;
 
 int BofGbaUiDraw(uint32_t *px, int stride, int w, int h)
@@ -379,58 +874,111 @@ int BofGbaUiDraw(uint32_t *px, int stride, int w, int h)
     const Ppu *ppu = g_ppu;
     if (!BofGbaUiActive() || !ppu || !(g_ram[0x0088] & 0x80) || PPU_forcedBlank(ppu) || !PPU_brightness(ppu)) return 0;
     if ((ppu->bgmode & 7) != 1 || (ppu->hScroll[1] & 0x3FF) != 0) return 0;
+    if (!s_ctable) load_char_table();
+    s_english = !strcmp(BofLangCode(), "en");
     s_vs = ppu->vScroll[1] & 0x3FF;
     if (s_vs & 0x300) s_vs -= 0x400;   /* a small negative scroll */
-    /* The strip's rows only: picture rows 144-223. */
     memset(s_map, 0, sizeof s_map);
-    for (int y = 144; y < 224; y++) {
+    for (int y = 0; y < 224; y++) {
         const int row = cell_row_of(y), line = (y + s_vs + 1) & 0x3FF;
         for (int c = 0; c < 32; c++) s_map[row][c] = map_entry(ppu, 1, c, line >> 3);
     }
-    /* The member boxes, all on one bottom row (box 0 at column 2, or sliding in from 0-4). */
+    /* The member boxes, all on one bottom row in the strip (box 0 at column 2, or sliding in from 0-4). */
     int slots[4] = { 0 }, box_r = -1, c0 = 2, count = 0;
     static const int kStart[5] = { 2, 1, 3, 0, 4 };
-    for (int r = 31; r >= 2 && box_r < 0; r--)
+    for (int r = 31; r >= cell_row_of(kStripTop) && box_r < 0; r--)
         for (int i = 0; i < 5 && box_r < 0; i++)
             if (is_box(r, kStart[i])) { box_r = r; c0 = kStart[i]; }
-    if (box_r < 0) return 0;
-    for (int k = 0; k < 4; k++) if (is_box(box_r, c0 + 7 * k)) { slots[k] = 1; count++; }
-    if (!slots[0]) return 0;
-    mark_windows(box_r);
+    if (box_r >= 0)
+        for (int k = 0; k < 4; k++) if (is_box(box_r, c0 + 7 * k)) { slots[k] = 1; count++; }
+    trace_windows(box_r);
 
     Canvas cv = { px, stride, w, h, 0, PPU_brightness(ppu) };
     const int fw = w / 2;
     cv.ox = fw > 256 ? 2 * ((fw - 256) / 2) : 0;
 
-    /* Black over the boxes' rows wherever no other window is: the boxes, and their pieces while they slide in. */
-    const int box_top = box_r - 7;
-    for (int y = 144; y < 224; y++) {
-        const int row = cell_row_of(y);
-        if (row < box_top || row > box_r) continue;
-        for (int x = 0; x < 256; x++) plot(&cv, x, y, 0xFF000000u);
-    }
-    /* The panels: under the lowest window row above the box's H line, two rows down. */
-    const int y = 8 * (box_r - 2) - 1 - s_vs + 2;
-    int members[4] = { -1, -1, -1, -1 };
-    if (count == 1 && slots[0]) {
-        /* Choosing commands: box 0 is the member being commanded. */
+    const int state = battle_state();
+    const int panel_y = box_r >= 0 ? 8 * (box_r - 2) - 1 - s_vs + 2 : kPanelY;
+    int drew = 0;
+    if (state != kStateOther) {
+        /* The GBA's way: the strip holds only the party's panels (every front-row member, as on the GBA); the command
+         * windows, the header and the target's name sit over the battle, and the game's windows in the strip are
+         * hidden. A window that reaches above the strip (the item description) stays, in the GBA style. */
+        s_mask_on = 0;
+        const int strip_row = cell_row_of(kStripTop) + 1;
+        fill(&cv, 0, kStripBlack, 256, 224 - kStripBlack, 0xFF000000u);
+        const int raised = state == kStateAlly ? g_ram[0x0F0A] : -1;
+        for (int k = 0; k < 4; k++) {
+            const unsigned blk = 0x1000u + (unsigned)k * 0xA0u;
+            if (g_ram[blk]) draw_panel(&cv, 16 + 56 * k, kPanelY - (k == raised ? 8 : 0), blk);
+        }
+        reskin_windows(&cv, ppu, strip_row);
         int m = g_ram[0x0F2B];
-        if (m > 3 || g_ram[0x1000 + m * 0xA0] == 0) m = 0;
-        members[0] = m;
+        if (m > 3 || !g_ram[0x1000 + m * 0xA0]) m = 0;
+        if (state == kStateBar || state == kStateActs) {
+            draw_header(&cv, ppu, 0x1000u + (unsigned)m * 0xA0u);
+            draw_command(&cv, state == kStateActs);
+        } else if (state == kStateEnemy) {
+            /* the target's name, from the game's own target window (the lowest one in the strip) */
+            const Win *best = NULL;
+            for (int i = 0; i < s_nwins; i++)
+                if (s_wins[i].r0 >= strip_row - 1 && (!best || s_wins[i].r0 > best->r0)) best = &s_wins[i];
+            char name[24];
+            if (best && s_english && window_text(best, name, sizeof name)) message_window(&cv, name, 0, 240, 8);
+            else if (best) glyph_window(&cv, ppu, best, 240, 8);
+        }
+        drew = 1;
     } else {
-        for (int k = 0; k < 4; k++) if (slots[k]) members[k] = k;
+        /* Everything else: the panels replace the member boxes (phase 2), and every game window is redrawn in the GBA
+         * style in front of them. */
+        if (box_r >= 0 && slots[0]) {
+            s_mask_on = 1;
+            const int box_top = box_r - 7;
+            for (int y = kStripTop; y < 224; y++) {
+                const int row = cell_row_of(y);
+                if (row < box_top || row > box_r) continue;
+                for (int x = 0; x < 256; x++) plot(&cv, x, y, 0xFF000000u);
+            }
+            int members[4] = { -1, -1, -1, -1 };
+            if (count == 1) {
+                int m = g_ram[0x0F2B];
+                if (m > 3 || g_ram[0x1000 + m * 0xA0] == 0) m = 0;
+                members[0] = m;
+            } else {
+                for (int k = 0; k < 4; k++) if (slots[k]) members[k] = k;
+            }
+            for (int k = 0; k < 4; k++) {
+                if (members[k] < 0) continue;
+                const unsigned blk = 0x1000u + (unsigned)members[k] * 0xA0u;
+                if (g_ram[blk]) draw_panel(&cv, 16 + 56 * k, panel_y, blk);
+            }
+            drew = 1;
+        }
+        s_mask_on = 0;
+        reskin_windows(&cv, ppu, -1);
+        if (s_nwins) drew = 1;
     }
-    for (int k = 0; k < 4; k++) {
-        if (members[k] < 0) continue;
-        const unsigned blk = 0x1000u + (unsigned)members[k] * 0xA0u;
-        if (!g_ram[blk]) continue;
-        draw_panel(&cv, 16 + 56 * k, y, blk);
+    if (getenv("BOF_HUD_LOG") && s_logged != (state << 8 | count << 4 | s_nwins)) {
+        s_logged = state << 8 | count << 4 | s_nwins;
+        fprintf(stderr, "[gbaui] state %d, %d box(es) (bottom row %d), %d window(s):", state, count, box_r, s_nwins);
+        for (int i = 0; i < s_nwins; i++) fprintf(stderr, " %d,%d-%d,%d%s", s_wins[i].r0, s_wins[i].c0, s_wins[i].r1, s_wins[i].c1, s_wins[i].full ? "" : "p");
+        fputc('\n', stderr);
     }
-    if (getenv("BOF_HUD_LOG") && s_logged != (count << 4 | members[0])) {
-        s_logged = count << 4 | members[0];
-        fprintf(stderr, "[gbaui] strip: %d box(es), bottom row %d, panels at y %d, first member %d\n", count, box_r, y, members[0]);
-    }
-    return 1;
+    return drew;
+}
+
+/* Mouse cells of the GBA command windows (src/bof_mouse.c), in the 256x224 picture: the cursor index under (x, y), or
+ * -1. kind 0: the party bar, 1: the actions after Fight. */
+int BofGbaUiCommandAt(int kind, int x, int y)
+{
+    if (!BofGbaUiActive()) return -2;
+    if (y < kCmdY + 14 || y >= kCmdY + 62) return -1;
+    const int row = (y - (kCmdY + 14)) / 12;
+    if (kind == 1) return x >= kCmdX + 16 && x < kCmdX + 64 && row < 4 ? row : -1;
+    if (x >= kCmdX + 4 && x < kCmdX + 20) return 1;                 /* AUTO */
+    if (x >= kCmdX + 60 && x < kCmdX + 76) return 2;                /* RUN */
+    if (x >= kCmdX + 20 && x < kCmdX + 60 && row < 4) { static const int kRow[4] = { 0, 3, 4, 5 }; return kRow[row]; }
+    return -1;
 }
 
 /* ---------------------------------------------------------------- wiring */

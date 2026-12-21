@@ -462,3 +462,16 @@ int BofBagNamesDraw(uint32_t *px, int stride, int w, int h, int pillar)
     s_clip_y0 = 0; s_clip_y1 = 224;
     return drawn;
 }
+
+int BofBagNamesFullName(const uint16_t top[6], const uint16_t bot[6], uint8_t out[9])
+{
+    if (!BofDefxNamesOn()) return 0;
+    if (!s_table_ok) load_table();
+    uint8_t shown[6];
+    for (int k = 0; k < 6; k++) {
+        const int c = char_of(top[k] & 0x3FF, bot[k] & 0x3FF);
+        if (c < 0) return 0;
+        shown[k] = (uint8_t)c;
+    }
+    return find_name(shown, 6, out);
+}
