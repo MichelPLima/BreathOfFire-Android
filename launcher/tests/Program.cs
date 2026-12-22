@@ -103,6 +103,9 @@ try
         Check(adapter.ReadSettings(profile).Values[NativeConfig.BattleSidesId].GetString() == read, $"battle sides {word} read back");
     }
     File.Delete(Path.Combine(game, NativeConfig.BattleSidesFile));
+    File.WriteAllText(Path.Combine(game, "exp.txt"), "3\n"); File.WriteAllText(Path.Combine(game, "gold.txt"), "3\n");
+    { var v = adapter.ReadSettings(profile).Values; Check(v["battle.exp"].GetString() == "3" && v["battle.gold"].GetString() == "3", "3x EXP and gold read back"); }
+    File.Delete(Path.Combine(game, "exp.txt")); File.Delete(Path.Combine(game, "gold.txt"));
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values[NativeConfig.PortraitsId].GetString() == "snes", "Portraits SNES by default");
     {

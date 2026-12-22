@@ -42,8 +42,9 @@ static const char *const kOnOffText[] = { "ON", "OFF" };
 static const char *const kRateNames[] = { "0.25", "0.5", "1", "2", "4", "8", "16" };
 static const char *const kRateText[] = { "1/4X", "1/2X", "1X", "2X", "4X", "8X", "16X" };
 static const int kRateQuarters[] = { 1, 2, 4, 8, 16, 32, 64 };
-static const char *const kMulNames[] = { "1", "2", "4", "8", "16" };
-static const char *const kMulText[] = { "1X", "2X", "4X", "8X", "16X" };
+static const char *const kMulNames[] = { "1", "2", "3", "4", "8", "16" };
+static const char *const kMulText[] = { "1X", "2X", "3X", "4X", "8X", "16X" };
+static const unsigned kMul[] = { 1, 2, 3, 4, 8, 16 };   /* the GBA version gives 2x EXP and 3x gold */
 
 enum { kEnc, kRate, kExp, kGold, kOptions };
 static Option s_opt[kOptions] = {
@@ -55,10 +56,10 @@ static Option s_opt[kOptions] = {
       kRateNames, kRateText, 7, 2 },
     { "exp.txt", "BOF_EXP", "EXP",
       "Multiplies the EXP from every battle. The game still caps a battle at 9999 (19999 with Definitive balance).",
-      kMulNames, kMulText, 5, 0 },
+      kMulNames, kMulText, 6, 0 },
     { "gold.txt", "BOF_GOLD", "GOLD",
       "Multiplies the gold from every battle. The game still caps a battle at 9999.",
-      kMulNames, kMulText, 5, 0 },
+      kMulNames, kMulText, 6, 0 },
 };
 
 static int name_index(const Option *o, const char *word)
@@ -117,7 +118,7 @@ uint32 BofEncounterRoll(CpuState *cpu, uint32 pc24)
 
 static uint16 scaled(uint16 x, int mul_index, unsigned cap)
 {
-    const unsigned v = (unsigned)x << mul_index;   /* 1, 2, 4, 8, 16 */
+    const unsigned v = x * kMul[mul_index];
     return (uint16)(v > cap ? cap : v);
 }
 

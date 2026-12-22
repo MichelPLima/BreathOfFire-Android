@@ -137,7 +137,7 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 - **Text speed:** Original, Fast or Instant.
 - **Hold to run:** hold B to walk at twice the speed; followers keep in line, events keep their timing.
 - **Battle options:** random battles on/off (bosses and story battles still happen), encounter rate
-  1/4x to 16x, EXP and gold multipliers up to 16x.
+  1/4x to 16x, EXP and gold multipliers up to 16x (2x EXP and 3x gold match the GBA version).
 - **Save anywhere:** save states (Shift+F1-F10 save, F1-F10 load) and "Resume where you left off".
 - **Fast-forward with clean music:** turbo runs the game fast while the music keeps playing normally
   instead of clicking.
