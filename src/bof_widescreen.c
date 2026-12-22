@@ -61,6 +61,7 @@
 #include "snes_settings_menu.h"
 #include "bof_motion.h"
 #include "bof_wave.h"
+#include "bof_flash.h"
 
 extern int snes_frame_counter;
 
@@ -962,12 +963,11 @@ static void ShotMaybe(void)
     fclose(f);
 }
 
-void BofWideDrawPpuFrame(void)
+static void DrawPicture(void)
 {
     if (!g_ppu || !g_ppu->extraLeftRight) {
         s_streak = 0;
         BofWaveDrawFrame(NULL, NULL);
-        ShotMaybe();
         return;
     }
     /* Run-ahead's hidden frames draw nothing and say nothing about the
@@ -1007,5 +1007,21 @@ void BofWideDrawPpuFrame(void)
     memset(s_battle_line, 0, sizeof s_battle_line);
     BofWaveDrawFrame(Observe, NULL);
     BattleSides();
+}
+
+/* Reduce flashing (src/bof_flash.c) measures the drawn picture; when it is to be shown darker, the lines are drawn
+ * once more from the same registers, with the side areas and layer policies the first draw settled on. */
+void BofWideDrawPpuFrame(void)
+{
+    DrawPicture();
+    if (!g_ppu || !PpuPixelsRequested()) return;
+    const int dim = BofFlashMeasure();
+    if (dim < 15) {
+        g_bof_flash_dim = dim;
+        BofWaveDrawFrame(NULL, NULL);
+        if (g_ppu->extraLeftRight) BattleSides();
+        BofFlashMeasure();
+        g_bof_flash_dim = 15;
+    }
     ShotMaybe();
 }

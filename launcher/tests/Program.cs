@@ -60,12 +60,14 @@ try
         && snapshot.Values["menu.owned"].GetString() == "off" && snapshot.Values["battle.enemy_hp"].GetString() == "off" && snapshot.Values["speedrun.timer_corner"].GetString() == "top-right"
         && snapshot.Values["access.tts_captions"].GetString() == "off", "menu notes: compare and EXP on, the rest off; enemy HP and captions off; timer top right");
     Check(snapshot.Values["access.wave"].GetString() == "on", "screen wave effects on by default, as the game");
+    Check(snapshot.Values["access.flash"].GetString() == "off", "reduce flashing off by default, as the game");
     values["menu.compare"] = OptionValue.From("off");
     values["menu.spell"] = OptionValue.From("on");
     values["battle.enemy_hp"] = OptionValue.From("numbers");
     values["speedrun.timer_corner"] = OptionValue.From("bottom-left");
     values["access.tts_captions"] = OptionValue.From("on");
     values["access.wave"] = OptionValue.From("off");
+    values["access.flash"] = OptionValue.From("on");
     values["video.scale"] = OptionValue.From(4);
     values[NativeConfig.LanguageId] = OptionValue.From("fr");
     values["access.tts"] = OptionValue.From("on");
@@ -87,11 +89,13 @@ try
         && File.ReadAllText(Path.Combine(game, "enemy_hp.txt")).Trim() == "numbers" && File.ReadAllText(Path.Combine(game, "timer_corner.txt")).Trim() == "bottom-left"
         && File.ReadAllText(Path.Combine(game, "tts_captions.txt")).Trim() == "on", "menu, enemy HP, timer corner and caption files written");
     Check(File.ReadAllText(Path.Combine(game, "wave.txt")).Trim() == "off", "wave.txt written");
+    Check(File.ReadAllText(Path.Combine(game, "flash.txt")).Trim() == "on", "flash.txt written");
     snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values["menu.spell"].GetString() == "on" && snapshot.Values["battle.enemy_hp"].GetString() == "numbers", "menu and enemy HP read back");
     Check(snapshot.Values[NativeConfig.LanguageId].GetString() == "fr" && snapshot.Values[NativeConfig.OriginalMusicId].GetBoolean(), "both read back");
     Check(snapshot.Values["video.smooth_motion"].GetString() == "on", "smooth motion read back");
     Check(snapshot.Values["access.wave"].GetString() == "off", "screen wave effects read back");
+    Check(snapshot.Values["access.flash"].GetString() == "on", "reduce flashing read back");
 
     // ---- the GBA battle UI: Battle UI = GBA only with a verified USA GBA ROM; a wrong file is refused with its game code
     Check(snapshot.Values[NativeConfig.BattleUiId].GetString() == "snes" && snapshot.Values[NativeConfig.GbaRomId].GetString() == "", "battle UI SNES, no GBA ROM by default");

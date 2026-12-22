@@ -215,6 +215,11 @@ in [docs/DEFINITIVE.md](docs/DEFINITIVE.md).
   are read as the real letters, so "você" is spoken as written.
 - **Screen wave effects: Off** holds the rippling maps (the underwater places, a misty forest, the lava rooms)
   and story-scene wobbles still, for players who get motion sick. On by default.
+- **Reduce flashing: On** dims the picture when a spell, a hit or a scene flashes the screen, so it brightens
+  slowly instead. Off by default. It lowers the risk for photosensitive players, but it cannot promise that the
+  game is safe: small flashing areas stay, and it has not been certified. If flashing lights are dangerous for
+  you, please ask your doctor first.
+- **Colour filter** for red-green or blue-yellow colour blindness, with adjustable strength.
 
 ### Tracking
 - **RetroAchievements** for the English game ([docs/RETROACHIEVEMENTS.md](docs/RETROACHIEVEMENTS.md)).

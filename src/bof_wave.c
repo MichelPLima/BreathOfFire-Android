@@ -40,6 +40,7 @@
  * overrides it for tests. BOF_WAVE_LOG=1 prints, for each field drawn while a ripple runs, each layer's offsets
  * around the held camera (the proof that it is the right one: they stay one fixed span, walking or not). */
 #include "bof_wave.h"
+#include "bof_flash.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,7 +97,8 @@ void BofWaveDrawFrame(SnesBeamRasterObserver *observer, void *context)
     const int in_battle = (g_ram[0x0088] & 0x80) && (g_ram[0x0028] & 0x80);
     const unsigned layers = in_battle ? 0 : HdmaScrollLayers();
     if (!layers) memset(s_event_wave, 0, sizeof s_event_wave);
-    if ((s_on && !s_log) || !layers || !g_ppu || !PpuPixelsRequested() || !ppu_rasterReplayReady()) {
+    const int dim = g_bof_flash_dim;   /* 15 = none (src/bof_flash.c) */
+    if ((dim == 15 && ((s_on && !s_log) || !layers)) || !g_ppu || !PpuPixelsRequested() || !ppu_rasterReplayReady()) {
         snes_beam_frame_driver_draw_ppu_frame_observed(observer, context);
         return;
     }
@@ -124,8 +126,14 @@ void BofWaveDrawFrame(SnesBeamRasterObserver *observer, void *context)
             cam_of[b] = best;
             if (!s_on && (slots || s_event_wave[b])) { g_ppu->hScroll[b] = (uint16_t)still; held[b]++; }
         }
+        const uint8_t bright = g_ppu->inidisp;
+        if (dim < 15 && (bright & 15)) {
+            const int b = (bright & 15) * dim / 15;
+            g_ppu->inidisp = (uint8_t)((bright & 0xF0) | (b ? b : 1));
+        }
         if (!g_snes->disableRender || observer) ppu_renderRasterLine(g_ppu, line);
         if (observer) observer(g_ppu, (unsigned)line, context);
+        g_ppu->inidisp = bright;
     }
     ppu_rasterRenderEnd(g_ppu);
     for (int b = 0; b < 3; b++) {

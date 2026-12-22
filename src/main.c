@@ -46,6 +46,7 @@
 #include "bof_timer.h"
 #include "bof_tts.h"
 #include "bof_wave.h"
+#include "bof_flash.h"
 #include "bof_mouse.h"
 #include "bof_confirm.h"
 #include "bof_ffaudio.h"
@@ -94,6 +95,7 @@ static void BofOnMachineReady(void)
     BofTimerOnMachineReady();
     BofTtsOnMachineReady();
     BofWaveOnMachineReady();       /* its row sits under the dialogue captions */
+    BofFlashOnMachineReady();
     BofGameDataOnMachineReady();
     BofDefxOnMachineReady();
     BofDefinitiveOnMachineReady();
