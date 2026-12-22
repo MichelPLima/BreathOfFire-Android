@@ -112,7 +112,7 @@ menu (Esc, or Select+L on a pad); you never have to edit a config file.
 ### Picture and display
 - **Widescreen, 16:9 up to 32:9.** Towns, dungeons and the world map are widened from the game's own map
   data (nothing is guessed or stretched), and objects past the old screen edge stay alive so nothing pops
-  in. Battles keep their original battle ground with a soft blur of it in the side areas; menus and story
+  in. Battles continue their ground at the sides with its own tiles (or a soft blur, or black); menus and story
   scenes stay 4:3. Widescreen shape and pixel shape are selectable.
 - **Smooth motion** on 75/120/144/240 Hz and variable-refresh screens: in-between pictures with the map
   and characters moved part of the way, at sub-pixel steps, so walking and scrolling glide. Nothing is
