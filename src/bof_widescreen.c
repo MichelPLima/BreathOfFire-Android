@@ -690,34 +690,49 @@ static void FieldPolicy(const Ppu *ppu)
  * once row 0 decides to widen, row 0 is drawn again with its side areas:
  * the same line from the same registers, presentation only (the beam pass
  * already did the guest-visible sprite and status work). */
-/* Battles stay 4:3 (the battle ground is a 256-px picture with no art past
- * its edges: $82:967B builds exactly 32 x 20 cells), so their side areas
- * get a soft blur of the ground instead of black, beside the ground only:
+/* The battle ground is a 256-px picture with no art past its edges ($82:967B
+ * builds exactly 32 x 20 cells). Its side areas continue it with its own tiles
+ * (BattlePolicy), or get a soft blur of the ground, beside the ground only:
  * below it the game draws its menus on black across the whole width, as on
  * the console. A battle line shows BG1 on the main screen scrolled to the
  * battle screen ($300,$300 on the 64x32 map); the menu lines below turn BG1
- * off with a mid-frame write. The BATTLE SIDES option (below) can leave them black. */
+ * off with a mid-frame write. BATTLE SIDES (below) picks art, blur or black. */
+#include "snes/ws_picture_extend.h"
+static int s_bg3_wide;            /* a spell's BG3 pattern covers the sides this frame */
+static int s_bside[2];            /* made-up side art this frame: left, right width */
 static uint8_t s_battle_line[224];
+static int s_band_first = -1;     /* first line of the last ground seen in this battle, -1 outside battles */
+
+static int s_band_end;            /* and the line after its last one */
+
+static int InBattle(void) { return g_ram[0x0C89] != 0; }   /* set from the encounter until the fade-out begins */
 
 static int BattleLine(const struct Ppu *ppu)
 {
     const int h = ppu->hScroll[0] & 0x3FF, v = ppu->vScroll[0] & 0x3FF;
     return (ppu->bgmode & 7) == 1 && !(ppu->inidisp & 0x80) && ppu->bgXsc[0] == 0x51 &&
-           (ppu->screenEnabled[0] & 1) && h >= 0x2F0 && h <= 0x310 && v >= 0x2F0 && v <= 0x310;
+           ((ppu->screenEnabled[0] | ppu->screenEnabled[1]) & 1) && h >= 0x2F0 && h <= 0x310 && v >= 0x2F0 && v <= 0x310;
 }
 
-/* The choice is kept in battle_sides.txt beside the executable ("blur" or
- * "black") and applies at once; BOF_WS_BATTLE_BLUR=0/1 overrides it for tests. */
-static int s_battle_blur = 1;
-static const char *const kSideNames[2] = { "black", "blur" };
-static const char *const kSideChoices[2] = { "BLACK", "BLUR" };
+/* The choice is kept in battle_sides.txt beside the executable ("art", the
+ * default, "blur" or "black") and applies at once; BOF_WS_BATTLE_SIDES=<word>
+ * overrides it for tests. */
+enum { kSides_Art, kSides_Blur, kSides_Black, kSidesCount };
+static int s_battle_sides = kSides_Art;
+static const char *const kSideNames[kSidesCount] = { "art", "blur", "black" };
+static const char *const kSideChoices[kSidesCount] = { "ART", "BLUR", "BLACK" };
 
-static int SidesGet(void *ud) { (void)ud; return s_battle_blur; }
+static void SidesFromWord(const char *word)
+{
+    for (int i = 0; i < kSidesCount; i++) if (!strcmp(word, kSideNames[i])) s_battle_sides = i;
+}
+
+static int SidesGet(void *ud) { (void)ud; return s_battle_sides; }
 static void SidesSet(void *ud, int value)
 {
     (void)ud;
-    if (value < 0 || value > 1) return;
-    s_battle_blur = value;
+    if (value < 0 || value >= kSidesCount) return;
+    s_battle_sides = value;
     char path[1100];
     if (!snesrecomp_exe_dir_path("battle_sides.txt", path, sizeof path)) return;
     FILE *f = fopen(path, "wb");
@@ -732,27 +747,27 @@ void BofWideOnMachineReady(void)
     if (snesrecomp_exe_dir_path("battle_sides.txt", path, sizeof path)) {
         FILE *f = fopen(path, "r");
         if (f) {
-            if (fscanf(f, "%31s", word) == 1) s_battle_blur = strcmp(word, "black") != 0;
+            if (fscanf(f, "%31s", word) == 1) SidesFromWord(word);
             fclose(f);
         }
     }
-    const char *e = getenv("BOF_WS_BATTLE_BLUR");
-    if (e && *e) s_battle_blur = atoi(e) != 0;
+    const char *e = getenv("BOF_WS_BATTLE_SIDES");
+    if (e) SidesFromWord(e);
     SnesSettingItem it;
     memset(&it, 0, sizeof it);
     it.kind = kSnesSetting_Choice;
     it.label = "BATTLE SIDES";
     it.choices = kSideChoices;
-    it.count = 2;
+    it.count = kSidesCount;
     it.get = SidesGet;
     it.set = SidesSet;
-    it.help = "Widescreen battles: the game draws its battle ground only 256 pixels wide. Blur fills the sides with a soft blur of it; Black leaves them black.";
+    it.help = "Widescreen battles: the game draws its battle ground only 256 pixels wide. Art continues it with its own tiles, and blurs a side that would not join well. Blur fills the sides with a soft blur; Black leaves them black.";
     snes_settings_menu_add(&it);
 }
 
 static void BattleSides(void)
 {
-    const int on = s_battle_blur;
+    const int on = s_battle_sides != kSides_Black;
     const int budget = g_ppu->extraLeftRight;
     int first = -1, last = -1, n = 0;
     for (int y = 0; y < 224; y++)
@@ -761,15 +776,14 @@ static void BattleSides(void)
      * strip turns BG1 off): a field picture never looks like that. */
     s_battle = n >= 64 && last - first + 1 == n && last < 208;
     /* Some spells drop the ground layer for a few frames (the last bosses'
-     * full-screen red flash). While the game is still in battle ($0088 and
-     * $0028 bit 7 both set; $0028 alone stays set for a moment after the field
-     * is back), the band stays where the ground last was and the sides blur
-     * whatever the picture shows there. */
-    static int band_first = -1, band_n;
-    const int in_battle = (g_ram[0x0088] & 0x80) && (g_ram[0x0028] & 0x80);
-    if (s_battle) { band_first = first; band_n = n; }
-    else if (!in_battle) band_first = -1;
-    else if (band_first >= 0 && !s_active && !(g_ppu->inidisp & 0x80)) { s_battle = 1; first = band_first; n = band_n; }
+     * full-screen red flash). While the game is still in battle, the band stays
+     * where the ground last was and the sides blur whatever the picture shows
+     * there. */
+    static int band_n;
+    const int in_battle = InBattle();
+    if (s_battle) { s_band_first = first; band_n = n; s_band_end = last + 1; }
+    else if (!in_battle) s_band_first = -1;
+    else if (s_band_first >= 0 && !s_active && !(g_ppu->inidisp & 0x80)) { s_battle = 1; first = s_band_first; n = band_n; }
     if (!on || !s_battle || s_active || !budget || !g_ppu->renderBuffer) return;
     const int h = n, w = 256 + 2 * budget, stride = (int)(g_ppu->renderPitch / 4);
     uint32_t *top = (uint32_t *)&g_ppu->renderBuffer[(size_t)first * g_ppu->renderPitch];
@@ -782,12 +796,77 @@ static void BattleSides(void)
     SnesBlurBorders_Upsample(small, big, w, h);
     for (int y = 0; y < h; y++) {
         uint32_t *row = top + (size_t)y * (size_t)stride;
-        memcpy(row, big + (size_t)y * w, sizeof(uint32_t) * (size_t)budget);
-        memcpy(row + budget + 256, big + (size_t)y * w + budget + 256, sizeof(uint32_t) * (size_t)budget);
+        if (!s_bside[0]) memcpy(row, big + (size_t)y * w, sizeof(uint32_t) * (size_t)budget);
+        if (!s_bside[1]) memcpy(row + budget + 256, big + (size_t)y * w + budget + 256, sizeof(uint32_t) * (size_t)budget);
     }
 }
 
 int BofWideInBattle(void) { return s_battle; }
+
+/* Widescreen battles: the ground continues with its own tiles (engine
+ * snes/ws_picture_extend.h). A side whose joins show keeps the blur. */
+static WsPictureExtension s_ext;
+static WsShadowSource BattleProvide(void *context, uint32_t tx, uint32_t ty, uint16_t *entry)
+{
+    (void)context;
+    /* Override, not MarginOverride: when a hit shakes the screen by 3 pixels, the tile across the edge is a side tile. */
+    return WsPictureExtensionEntry(&s_ext, (int)tx - (int)(kBias >> 3) - 32, (int)ty - (int)(kBias >> 3), entry)
+        ? kWsShadowOverride : kWsShadowMiss;
+}
+static void BattlePolicy(const struct Ppu *ppu)
+{
+    static uint64_t key;
+    static int key_side;
+    s_bside[0] = s_bside[1] = 0;
+    if (s_bg3_wide) {
+        s_bg3_wide = 0;
+        PpuSetWidescreenBg3Widen(g_ppu, 0);
+        PpuSetWidescreenLayerClampBand(g_ppu, 2, 0, 0);
+    }
+    if (s_battle_sides != kSides_Art || !s_battle || s_active || !(ppu->inidisp & 15)) return;
+    const int budget = g_ppu->extraLeftRight, side = (budget + 15) >> 3, ground = BattleLine(ppu);
+    if (!budget) return;
+    if (ground) {
+        const uint64_t k = WsPictureLayerKey(ppu, 0, 4, 32, 0, 32, 20);
+        if (k != key || side != key_side) {
+            key = 0;
+            if (!WsPictureExtendLayer(ppu, 0, 4, 32, 0, 32, 20, side, &s_ext)) return;
+            /* Hand touch-ups, optional: battle_sides/<key>.txt beside the exe. */
+            char name[64], path[1100];
+            snprintf(name, sizeof name, "battle_sides/%016llx.txt", (unsigned long long)k);
+            if (snesrecomp_exe_dir_path(name, path, sizeof path)) {
+                if (getenv("BOF_WS_SIDES_SAVE")) WsPictureExtensionSave(&s_ext, k, path);
+                WsPictureExtensionTouchUp(&s_ext, k, path);
+            }
+            fprintf(stderr, "[bof_ws] battle sides %016llx: %.1f/%.1f\n", (unsigned long long)k, s_ext.score[0], s_ext.score[1]);
+            key = k; key_side = side;
+        }
+    } else if (!key || side != key_side || !InBattle()) return;
+    /* Lightning and the last bosses' red flash take the ground off for a few frames: the sides stay open then
+     * and show the same flat colour as the picture. */
+    const float limit = 8.0f;
+    s_bside[0] = s_ext.score[0] <= limit ? budget : 0;
+    s_bside[1] = s_ext.score[1] <= limit ? budget : 0;
+    if (!s_bside[0] && !s_bside[1]) return;
+    if (ground) {
+        const uint32_t x = ppu->hScroll[0] & 0x1FF, y = ((ppu->vScroll[0] & 0x3FF) - 0x300) & 0x3FF;
+        const int yy = y >= 0x200 ? (int)y - 0x400 : (int)y;
+        WsShadowSetWorld(0, x + kBias, (uint32_t)(yy + kBias));
+        WsShadowSetScroll(0, ppu->hScroll[0], ppu->vScroll[0]);
+        WsShadowSetWorldProvider(0, BattleProvide, NULL, true);
+        WsShadowSetBlankTile(0, -1);
+        WsShadowFrame(g_ppu);
+    }
+    PpuSetExtraSideSpace(g_ppu, s_bside[0], s_bside[1], 0);
+    /* Blizzard and its kind put the ground on the sub screen and scroll a repeating 256-pixel pattern over it on BG3,
+     * which simply goes on at the sides (not below, where BG3 holds the menu text). */
+    s_bg3_wide = ground && !(ppu->screenEnabled[0] & 1) && (ppu->screenEnabled[0] & 4);
+    PpuSetWidescreenLayerClamp(g_ppu, ground ? (s_bg3_wide ? 0x0A : 0x0E) : 0x0F);
+    if (s_bg3_wide) {
+        PpuSetWidescreenBg3Widen(g_ppu, 1);
+        PpuSetWidescreenLayerClampBand(g_ppu, 2, (uint8_t)s_band_end, 240);
+    }
+}
 
 static void Observe(const struct Ppu *ppu, unsigned line, void *context)
 {
@@ -795,7 +874,8 @@ static void Observe(const struct Ppu *ppu, unsigned line, void *context)
     if (line >= 1 && line <= 224) s_battle_line[line - 1] = (uint8_t)BattleLine(ppu);
     if (line != kObserveLine) return;
     FieldPolicy(ppu);
-    if (s_active) ppu_renderRasterLine(g_ppu, (int)line);
+    BattlePolicy(ppu);
+    if (s_active || s_bside[0] || s_bside[1]) ppu_renderRasterLine(g_ppu, (int)line);
 }
 
 /* BOF_WS_SHOT=<frame>[,<frame>...]: write the presented picture of those
@@ -905,6 +985,7 @@ void BofWideDrawPpuFrame(void)
     }
     WsShadowReset();
     PpuSetExtraSideSpace(g_ppu, 0, 0, 0);
+    s_bside[0] = s_bside[1] = 0;
     s_active = 0; s_side = 0;
     CullWindow(0);
     PpuWsSetOamRightHints(g_ppu, NULL);

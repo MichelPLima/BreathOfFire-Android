@@ -111,9 +111,9 @@ public static class NativeConfig
         "Hold B while walking to move at twice the speed, like the GBA version. It uses the game's own double-speed walk, so the map stays aligned, and events keep their own pace. Also in the in-game settings; applies at once.",
         Choices: new[] { new ChoiceItem("off", "Off"), new ChoiceItem("hold_b", "Hold B") });
 
-    private static readonly OptionDefinition BattleSides = new(BattleSidesId, "Display", "Widescreen battle sides", OptionKind.Choice, OptionValue.From("blur"),
-        "In widescreen the game draws its battle ground only 256 pixels wide. Blur fills the sides with a soft blur of it, like other widescreen ports; Black leaves them black. Also in the in-game settings; applies at once.",
-        Choices: new[] { new ChoiceItem("blur", "Blur"), new ChoiceItem("black", "Black") });
+    private static readonly OptionDefinition BattleSides = new(BattleSidesId, "Display", "Widescreen battle sides", OptionKind.Choice, OptionValue.From("art"),
+        "The game draws its battle ground only 256 pixels wide. Art continues it with its own tiles, and blurs a side that would not join well. Blur fills the sides with a soft blur of it. Black leaves them black. Also in the in-game settings (BATTLE SIDES); applies at once.",
+        Choices: new[] { new ChoiceItem("art", "Art"), new ChoiceItem("blur", "Blur"), new ChoiceItem("black", "Black") });
 
     // ---------------------------------------------------------------- palette packs (src/bof_palpack.c): palette_pack.txt, packs/<name>.txt
 
@@ -472,7 +472,7 @@ public static class NativeConfig
         var (run, runRevision) = FirstWord(gameFolder, RunFile);
         values[RunId] = OptionValue.From(Run.Choices!.Any(choice => choice.Value == run) ? run! : "off");
         var (sides, sidesRevision) = FirstWord(gameFolder, BattleSidesFile);
-        values[BattleSidesId] = OptionValue.From(sides == "black" ? "black" : "blur");
+        values[BattleSidesId] = OptionValue.From(sides is "black" or "blur" ? sides : "art");
         var revision = configRevision + "+" + languageRevision + "+" + musicRevision + "+" + speedRevision + "+" + runRevision + "+" + sidesRevision;
         foreach (var assist in Assists)
         {

@@ -96,6 +96,14 @@ try
     // ---- the GBA battle UI: Battle UI = GBA only with a verified USA GBA ROM; a wrong file is refused with its game code
     Check(snapshot.Values[NativeConfig.BattleUiId].GetString() == "snes" && snapshot.Values[NativeConfig.GbaRomId].GetString() == "", "battle UI SNES, no GBA ROM by default");
     Check(snapshot.Values[NativeConfig.GbaColorsId].GetString() == "corrected", "GBA colours Corrected by default");
+    Check(snapshot.Values[NativeConfig.BattleSidesId].GetString() == "art", "battle sides Art by default");
+    foreach (var (word, read) in new[] { ("blur", "blur"), ("black", "black"), ("art", "art") })
+    {
+        File.WriteAllText(Path.Combine(game, NativeConfig.BattleSidesFile), word + "\n");
+        Check(adapter.ReadSettings(profile).Values[NativeConfig.BattleSidesId].GetString() == read, $"battle sides {word} read back");
+    }
+    File.Delete(Path.Combine(game, NativeConfig.BattleSidesFile));
+    snapshot = adapter.ReadSettings(profile);
     Check(snapshot.Values[NativeConfig.PortraitsId].GetString() == "snes", "Portraits SNES by default");
     {
         var sc = adapter.ReadSettings(profile);

@@ -259,11 +259,11 @@ can be rebound in the Companion. **Confirm button** chooses B (Nintendo, the ori
 the items are shuffled between all of them. Support is built into the game, no extra client needed. See
 [docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md).
 
-**Why aren't battles widescreen?** The game builds each battle's ground as one fixed 256-pixel-wide picture
-with no art past its edges, so there is nothing to show in the extra width; stretching it looks wrong. Battles
-stay 4:3 with the sides softly blurred from the ground (or black: **Battle sides** in the Companion or the Esc
-menu). Towns, dungeons and the world map are fully widescreen. Under the battle, the game draws its menus on
-black, as on the console.
+**How are battles widescreen?** The game builds each battle's ground as one fixed 256-pixel-wide picture with no
+art past its edges, so the sides are made up from that picture's own tiles, following the slope of its walls. A few
+grounds have a side that would not join well; that side gets a soft blur instead. Very wide screens (32:9) show some
+repetition near the edges. Prefer the old look? **Battle sides** in the Companion or the Esc menu: Art, Blur or Black.
+Under the battle, the game draws its menus on black, as on the console.
 
 **Some screens go back to 4:3 for a moment. Is that a bug?** No. Before widening, every frame is checked
 against the map, and anything that can't be widened correctly (menus drawn over the map, fades, room changes) is
