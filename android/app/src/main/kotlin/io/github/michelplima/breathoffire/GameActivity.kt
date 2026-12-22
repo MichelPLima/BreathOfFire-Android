@@ -84,7 +84,7 @@ class GameActivity : SDLActivity() {
     }
 
     override fun dispatchTouchEvent(evento: MotionEvent): Boolean {
-        if(evento.actionMasked == MotionEvent.ACTION_DOWN && evento.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) toque?.visibility = View.VISIBLE
+        if(evento.actionMasked == MotionEvent.ACTION_DOWN && evento.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) toque?.mostrar()
         return super.dispatchTouchEvent(evento)
     }
 

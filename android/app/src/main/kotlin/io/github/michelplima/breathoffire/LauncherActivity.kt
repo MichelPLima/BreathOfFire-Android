@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 import kotlin.math.max
 
 /**
- * Tela inicial, no estilo dos menus do jogo: importa a ROM e traduções, abre o jogo e exporta o log. As opções do jogo
+ * Tela inicial, no estilo dos menus do jogo: importa a ROM e traduções, abre o jogo, exporta o log e atualiza o app. As opções do jogo
  * ficam no menu dele. Tudo é desenhado em "pixels" de [u] x [u] pixels da tela.
  */
 class LauncherActivity : Activity() {
@@ -43,8 +43,12 @@ class LauncherActivity : Activity() {
     private var escolhida = 0
     private var visivel = false
     private var teclaApertada = false
+    private var ocupado = false
+
+    private var nova: Atualizacao.Versao? = null
 
     private val jogar get() = opcoes[0]
+    private val opcaoAtualizar get() = opcoes.last()
 
     private val controles = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(id: Int) = atualizar()
@@ -61,6 +65,7 @@ class LauncherActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         montar()
+        if(savedInstanceState == null) buscarVersao(true)
         escolher(if(Arquivos.temRom(this)) 0 else 1)
     }
 
@@ -138,6 +143,7 @@ class LauncherActivity : Activity() {
             R.string.importar_rom to { abrirArquivo(PEDIDO_ROM) },
             R.string.importar_ips to { abrirArquivo(PEDIDO_IPS) },
             R.string.salvar_log to { salvarLog() },
+            R.string.atualizar to { atualizarApp() },
         ).mapIndexed { i, (rotulo, acao) ->
             Opcao(this, u, fonte).apply {
                 id = View.generateViewId()
@@ -218,7 +224,9 @@ class LauncherActivity : Activity() {
 
     private fun atualizar() {
         val pronta = Arquivos.temRom(this)
-        jogar.isEnabled = pronta && BuildConfig.TEM_JOGO
+        jogar.isEnabled = pronta && BuildConfig.TEM_JOGO && !ocupado
+        opcoes.drop(1).forEach { it.isEnabled = !ocupado }
+        opcaoAtualizar.setText(if(nova == null) R.string.atualizar else R.string.atualizar_agora)
         valorRom.setText(if(pronta) R.string.rom_ok else R.string.rom_falta)
         valorRom.setTextColor(if(pronta) Cores.BRANCO else Cores.DOURADO)
         valorIdioma.text = Locale.forLanguageTag(Arquivos.idioma(this)).let {
@@ -236,11 +244,14 @@ class LauncherActivity : Activity() {
         escolhida = i
         opcoes.forEachIndexed { n, o -> o.isActivated = n == i }
         opcoes[i].requestFocus()
+        if(ocupado) return
+        nova?.takeIf { i == opcoes.lastIndex }?.let { return falar(getString(R.string.atualizar_ha, it.nome, emMega(it))) }
         falar(getString(when {
             !BuildConfig.TEM_JOGO -> R.string.sem_jogo
             i == 0 -> R.string.sobre_jogar
             i == 1 -> R.string.aviso_rom
             i == 2 -> R.string.sobre_ips
+            i == opcoes.lastIndex -> R.string.sobre_atualizar
             else -> R.string.sobre_log
         }))
     }
@@ -281,6 +292,60 @@ class LauncherActivity : Activity() {
             if(!evento.isCanceled && opcao.isEnabled) opcao.performClick()
         }
         return true
+    }
+
+    /** Pergunta ao GitHub se há versão nova. A busca feita ao abrir o app é calada: só fala se houver. */
+    private fun buscarVersao(calada: Boolean) {
+        if(!calada) {
+            ocupado = true
+            atualizar()
+            falar(getString(R.string.atualizar_buscando))
+        }
+        thread {
+            val achada = runCatching { Atualizacao.procurar() }
+            runOnUiThread {
+                if(isDestroyed) return@runOnUiThread
+                if(!calada) ocupado = false
+                nova = achada.getOrNull() ?: nova
+                atualizar()
+                val v = nova
+                if(v != null) { if(!ocupado) falar(getString(R.string.atualizar_ha, v.nome, emMega(v))) }
+                else if(!calada) falar(getString(if(achada.isSuccess) R.string.atualizar_em_dia else R.string.atualizar_sem_rede))
+            }
+        }
+    }
+
+    private fun emMega(v: Atualizacao.Versao) = ((v.tamanho + 999_999) / 1_000_000).toInt()
+
+    private fun atualizarApp() {
+        val v = nova ?: return buscarVersao(false)
+        ocupado = true
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        atualizar()
+        fala.text = getString(R.string.atualizar_baixando, 0)
+        thread {
+            var ultimo = 0
+            val apk = runCatching {
+                Atualizacao.baixar(this, v) { porcento ->
+                    if(porcento != ultimo) {
+                        ultimo = porcento
+                        runOnUiThread { if(ocupado) fala.text = getString(R.string.atualizar_baixando, porcento) }
+                    }
+                }
+            }
+            val pronta = apk.mapCatching { arquivo ->
+                runOnUiThread { fala.text = getString(R.string.atualizar_confirme) }
+                Atualizacao.instalar(this, arquivo) { aviso -> falar(getString(aviso)) }
+            }
+            runOnUiThread {
+                ocupado = false
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                atualizar()
+                pronta.exceptionOrNull()?.let {
+                    falar(getString((it as? Atualizacao.Falha)?.mensagem ?: if(apk.isFailure) R.string.atualizar_sem_rede else R.string.atualizar_falhou))
+                }
+            }
+        }
     }
 
     private fun abrirArquivo(pedido: Int) = startActivityForResult(
@@ -331,6 +396,6 @@ class LauncherActivity : Activity() {
         const val PEDIDO_LOG = 3
         const val ALTURA_OPCAO = 20
         /** Tudo menos o título: janelas, caixa de diálogo e margens. */
-        const val ALTURA_RESTO = 170
+        const val ALTURA_RESTO = 190
     }
 }

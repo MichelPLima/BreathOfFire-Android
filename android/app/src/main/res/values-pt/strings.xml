@@ -28,4 +28,17 @@
     <string name="sobre_jogar">A aventura espera! Vídeo, som e idioma ficam no menu do jogo: aperte Voltar durante a partida.</string>
     <string name="sobre_ips">Adicione uma tradução em .ips. Depois, escolha o idioma no menu do jogo, em Language.</string>
     <string name="sobre_log">Algo deu errado? Salve o log da última partida em um arquivo para pedir ajuda.</string>
+    <string name="atualizar">Buscar atualização</string>
+    <string name="atualizar_agora">Atualizar agora</string>
+    <string name="sobre_atualizar">Procura uma versão nova na página do app no GitHub. Os seus saves continuam no lugar.</string>
+    <string name="atualizar_buscando">Procurando uma versão nova…</string>
+    <string name="atualizar_ha">Saiu a versão %1$s! Escolha Atualizar agora para baixar (%2$d MB). Os seus saves continuam no lugar.</string>
+    <string name="atualizar_em_dia">Você já tem a versão mais recente.</string>
+    <string name="atualizar_sem_rede">Não foi possível acessar o GitHub. Confira a conexão e tente de novo.</string>
+    <string name="atualizar_baixando">Baixando a versão nova… %1$d%%</string>
+    <string name="atualizar_confirme">Baixada. Se o Android pedir, permita a instalação por este app e confirme. O app fecha para atualizar: é só abrir de novo.</string>
+    <string name="atualizar_cancelada">Atualização cancelada. Nada mudou.</string>
+    <string name="atualizar_falhou">O Android não instalou a atualização. Nada mudou.</string>
+    <string name="atualizar_corrompida">O download veio incompleto ou com defeito. Tente de novo.</string>
+    <string name="atualizar_espaco">Falta espaço para a atualização. Libere um pouco e tente de novo.</string>
 </resources>

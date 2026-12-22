@@ -29,4 +29,17 @@
     <string name="sobre_jogar">Adventure awaits! Video, sound and language are in the in-game menu: press Back while playing.</string>
     <string name="sobre_ips">Add an .ips translation. Then pick the language in the in-game menu, under Language.</string>
     <string name="sobre_log">Something went wrong? Save the log of your last session to a file to ask for help.</string>
+    <string name="atualizar">Check for updates</string>
+    <string name="atualizar_agora">Update now</string>
+    <string name="sobre_atualizar">Look for a new version on this app\'s GitHub page. Your saves stay where they are.</string>
+    <string name="atualizar_buscando">Looking for a new version…</string>
+    <string name="atualizar_ha">Version %1$s is out! Choose Update now to download it (%2$d MB). Your saves stay where they are.</string>
+    <string name="atualizar_em_dia">You already have the latest version.</string>
+    <string name="atualizar_sem_rede">Could not reach GitHub. Check your connection and try again.</string>
+    <string name="atualizar_baixando">Downloading the new version… %1$d%%</string>
+    <string name="atualizar_confirme">Downloaded. If Android asks, allow installs from this app, then confirm. The app closes to update: just open it again.</string>
+    <string name="atualizar_cancelada">Update canceled. Nothing changed.</string>
+    <string name="atualizar_falhou">Android did not install the update. Nothing changed.</string>
+    <string name="atualizar_corrompida">The download came incomplete or damaged. Try again.</string>
+    <string name="atualizar_espaco">Not enough space for the update. Free some space and try again.</string>
 </resources>

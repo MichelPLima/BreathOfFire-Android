@@ -73,6 +73,18 @@ com erro se sobrar alguma rotina do jogo na saída.
 Os dois builds usam a chave de debug deste PC (`~/.android/debug.keystore`). **Guarde uma cópia dela:** com outra chave, o
 Android não atualiza o app já instalado, e desinstalar apaga os saves.
 
+## Atualização pelo app
+
+Ao abrir, o launcher pergunta ao GitHub (`releases/latest`) se há versão nova e avisa. O download só começa quando a
+pessoa escolhe **Atualizar agora**. O app confere o SHA-256 publicado pelo GitHub e entrega o APK ao instalador do Android,
+que na primeira vez pede permissão para instalar por este app. Os saves ficam no lugar. Código: `Atualizacao.kt`.
+
+Para publicar uma versão: suba `versionCode` e `versionName` em `app/build.gradle.kts` e crie um release normal (nem rascunho
+nem pré-release), com a tag `v<versão>` e um único `.apk`. Para testar a busca, compile com uma versão menor:
+`./gradlew assembleRelease -PversaoTeste=0.0.1`.
+
+Atualizar pelo app troca um build `debug` pelo público, que roda interpretado.
+
 ## Usar
 
 - No launcher: **Importar ROM**, depois **Jogar**. **Importar tradução** (.ips) aceita os patches de

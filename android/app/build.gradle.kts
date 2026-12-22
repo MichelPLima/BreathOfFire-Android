@@ -40,8 +40,11 @@ android {
         applicationId = "io.github.michelplima.breathoffire"
         minSdk = 29 // a engine usa timespec_get (bionic do Android 10)
         targetSdk = 36
-        versionCode = 1
-        versionName = raiz.resolve("VERSION").readText().trim() + "-android.1"
+        // A cada release: versionCode + 1, e o número depois de "android." + 1 (volta a 1 quando VERSION muda).
+        // -PversaoTeste=0.0.1 faz um APK "antigo", para testar a atualização pelo app
+        versionCode = 2
+        versionName = findProperty("versaoTeste") as String? ?: (raiz.resolve("VERSION").readText().trim() + "-android.2")
+        buildConfigField("String", "REPOSITORIO", "\"MichelPLima/BreathOfFire-Android\"") // onde o app procura atualizações
 
         buildConfigField("String", "ROM_SHA256", "\"$romSha256\"")
         buildConfigField("String", "ROM_ARQUIVO", "\"$romArquivo\"")
@@ -101,6 +104,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+dependencies { testImplementation("junit:junit:4.13.2") }
 
 /** Baixa o SDL3 na versão fixada pela engine, confere o SHA-256 e extrai em android/.cache/. */
 abstract class PrepararSdl : DefaultTask() {

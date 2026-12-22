@@ -69,6 +69,12 @@ class ControlesDeToque(context: Context, private val abrirMenu: () -> Unit, priv
         visibility = INVISIBLE
     }
 
+    fun mostrar() {
+        if(visibility == VISIBLE) return
+        visibility = VISIBLE
+        requestLayout() // sem isto a SurfaceView do jogo continua recortando esta área, e nada aparece
+    }
+
     fun soltarTudo() {
         removeCallbacks(saidaPorToqueLongo)
         menuDesde = 0
