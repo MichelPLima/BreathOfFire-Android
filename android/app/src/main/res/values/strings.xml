@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Breath of Fire Recomp</string>
+    <string name="aviso_rom">Pick your own Breath of Fire (USA) SNES ROM. No game data comes with this app.</string>
+    <string name="rom_ok">Ready</string>
+    <string name="rom_falta">Not imported</string>
+    <string name="rom_errada">This is not the original Breath of Fire (USA) ROM. Hacks, translated ROMs and other regions are not supported.</string>
+    <string name="importar_rom">Import ROM</string>
+    <string name="importar_ips">Import translation</string>
+    <string name="ips_ok">Translation imported. Pick it in the game menu, under Language.</string>
+    <string name="ips_errado">This is not an .ips patch.</string>
+    <string name="jogar">Play</string>
+    <string name="salvar_log">Save log</string>
+    <string name="sem_log">No log yet: start the game once first.</string>
+    <string name="log_ok">Log saved.</string>
+    <string name="erro_arquivo">Could not read or write the file: %1$s</string>
+    <string name="sem_jogo">Test build: compiled without the recompiled game code, so the game will not start. See android/README.md.</string>
+    <string name="sair_pergunta">Quit the game?</string>
+    <string name="sair_aviso">Anything since your last save is lost.</string>
+    <string name="sair">Quit</string>
+    <string name="continuar">Keep playing</string>
+    <string name="rom_importada">ROM checked. All set for the adventure!</string>
+    <string name="estado_rom">ROM</string>
+    <string name="estado_idioma">Language</string>
+    <string name="estado_controle">Controls</string>
+    <string name="estado_versao">Version</string>
+    <string name="controle_fisico">Controller</string>
+    <string name="controle_toque">Touch</string>
+    <string name="sobre_jogar">Adventure awaits! Video, sound and language are in the in-game menu: press Back while playing.</string>
+    <string name="sobre_ips">Add an .ips translation. Then pick the language in the in-game menu, under Language.</string>
+    <string name="sobre_log">Something went wrong? Save the log of your last session to a file to ask for help.</string>
+</resources>

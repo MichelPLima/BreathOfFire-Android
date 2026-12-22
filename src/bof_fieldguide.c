@@ -978,8 +978,10 @@ void BofFieldGuideOnMachineReady(void)
     s_key = read_word("fieldguide_key.txt", kKeyNames, kKeyCount, 0);
     s_details_always = read_word("bestiary.txt", kDetailNames, 2, 0);
     if (getenv("BOF_FG_DETAILS")) s_details_always = atoi(getenv("BOF_FG_DETAILS")) != 0;
+#ifndef __ANDROID__   /* one window per app there: a second one is fatal, so neither the option nor a saved "on" applies */
     s_window = read_word("fieldguide_window.txt", kWindowNames, 2, 0);
     if (getenv("BOF_FG_WINDOW")) s_window = atoi(getenv("BOF_FG_WINDOW")) != 0;
+#endif
     build_enemies();
     sidecar_read();
     BofStatsListen(on_event);
@@ -1012,6 +1014,7 @@ void BofFieldGuideOnMachineReady(void)
     it.indent = 1;
     it.help = "After defeat: an enemy's HP, rewards and drops show once you have beaten it. Always: as soon as you meet it.";
     snes_settings_menu_add(&it);
+#ifndef __ANDROID__
     memset(&it, 0, sizeof it);
     it.kind = kSnesSetting_Choice;
     it.label = "MAP WINDOW";
@@ -1022,4 +1025,5 @@ void BofFieldGuideOnMachineReady(void)
     it.indent = 1;
     it.help = "On: the Field Guide map also in a window of its own, beside the game, updated as you walk. Tab in it changes page.";
     snes_settings_menu_add(&it);
+#endif
 }

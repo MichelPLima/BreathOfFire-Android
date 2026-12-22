@@ -71,6 +71,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <wincrypt.h>
+#elif defined(__ANDROID__)
+#include "win_compat.h"
 #endif
 
 extern void MkDir(const char *path);   /* desktop host */

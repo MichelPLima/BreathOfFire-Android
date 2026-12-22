@@ -36,7 +36,22 @@ set(SNESRECOMP_ENABLE_MODS ON CACHE BOOL
     "Mod package loader + trusted plugins (required for every title)" FORCE)
 include(${SNESRECOMP_ROOT}/runner/runner.cmake)
 
-add_executable(BreathOfFireSNESRecomp
+if(ANDROID)
+    # The APK's libmain.so (android/): SDLActivity loads it and calls SDL_main.
+    add_library(BreathOfFireSNESRecomp SHARED)
+    set_target_properties(BreathOfFireSNESRecomp PROPERTIES OUTPUT_NAME main)
+    target_sources(BreathOfFireSNESRecomp PRIVATE android/native/bof_android.c)
+    target_include_directories(BreathOfFireSNESRecomp PRIVATE android/native)
+    target_link_libraries(BreathOfFireSNESRecomp PRIVATE android log)
+    # exit() on the game thread would tear down system libraries under the live UI thread.
+    target_link_options(BreathOfFireSNESRecomp PRIVATE -Wl,--wrap=exit)
+    # MinGW names src/ uses; bionic has the POSIX ones (string.h includes strings.h).
+    target_compile_definitions(BreathOfFireSNESRecomp PRIVATE
+        _stricmp=strcasecmp _strnicmp=strncasecmp)
+else()
+    add_executable(BreathOfFireSNESRecomp)
+endif()
+target_sources(BreathOfFireSNESRecomp PRIVATE
     ${SNESRECOMP_RUNNER_SOURCES}
     src/main.c
     src/host_contract.c

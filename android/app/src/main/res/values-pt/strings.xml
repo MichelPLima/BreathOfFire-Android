@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aviso_rom">Escolha a sua ROM de Breath of Fire (USA) de SNES. Nenhum dado do jogo vem no app.</string>
+    <string name="rom_ok">Pronta</string>
+    <string name="rom_falta">Falta importar</string>
+    <string name="rom_errada">Esta não é a ROM original de Breath of Fire (USA). Hacks, ROMs traduzidas e outras regiões não funcionam.</string>
+    <string name="importar_rom">Importar ROM</string>
+    <string name="importar_ips">Importar tradução</string>
+    <string name="ips_ok">Tradução importada. Escolha-a no menu do jogo, em Language.</string>
+    <string name="ips_errado">Este arquivo não é um patch .ips.</string>
+    <string name="jogar">Jogar</string>
+    <string name="salvar_log">Salvar log</string>
+    <string name="sem_log">Ainda não há log: abra o jogo uma vez primeiro.</string>
+    <string name="log_ok">Log salvo.</string>
+    <string name="erro_arquivo">Não foi possível ler ou gravar o arquivo: %1$s</string>
+    <string name="sem_jogo">Build de teste: compilado sem o código recompilado do jogo, então o jogo não abre. Veja android/README.md.</string>
+    <string name="sair_pergunta">Sair do jogo?</string>
+    <string name="sair_aviso">O que veio depois do último save se perde.</string>
+    <string name="sair">Sair</string>
+    <string name="continuar">Continuar jogando</string>
+    <string name="rom_importada">ROM conferida. Tudo pronto para a aventura!</string>
+    <string name="estado_rom">ROM</string>
+    <string name="estado_idioma">Idioma</string>
+    <string name="estado_controle">Controle</string>
+    <string name="estado_versao">Versão</string>
+    <string name="controle_fisico">Conectado</string>
+    <string name="controle_toque">Toque na tela</string>
+    <string name="sobre_jogar">A aventura espera! Vídeo, som e idioma ficam no menu do jogo: aperte Voltar durante a partida.</string>
+    <string name="sobre_ips">Adicione uma tradução em .ips. Depois, escolha o idioma no menu do jogo, em Language.</string>
+    <string name="sobre_log">Algo deu errado? Salve o log da última partida em um arquivo para pedir ajuda.</string>
+</resources>

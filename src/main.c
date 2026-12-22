@@ -68,6 +68,7 @@
 #ifdef __ANDROID__
 /* SDLActivity loads libmain.so and dlsyms its SDL_main. */
 #define main SDL_main
+#include "bof_android.h"
 #endif
 
 #ifndef SNES_GAME_VERSION
@@ -120,6 +121,9 @@ static void BofAfterRunFrame(const SnesDesktopHostFrameStats *stats)
     BofFfAudioAfterFrame();
     BofFieldGuideAfterFrame();
     BofPalPackAfterFrame();
+#ifdef __ANDROID__
+    BofAndroidAfterFrame();   /* the battery save, as soon as the game writes it (android/native/bof_android.c) */
+#endif
 }
 
 /* At a real frame boundary, before the frame runs: the bag sort writes WRAM here (src/bof_gamedata.c). */
