@@ -24,10 +24,12 @@ val romSha256 = lerChave(identidade, """(?m)^expected_sha256\s*=\s*(\S+)""")
 val romArquivo = lerChave(identidade, """(?m)^rom_file\s*=\s*(.+)$""")
 val romTamanho = lerChave(identidade, """(?m)^rom_size\s*=\s*(\d+)""")
 
-// src/gen é gerado da ROM de cada um (tools/regen.sh) e nunca vai para o git. Sem ele, o build ainda compila a
-// engine e o host inteiros, mas o APK não roda o jogo ("setup host" do snesrecomp).
-val temCodigoGerado = providers.provider { raiz.resolve("src/gen").listFiles { f -> f.extension == "c" }?.isNotEmpty() == true }.get()
-if(!temCodigoGerado) logger.warn("AVISO: src/gen vazio. O APK vai compilar, mas NÃO roda o jogo. Veja android/README.md, passo 2.")
+// debug = uso próprio: src/gen, o jogo traduzido da ROM de cada um (tools/regen.sh).
+// release = o APK público: só as tabelas sem código da ROM (tools/gerar_interpretado.py), nunca src/gen.
+// Nenhum dos dois vai para o git. Sem eles, o build ainda compila a engine e o host inteiros, mas o APK não roda o jogo
+// ("setup host" do snesrecomp).
+val pastasGen = mapOf("debug" to raiz.resolve("src/gen"), "release" to cache.resolve("interpretado/src/gen"))
+fun temCodigo(pasta: File) = providers.provider { pasta.listFiles { f -> f.extension == "c" }?.isNotEmpty() == true }.get()
 
 android {
     namespace = "io.github.michelplima.breathoffire"
@@ -44,7 +46,6 @@ android {
         buildConfigField("String", "ROM_SHA256", "\"$romSha256\"")
         buildConfigField("String", "ROM_ARQUIVO", "\"$romArquivo\"")
         buildConfigField("int", "ROM_TAMANHO", romTamanho)
-        buildConfigField("boolean", "TEM_JOGO", "$temCodigoGerado")
 
         // -Pabis=x86_64 para o emulador
         ndk { abiFilters += (findProperty("abis") as String? ?: "arm64-v8a").split(",") }
@@ -58,7 +59,6 @@ android {
                     // Perfil "release" da engine = -O3 (o padrão dela, "quick", é -O1)
                     "-DSNESRECOMP_BUILD_PROFILE=release",
                     "-DSNESRECOMP_SDL3_SOURCE_DIR=${pastaSdl.invariantSeparatorsPath}",
-                    "-DSNESRECOMP_SETUP_HOST=${if(temCodigoGerado) "OFF" else "ON"}",
                     // O cliente Archipelago usa libcurl com Schannel (só Windows)
                     "-DBOF_ARCHIPELAGO=OFF",
                 )
@@ -71,6 +71,24 @@ android {
             path = raiz.resolve("CMakeLists.txt")
             version = "3.31.6"
         }
+    }
+
+    buildTypes {
+        for((tipo, pasta) in pastasGen) getByName(tipo) {
+            val temJogo = temCodigo(pasta)
+            if(!temJogo) logger.warn("AVISO: $pasta vazio. O APK $tipo vai compilar, mas NÃO roda o jogo. Veja android/README.md.")
+            buildConfigField("boolean", "TEM_JOGO", "$temJogo")
+            externalNativeBuild {
+                cmake {
+                    arguments(
+                        "-DBOF_GEN_DIR=${pasta.invariantSeparatorsPath}",
+                        "-DSNESRECOMP_SETUP_HOST=${if(temJogo) "OFF" else "ON"}",
+                    )
+                }
+            }
+        }
+        // A mesma chave do debug: um APK atualiza o outro sem desinstalar, o que apagaria os saves
+        getByName("release") { signingConfig = signingConfigs.getByName("debug") }
     }
 
     buildFeatures { buildConfig = true }
@@ -121,6 +139,23 @@ val prepararSdl = tasks.register<PrepararSdl>("prepararSdl") {
     pasta = pastaSdl
     outputs.upToDateWhen { false } // a própria tarefa confere o carimbo
 }
+
+// As licenças da engine, do SDL e do que vai dentro deles acompanham o APK, em assets/licencas
+val licencas = tasks.register<Sync>("licencas") {
+    dependsOn(prepararSdl)
+    into(layout.buildDirectory.dir("licencas"))
+    from(raiz) {
+        include("LICENSE", "snesrecomp/LICENSE", "snesrecomp/THIRD_PARTY_ATTRIBUTION.md")
+        include("snesrecomp/third_party/*/LICENSE*", "snesrecomp/lib/*/LICENSE*")
+        include("snesrecomp/external/shared-cores/*/LICENSE*", "snesrecomp/external/shared-cores/*/LICENSE*/**", "snesrecomp/external/shared-cores/*/licenses/**")
+        into("licencas")
+    }
+    from(pastaSdl) { include("LICENSE.txt"); into("licencas/SDL3") }
+    includeEmptyDirs = false
+}
+android.sourceSets.getByName("main").assets.directories.add(layout.buildDirectory.dir("licencas").get().asFile.path)
+
 tasks.configureEach {
     if(name == "preBuild" || name.startsWith("configureCMake")) dependsOn(prepararSdl)
+    if(name == "preBuild") dependsOn(licencas)
 }

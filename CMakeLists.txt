@@ -119,7 +119,10 @@ snesrecomp_rom_identity(BreathOfFireSNESRecomp ${CMAKE_SOURCE_DIR}/rom_identity.
 # That is what release zips contain; the player's machine produces the
 # playable binary from their own ROM. Without the option an empty src/gen/ is
 # still a hard error (the framework owns the message).
-snesrecomp_target_generated_code(BreathOfFireSNESRecomp ${CMAKE_SOURCE_DIR}/src/gen)
+# BOF_GEN_DIR: the public Android build points it at tables with no recompiled code
+# (android/tools/gerar_interpretado.py), which run the player's ROM on the interpreter.
+set(BOF_GEN_DIR ${CMAKE_SOURCE_DIR}/src/gen CACHE PATH "Generated C to build")
+snesrecomp_target_generated_code(BreathOfFireSNESRecomp ${BOF_GEN_DIR})
 
 # The mod catalog. This names WHERE the packages are; the framework owns the
 # layout they are staged into beside the executable, and stages them on every

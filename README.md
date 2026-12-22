@@ -1,5 +1,7 @@
 # Breath of Fire Recomp
 
+> **Android port:** this branch adds an app for Android 10+ (arm64). See [android/README.md](android/README.md) (Portuguese).
+
 A native recompilation of **Breath of Fire** (USA), built on
 [snesrecomp](https://github.com/RetroPortingToolKit/snesrecomp).
 

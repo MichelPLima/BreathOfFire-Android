@@ -1,7 +1,12 @@
 # Breath of Fire Recomp para Android
 
 Port do [BreathOfFireSNESRecomp](https://github.com/rages4calm/BreathOfFireSNESRecomp) para Android (arm64, Android 10+).
-O app não leva ROM nem código derivado dela: cada pessoa gera o código da sua própria ROM.
+O app não leva ROM nem código derivado dela: cada pessoa usa a própria ROM.
+
+| Build | Como roda o jogo | Para quem |
+|---|---|---|
+| `release` | Interpreta a ROM importada no app | Todo mundo: é o APK dos releases |
+| `debug` | Código nativo gerado da sua ROM, mais rápido | Só para quem compilou |
 
 ## Estado
 
@@ -11,6 +16,9 @@ força). Nenhum dispatch miss nas partidas testadas.
 
 Também testado em um Odin2 Portal (Android 13, arm64): 60 qps com som e sem falhas de áudio depois da abertura, controle
 físico, menu, tradução PT-BR (Hexagon v1.1) e saída pelo botão Voltar.
+
+O APK público (interpretado) também roda a 60 qps no Odin2 Portal e usa cerca de 40% de um núcleo. Preso só nos núcleos
+econômicos do aparelho, não manteve os 60: celulares básicos podem ficar lentos.
 
 Falta testar: batalhas e o resto da história, e outros aparelhos.
 
@@ -49,8 +57,21 @@ Precisa de: Android SDK 36, NDK 28.2.13676358, CMake 3.31.6 (SDK Manager), JDK 1
 Sem o passo 2 o build também termina, mas o APK só serve para testar compilação, launcher e SDL: o jogo não abre
 e o launcher avisa. O APK de debug já usa código nativo otimizado (`-O3`).
 
-**Não distribua um APK compilado com `src/gen/`**: ele contém código derivado da ROM. A licença do projeto
-(PolyForm Noncommercial) também proíbe uso comercial.
+**Não distribua o APK de debug**: ele contém código derivado da ROM. A licença do projeto (PolyForm Noncommercial) também
+proíbe uso comercial.
+
+### APK público
+
+```sh
+python android/tools/gerar_interpretado.py --rom "/caminho/Breath of Fire (USA).sfc"   # na raiz do repositório
+cd android && ./gradlew assembleRelease
+```
+
+O build `release` nunca usa `src/gen/`. O script pede a ROM porque o gerador da engine confere a identidade dela, e para
+com erro se sobrar alguma rotina do jogo na saída.
+
+Os dois builds usam a chave de debug deste PC (`~/.android/debug.keystore`). **Guarde uma cópia dela:** com outra chave, o
+Android não atualiza o app já instalado, e desinstalar apaga os saves.
 
 ## Usar
 
