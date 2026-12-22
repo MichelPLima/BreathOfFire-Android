@@ -857,11 +857,15 @@ static void BattlePolicy(const struct Ppu *ppu)
         WsShadowSetBlankTile(0, -1);
         WsShadowFrame(g_ppu);
     }
+    /* Mote is drawn on the ground layer and charges by scrolling it right off the picture. The other half of the
+     * 512-pixel map is empty, so the map itself is the right thing at the sides, as long as it does not come round. */
+    const int flying = !ground && (ppu->screenEnabled[0] & 1) && ppu->bgXsc[0] == 0x51 && budget <= 128;
+    if (flying) WsShadowUseVram(0);
     PpuSetExtraSideSpace(g_ppu, s_bside[0], s_bside[1], 0);
     /* Blizzard and its kind put the ground on the sub screen and scroll a repeating 256-pixel pattern over it on BG3,
      * which simply goes on at the sides (not below, where BG3 holds the menu text). */
     s_bg3_wide = ground && !(ppu->screenEnabled[0] & 1) && (ppu->screenEnabled[0] & 4);
-    PpuSetWidescreenLayerClamp(g_ppu, ground ? (s_bg3_wide ? 0x0A : 0x0E) : 0x0F);
+    PpuSetWidescreenLayerClamp(g_ppu, ground || flying ? (s_bg3_wide ? 0x0A : 0x0E) : 0x0F);
     if (s_bg3_wide) {
         PpuSetWidescreenBg3Widen(g_ppu, 1);
         PpuSetWidescreenLayerClampBand(g_ppu, 2, (uint8_t)s_band_end, 240);
