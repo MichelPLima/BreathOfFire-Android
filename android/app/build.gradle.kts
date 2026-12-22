@@ -42,8 +42,8 @@ android {
         targetSdk = 36
         // A cada release: versionCode + 1, e o número depois de "android." + 1 (volta a 1 quando VERSION muda).
         // -PversaoTeste=0.0.1 faz um APK "antigo", para testar a atualização pelo app
-        versionCode = 2
-        versionName = findProperty("versaoTeste") as String? ?: (raiz.resolve("VERSION").readText().trim() + "-android.2")
+        versionCode = 3
+        versionName = findProperty("versaoTeste") as String? ?: (raiz.resolve("VERSION").readText().trim() + "-android.3")
         buildConfigField("String", "REPOSITORIO", "\"MichelPLima/BreathOfFire-Android\"") // onde o app procura atualizações
 
         buildConfigField("String", "ROM_SHA256", "\"$romSha256\"")

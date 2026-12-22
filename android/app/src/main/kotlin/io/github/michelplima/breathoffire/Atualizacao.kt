@@ -88,7 +88,14 @@ object Atualizacao {
      * o app e troca a versão, com os saves no lugar.
      */
     fun instalar(a: Activity, apk: File, aviso: (Int) -> Unit) {
-        val acao = "${a.packageName}.ATUALIZACAO"
+        val instalador = a.packageManager.packageInstaller
+        instalador.mySessions.forEach { instalador.abandonSession(it.sessionId) } // sobras de tentativas anteriores
+        val id = instalador.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(a.packageName)
+            setSize(apk.length())
+        })
+        // Uma ação por tentativa: o aviso de cancelamento de uma sobra não pode chegar a esta
+        val acao = "${a.packageName}.ATUALIZACAO.$id"
         val app = a.applicationContext
         val receptor = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
@@ -110,12 +117,6 @@ object Atualizacao {
         if(Build.VERSION.SDK_INT >= 33) app.registerReceiver(receptor, IntentFilter(acao), Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(receptor, IntentFilter(acao))
 
-        val instalador = a.packageManager.packageInstaller
-        instalador.mySessions.forEach { instalador.abandonSession(it.sessionId) } // sobras de tentativas anteriores
-        val id = instalador.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(a.packageName)
-            setSize(apk.length())
-        })
         instalador.openSession(id).use { sessao ->
             sessao.openWrite("base.apk", 0, apk.length()).use { saida ->
                 apk.inputStream().use { it.copyTo(saida, 128 * 1024) }
